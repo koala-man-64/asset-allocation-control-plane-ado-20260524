@@ -239,6 +239,13 @@ jobs:
           metadata_path="${RUNNER_TEMP}/latest-control-plane-release-acr-metadata.json"
           rm -rf "${release_dir}"
           mkdir -p "${release_dir}"
+          contracts_version=""
+          reason=""
+          trigger_source=""
+
+          read_step_output() {
+            awk -F= -v key="$1" '$1 == key { print substr($0, length($1) + 2) }' "$GITHUB_OUTPUT" | tail -n 1
+          }
 
           if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
             contracts_version="${DISPATCH_CONTRACTS_VERSION}"
@@ -278,15 +285,16 @@ jobs:
               --artifact control-plane-release \
               --image-repository "${RELEASE_IMAGE_REPOSITORY}" \
               --github-output "$GITHUB_OUTPUT"
-            image_digest="$(awk -F= '$1 == "image_digest" { print substr($0, length($1) + 2) }' "$GITHUB_OUTPUT" | tail -n 1)"
+            image_digest="$(read_step_output image_digest)"
             reason="workflow_dispatch latest release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
             trigger_source="workflow_dispatch current main release"
           fi
 
+          echo "Resolving deploy image from ${trigger_source}." >&2
           expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"
           case "${image_digest}" in
             "${expected_prefix}"*)
-              digest="${image_digest#${expected_prefix}}"
+              digest="${image_digest#"${expected_prefix}"}"
               ;;
             *)
               echo "Resolved image must point to ${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:<digest>." >&2
@@ -298,8 +306,12 @@ jobs:
             exit 1
           fi
 
-          latest_release_run_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${latest_release_json}")"
-          latest_release_sha="$(python -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' <<< "${latest_release_json}")"
+          latest_release_run_id="$(read_step_output release_run_id)"
+          latest_release_sha="$(read_step_output release_git_sha)"
+          if [ -z "${latest_release_run_id}" ] || [ -z "${latest_release_sha}" ]; then
+            echo "Release resolver did not emit release_run_id and release_git_sha outputs." >&2
+            exit 1
+          fi
           gh run download "${latest_release_run_id}" \
             --name control-plane-release \
             --dir "${release_dir}"
@@ -330,9 +342,9 @@ jobs:
             --latest-release-sha "${latest_release_sha}" \
             --event-name "${GITHUB_EVENT_NAME}" \
             --dispatch-image-digest "${DISPATCH_IMAGE_DIGEST}" \
-            --dispatch-contracts-version "${DISPATCH_CONTRACTS_VERSION}" \
-            --dispatch-reason "${DISPATCH_REASON}" \
-            --manual-reason "workflow_dispatch latest successful release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})" \
+            --dispatch-contracts-version "${contracts_version}" \
+            --dispatch-reason "${reason}" \
+            --manual-reason "${reason}" \
             >> "$GITHUB_OUTPUT"
 
       - name: Render control-plane manifest
