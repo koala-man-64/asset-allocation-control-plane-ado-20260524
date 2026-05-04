@@ -235,10 +235,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image_digest=""
-          contracts_version=""
-          reason=""
-          trigger_source="${GITHUB_EVENT_NAME}"
+          release_dir="${RUNNER_TEMP}/latest-control-plane-release"
+          metadata_path="${RUNNER_TEMP}/latest-control-plane-release-acr-metadata.json"
+          rm -rf "${release_dir}"
+          mkdir -p "${release_dir}"
 
           if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
             contracts_version="${DISPATCH_CONTRACTS_VERSION}"
@@ -298,12 +298,42 @@ jobs:
             exit 1
           fi
 
-          {
-            echo "image_digest=${image_digest}"
-            echo "contracts_version=${contracts_version}"
-            echo "reason=${reason}"
-            echo "trigger_source=${trigger_source}"
-          } >> "$GITHUB_OUTPUT"
+          latest_release_run_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${latest_release_json}")"
+          latest_release_sha="$(python -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' <<< "${latest_release_json}")"
+          gh run download "${latest_release_run_id}" \
+            --name control-plane-release \
+            --dir "${release_dir}"
+
+          manifest_path="${release_dir}/artifacts/release-manifest.json"
+          if [ ! -s "${manifest_path}" ]; then
+            echo "Release artifact from run ${latest_release_run_id} did not contain artifacts/release-manifest.json." >&2
+            exit 1
+          fi
+
+          digest_value="$(
+            python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["image_digest"].split("@", 1)[1])' \
+              "${manifest_path}"
+          )"
+          az acr manifest show-metadata \
+            --registry "${ACR_NAME}" \
+            --name "${RELEASE_IMAGE_REPOSITORY}@${digest_value}" \
+            --only-show-errors \
+            --output json > "${metadata_path}"
+
+          python scripts/workflows/validate_latest_release_image.py \
+            --manifest "${manifest_path}" \
+            --acr-metadata "${metadata_path}" \
+            --github-repository "${GITHUB_REPOSITORY}" \
+            --acr-login-server "${ACR_LOGIN_SERVER}" \
+            --image-repository "${RELEASE_IMAGE_REPOSITORY}" \
+            --latest-release-run-id "${latest_release_run_id}" \
+            --latest-release-sha "${latest_release_sha}" \
+            --event-name "${GITHUB_EVENT_NAME}" \
+            --dispatch-image-digest "${DISPATCH_IMAGE_DIGEST}" \
+            --dispatch-contracts-version "${DISPATCH_CONTRACTS_VERSION}" \
+            --dispatch-reason "${DISPATCH_REASON}" \
+            --manual-reason "workflow_dispatch latest successful release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})" \
+            >> "$GITHUB_OUTPUT"
 
       - name: Render control-plane manifest
         env:
@@ -333,6 +363,70 @@ jobs:
           python scripts/automation/render_control_plane_manifest.py \
             --template "${API_DEPLOY_MANIFEST}" \
             --output rendered-control-plane.yaml
+
+      - name: Reconfirm selected image is latest release before apply
+        env:
+          ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
+          GH_TOKEN: ${{ github.token }}
+          SELECTED_IMAGE_DIGEST: ${{ steps.inputs.outputs.image_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_dir="${RUNNER_TEMP}/latest-control-plane-release-pre-apply"
+          metadata_path="${RUNNER_TEMP}/latest-control-plane-release-pre-apply-acr-metadata.json"
+          rm -rf "${release_dir}"
+          mkdir -p "${release_dir}"
+
+          latest_release_json="$(
+            gh api --method GET \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs" \
+              -f branch=main \
+              -f status=success \
+              -f per_page=1 \
+              --jq '.workflow_runs[0] // empty'
+          )"
+          if [ -z "${latest_release_json}" ]; then
+            echo "No successful Control Plane Release run found on main." >&2
+            exit 1
+          fi
+
+          latest_release_run_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${latest_release_json}")"
+          latest_release_sha="$(python -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' <<< "${latest_release_json}")"
+          gh run download "${latest_release_run_id}" \
+            --name control-plane-release \
+            --dir "${release_dir}"
+
+          manifest_path="${release_dir}/artifacts/release-manifest.json"
+          if [ ! -s "${manifest_path}" ]; then
+            echo "Release artifact from run ${latest_release_run_id} did not contain artifacts/release-manifest.json." >&2
+            exit 1
+          fi
+
+          digest_value="$(
+            python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["image_digest"].split("@", 1)[1])' \
+              "${manifest_path}"
+          )"
+          az acr manifest show-metadata \
+            --registry "${ACR_NAME}" \
+            --name "${RELEASE_IMAGE_REPOSITORY}@${digest_value}" \
+            --only-show-errors \
+            --output json > "${metadata_path}"
+
+          python scripts/workflows/validate_latest_release_image.py \
+            --manifest "${manifest_path}" \
+            --acr-metadata "${metadata_path}" \
+            --github-repository "${GITHUB_REPOSITORY}" \
+            --acr-login-server "${ACR_LOGIN_SERVER}" \
+            --image-repository "${RELEASE_IMAGE_REPOSITORY}" \
+            --latest-release-run-id "${latest_release_run_id}" \
+            --latest-release-sha "${latest_release_sha}" \
+            --event-name "${GITHUB_EVENT_NAME}" \
+            --dispatch-image-digest "${DISPATCH_IMAGE_DIGEST}" \
+            --dispatch-contracts-version "${DISPATCH_CONTRACTS_VERSION}" \
+            --dispatch-reason "${DISPATCH_REASON}" \
+            --manual-reason "workflow_dispatch latest successful release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})" \
+            --selected-image-digest "${SELECTED_IMAGE_DIGEST}" \
+            > /dev/null
 
       - name: Apply control-plane app manifest
         env:
@@ -567,6 +661,7 @@ jobs:
             echo "fqdn=${fqdn}"
             echo "verification_mode=${verification_mode}"
             echo "verification_target=${verification_target}"
+            echo "actual_image=${actual_image}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Write deployment summary
@@ -578,7 +673,10 @@ jobs:
             echo "- Trigger: \`${{ steps.inputs.outputs.trigger_source }}\`"
             echo "- Target app: \`${API_APP_NAME}\`"
             echo "- Manifest: \`${API_DEPLOY_MANIFEST}\`"
-            echo "- Image: \`${{ steps.inputs.outputs.image_digest }}\`"
+            echo "- Latest release SHA: \`${{ steps.inputs.outputs.latest_release_sha }}\`"
+            echo "- Latest release run: \`${{ steps.inputs.outputs.latest_release_run_id }}\`"
+            echo "- Selected image: \`${{ steps.inputs.outputs.image_digest }}\`"
+            echo "- Deployed image: \`${{ steps.verify.outputs.actual_image }}\`"
             if [ -n "${{ steps.inputs.outputs.contracts_version }}" ]; then
               echo "- Contracts version: \`${{ steps.inputs.outputs.contracts_version }}\`"
             fi
@@ -588,6 +686,6 @@ jobs:
             echo "- Verification: \`${{ steps.verify.outputs.verification_mode }}\`"
             echo "- Verification target: \`${{ steps.verify.outputs.verification_target }}\`"
             echo "- Previous image: \`${{ steps.azure.outputs.previous_image || 'none' }}\`"
-            echo "- Rollback: dispatch \`deploy_runtime\` with a known-good image digest"
+            echo "- Latest-only policy: older image digests are rejected by this workflow"
             echo "- Reason: \`${{ steps.inputs.outputs.reason }}\`"
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -193,6 +193,8 @@ jobs:
           build_args=(
             --file asset-allocation-control-plane/Dockerfile.asset_allocation_api
             --tag "${image_ref}"
+            --pull
+            --no-cache
             --build-arg "CONTRACTS_VERSION=${{ steps.shared.outputs.contracts_version }}"
             --build-arg "RUNTIME_COMMON_VERSION=${{ steps.shared.outputs.runtime_common_version }}"
           )

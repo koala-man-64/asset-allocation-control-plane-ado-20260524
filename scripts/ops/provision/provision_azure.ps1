@@ -512,8 +512,51 @@ function Ensure-NetworkSmokeJob {
     [Parameter(Mandatory = $true)][string]$ApiInternalAppName,
     [Parameter(Mandatory = $true)][string]$StorageAccount,
     [string]$AcrNameValue = "",
+    [string]$AcrLoginServer = "",
+    [string]$AcrPullIdentityResourceId = "",
     [string]$PostgresServer = ""
   )
+
+  $networkSmokeDigest = "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+  $networkSmokeSourceImage = "docker.io/library/busybox@$networkSmokeDigest"
+  $networkSmokeAcrRepository = "asset-allocation-network-smoke-busybox"
+  $networkSmokeImage = $networkSmokeSourceImage
+  $networkSmokeCreateRegistryArgs = @()
+
+  if (
+    -not [string]::IsNullOrWhiteSpace($AcrNameValue) -and
+    -not [string]::IsNullOrWhiteSpace($AcrLoginServer) -and
+    -not [string]::IsNullOrWhiteSpace($AcrPullIdentityResourceId)
+  ) {
+    $networkSmokeAcrImage = "$AcrLoginServer/$networkSmokeAcrRepository@$networkSmokeDigest"
+    $existingSmokeDigest = Get-AzTsvOrEmpty -Arguments @(
+      "acr", "manifest", "show-metadata",
+      "--registry", $AcrNameValue,
+      "--name", "$networkSmokeAcrRepository@$networkSmokeDigest",
+      "--query", "digest",
+      "-o", "tsv",
+      "--only-show-errors"
+    )
+
+    if ([string]::IsNullOrWhiteSpace($existingSmokeDigest)) {
+      az acr import `
+        --name $AcrNameValue `
+        --source $networkSmokeSourceImage `
+        --image "${networkSmokeAcrRepository}:1.36.1-pinned" `
+        --force `
+        --only-show-errors 1>$null
+    }
+
+    $networkSmokeImage = $networkSmokeAcrImage
+    $networkSmokeCreateRegistryArgs = @(
+      "--mi-user-assigned", $AcrPullIdentityResourceId,
+      "--registry-server", $AcrLoginServer,
+      "--registry-identity", $AcrPullIdentityResourceId
+    )
+  }
+  elseif (-not [string]::IsNullOrWhiteSpace($AcrNameValue)) {
+    Write-Warning "Using digest-pinned public BusyBox image for network smoke job because the ACR pull identity is not available yet."
+  }
 
   $jobScript = @'
 set -eu
@@ -559,23 +602,36 @@ fi
       "--replica-retry-limit", "0",
       "--replica-completion-count", "1",
       "--parallelism", "1",
-      "--image", "busybox:1.36",
+      "--image", $networkSmokeImage,
       "--container-name", "network-smoke",
       "--command", "/bin/sh",
       "--args", "-c", $jobScript,
       "--cpu", "0.25",
       "--memory", "0.5Gi",
-      "--workload-profile-name", "Consumption",
-      "--env-vars"
-    ) + $jobEnvVars + @("--only-show-errors")
+      "--workload-profile-name", "Consumption"
+    ) + $networkSmokeCreateRegistryArgs + @("--env-vars") + $jobEnvVars + @("--only-show-errors")
     & az @createArgs 1>$null
   }
   else {
+    if ($networkSmokeCreateRegistryArgs.Count -gt 0) {
+      az containerapp job identity assign `
+        --resource-group $ResourceGroupName `
+        --name $JobName `
+        --user-assigned $AcrPullIdentityResourceId `
+        --only-show-errors 1>$null
+      az containerapp job registry set `
+        --resource-group $ResourceGroupName `
+        --name $JobName `
+        --server $AcrLoginServer `
+        --identity $AcrPullIdentityResourceId `
+        --only-show-errors 1>$null
+    }
+
     $updateArgs = @(
       "containerapp", "job", "update",
       "--resource-group", $ResourceGroupName,
       "--name", $JobName,
-      "--image", "busybox:1.36",
+      "--image", $networkSmokeImage,
       "--command", "/bin/sh",
       "--args", "-c", $jobScript,
       "--cpu", "0.25",
@@ -606,6 +662,8 @@ function Ensure-ParallelPrivateRuntime {
     [Parameter(Mandatory = $true)][string]$WorkspaceSharedKey,
     [Parameter(Mandatory = $true)][string]$StorageAccount,
     [string]$AcrNameValue = "",
+    [string]$AcrLoginServerValue = "",
+    [string]$AcrPullIdentityResourceId = "",
     [string]$PostgresServer = "",
     [switch]$EnableAcrPrivateLink,
     [switch]$DisableAcrPublicNetworkAccess,
@@ -890,6 +948,8 @@ function Ensure-ParallelPrivateRuntime {
     -ApiInternalAppName $ApiInternalAppName `
     -StorageAccount $StorageAccount `
     -AcrNameValue $AcrNameValue `
+    -AcrLoginServer $AcrLoginServerValue `
+    -AcrPullIdentityResourceId $AcrPullIdentityResourceId `
     -PostgresServer $PostgresServer
 
   return [pscustomobject]@{
@@ -1796,6 +1856,19 @@ if ($doContainerAppsEnv) {
 
 $parallelPrivateRuntime = $null
 $doParallelPrivateRuntime = $false
+if ([string]::IsNullOrWhiteSpace($acrPullIdentityId) -and -not [string]::IsNullOrWhiteSpace($AcrPullIdentityName)) {
+  $existingAcrPullIdentityId = Get-AzTsvOrEmpty -Arguments @(
+    "identity", "show",
+    "--name", $AcrPullIdentityName,
+    "--resource-group", $ResourceGroup,
+    "--query", "id",
+    "-o", "tsv",
+    "--only-show-errors"
+  )
+  if (-not [string]::IsNullOrWhiteSpace($existingAcrPullIdentityId)) {
+    $acrPullIdentityId = $existingAcrPullIdentityId
+  }
+}
 if ($SkipParallelPrivateRuntime) {
   Write-Host "Skipping parallel VNet Container Apps environment because -SkipParallelPrivateRuntime was supplied."
 }
@@ -1827,6 +1900,8 @@ if ($doParallelPrivateRuntime) {
     -WorkspaceSharedKey $lawSharedKey `
     -StorageAccount $StorageAccountName `
     -AcrNameValue $AcrName `
+    -AcrLoginServerValue $acrLoginServer `
+    -AcrPullIdentityResourceId $acrPullIdentityId `
     -PostgresServer $PostgresServerName `
     -EnableAcrPrivateLink:$EnableAcrPrivateLink `
     -DisableAcrPublicNetworkAccess:$DisableAcrPublicNetworkAccess `
