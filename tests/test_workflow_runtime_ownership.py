@@ -1,12 +1,75 @@
 from __future__ import annotations
 
+import argparse
+import json
 from pathlib import Path
 import tomllib
+
+import pytest
 import yaml
+
+from scripts.workflows.validate_latest_release_image import validate
 
 
 def repo_root() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def _write_release_validator_inputs(tmp_path: Path) -> tuple[Path, Path]:
+    release_sha = "a" * 40
+    digest = "sha256:" + "b" * 64
+    manifest_path = tmp_path / "release-manifest.json"
+    metadata_path = tmp_path / "acr-metadata.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "repo": "owner/repo",
+                "git_sha": release_sha,
+                "artifact_kind": "container-image",
+                "artifact_ref": f"registry.azurecr.io/asset-allocation-api:{release_sha}",
+                "image_digest": f"registry.azurecr.io/asset-allocation-api@{digest}",
+                "version_matrix": {"contracts": "3.17.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    metadata_path.write_text(
+        json.dumps({"digest": digest, "tags": [release_sha]}),
+        encoding="utf-8",
+    )
+    return manifest_path, metadata_path
+
+
+def _validator_args(tmp_path: Path, **overrides: str) -> argparse.Namespace:
+    manifest_path, metadata_path = _write_release_validator_inputs(tmp_path)
+    args = {
+        "manifest": manifest_path,
+        "acr_metadata": metadata_path,
+        "github_repository": "owner/repo",
+        "acr_login_server": "registry.azurecr.io",
+        "image_repository": "asset-allocation-api",
+        "latest_release_run_id": "123",
+        "latest_release_sha": "a" * 40,
+        "event_name": "repository_dispatch",
+        "dispatch_image_digest": "registry.azurecr.io/asset-allocation-api@sha256:" + "b" * 64,
+        "dispatch_contracts_version": "3.17.0",
+        "dispatch_reason": "release dispatch",
+        "manual_reason": "",
+        "selected_image_digest": "",
+    }
+    args.update(overrides)
+    return argparse.Namespace(**args)
+
+
+def test_latest_release_image_validator_rejects_stale_dispatch_digest(tmp_path: Path) -> None:
+    stale_digest = "registry.azurecr.io/asset-allocation-api@sha256:" + "c" * 64
+    with pytest.raises(SystemExit, match="Stale or non-latest deploy_runtime digest rejected"):
+        validate(_validator_args(tmp_path, dispatch_image_digest=stale_digest))
+
+
+def test_latest_release_image_validator_rejects_contract_version_mismatch(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="contracts_version does not match"):
+        validate(_validator_args(tmp_path, dispatch_contracts_version="3.16.0"))
 
 
 def test_control_plane_has_only_current_runtime_workflows() -> None:
@@ -151,12 +214,22 @@ def test_release_workflow_dispatches_control_plane_prod_before_jobs() -> None:
 def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:\n  repository_dispatch:" in text
-    assert 'trigger_source="repository_dispatch deploy_runtime"' in text
-    assert ': "${image_digest:?repository_dispatch client_payload.image_digest is required}"' in text
-    assert "az acr repository show-manifests" in text
-    assert '--repository "${RELEASE_IMAGE_REPOSITORY}"' in text
-    assert 'image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"' in text
-    assert "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." in text
+    assert "actions: read" in text
+    assert "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs" in text
+    assert "-f branch=main" in text
+    assert "-f status=success" in text
+    assert "gh run download" in text
+    assert "--name control-plane-release" in text
+    assert "artifacts/release-manifest.json" in text
+    assert "az acr manifest show-metadata" in text
+    assert "scripts/workflows/validate_latest_release_image.py" in text
+    assert "--dispatch-image-digest \"${DISPATCH_IMAGE_DIGEST}\"" in text
+    assert "--dispatch-contracts-version \"${DISPATCH_CONTRACTS_VERSION}\"" in text
+    assert "Reconfirm selected image is latest release before apply" in text
+    assert "--selected-image-digest \"${SELECTED_IMAGE_DIGEST}\"" in text
+    assert "az acr repository show-manifests" not in text
+    assert "known-good image digest" not in text
+    assert "older image digests are rejected by this workflow" in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
     assert "ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}" in text
@@ -189,6 +262,11 @@ def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> Non
     assert "az containerapp job start \\" in text
     assert "az containerapp job execution show \\" in text
     assert 'verification_mode="internal-smoke-job"' in text
+    assert 'test "${actual_image}" = "${{ steps.inputs.outputs.image_digest }}"' in text
+    assert "echo \"actual_image=${actual_image}\"" in text
+    assert "Latest release SHA" in text
+    assert "Selected image" in text
+    assert "Deployed image" in text
     assert "/api/v1/openapi.json" not in text
 
 
@@ -287,6 +365,8 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
 def test_release_workflow_smoke_tests_built_image_before_push() -> None:
     text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "DOCKER_BUILDKIT=1 docker build" in text
+    assert "--pull" in text
+    assert "--no-cache" in text
     assert 'python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"' in text
     assert text.index('python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"') < text.index(
         'docker push "${image_ref}"'

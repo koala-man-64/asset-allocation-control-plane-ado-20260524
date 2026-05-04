@@ -394,8 +394,17 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     assert '"containerapp", "job", "create"' in text, (
         "Shared Azure provisioning must create the in-environment smoke job"
     )
-    assert "busybox:1.36" in text, (
-        "Shared Azure provisioning must use a lightweight diagnostic image for the network smoke job"
+    assert 'networkSmokeDigest = "sha256:' in text and 'docker.io/library/busybox@$networkSmokeDigest' in text, (
+        "Shared Azure provisioning must pin the network smoke job diagnostic image by immutable digest"
+    )
+    assert "az acr import" in text, (
+        "Shared Azure provisioning should mirror the pinned smoke image into ACR when identity bootstrap allows it"
+    )
+    assert "--registry-identity" in text, (
+        "Shared Azure provisioning should configure the smoke job to pull the mirrored image through managed identity"
+    )
+    assert "busybox:1.36" not in text, (
+        "Shared Azure provisioning must not use mutable diagnostic image tags"
     )
     assert "Ensure parallel VNet Container Apps environment exists: ${VnetContainerAppsEnvironmentName}?" in text, (
         "Shared Azure provisioning must prompt for the parallel VNet runtime separately from the legacy public environment"
