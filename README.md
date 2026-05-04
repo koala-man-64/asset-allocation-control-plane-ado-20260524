@@ -58,8 +58,8 @@ Canonical workflows live under `.github/workflows/`.
 
 - `ci.yml` is the required validation path for PRs and `main`.
 - `security.yml` runs scheduled or manual dependency audits and uploads SARIF for runtime dependency findings.
-- `release.yml` builds the API image, exports contract artifacts, writes `release-manifest.json`, and dispatches `control_plane_released` to jobs.
-- `deploy-prod.yml` is the only runtime deploy path for `asset-allocation-api`; manual runs and `deploy_runtime` dispatches must resolve to the latest successful release manifest digest.
+- `release.yml` builds the API image, exports contract artifacts, writes `release-manifest.json`, and dispatches the manifest digest to prod deploy.
+- `deploy-prod.yml` is the only runtime deploy path for `asset-allocation-api`; normal deploys require a release run ID, guarded rollbacks require an explicit digest, source SHA, and reason, and `control_plane_released` is sent to jobs only after prod verification succeeds.
 - `infra-shared-prod.yml` is the only workflow allowed to mutate shared Azure runtime substrate.
 - `scripts/setup-env.ps1` builds repo-local `.env.web` using contract defaults and existing values.
 - `scripts/sync-all-to-github.ps1` syncs the `.env.web` surface into repo vars and secrets.

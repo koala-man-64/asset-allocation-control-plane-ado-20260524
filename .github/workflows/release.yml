@@ -36,10 +36,20 @@ jobs:
       AZURE_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key;EndpointSuffix=core.windows.net
       AZURE_CONTAINER_COMMON: common
     steps:
+      - name: Validate release source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "Control-plane releases must run from the main branch." >&2
+            exit 1
+          fi
+
       - name: Checkout control-plane repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           path: asset-allocation-control-plane
+          ref: ${{ github.sha }}
 
       - name: Validate required release configuration
         env:
@@ -195,6 +205,9 @@ jobs:
             --tag "${image_ref}"
             --pull
             --no-cache
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}"
+            --label "org.opencontainers.image.created=$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
             --build-arg "CONTRACTS_VERSION=${{ steps.shared.outputs.contracts_version }}"
             --build-arg "RUNTIME_COMMON_VERSION=${{ steps.shared.outputs.runtime_common_version }}"
           )
@@ -235,10 +248,14 @@ jobs:
               "git_sha": os.environ["GITHUB_SHA"],
               "artifact_kind": "container-image",
               "artifact_ref": os.environ["IMAGE_REF"],
+              "image_ref": os.environ["IMAGE_REF"],
               "image_digest": os.environ["IMAGE_DIGEST"],
               "release_run_id": os.environ["GITHUB_RUN_ID"],
               "release_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "created_at": os.environ["CREATED_AT"],
+              "contracts_version": os.environ["CONTRACTS_VERSION"],
+              "runtime_common_version": os.environ["RUNTIME_COMMON_VERSION"],
+              "control_plane_version": os.environ["CONTROL_PLANE_VERSION"],
               "version_matrix": {
                   "contracts": os.environ["CONTRACTS_VERSION"],
                   "runtime_common": os.environ["RUNTIME_COMMON_VERSION"],
@@ -290,33 +307,10 @@ jobs:
             "client_payload": {
               "image_digest": "${IMAGE_DIGEST}",
               "release_run_id": "${GITHUB_RUN_ID}",
-              "release_git_sha": "${GITHUB_SHA}",
-              "contracts_version": "${{ steps.shared.outputs.contracts_version }}",
-              "reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"
-            }
-          }
-          EOF
-
-      - name: Dispatch control-plane release to jobs
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          IMAGE_DIGEST: ${{ steps.image.outputs.image_digest }}
-          JOBS_REPOSITORY: ${{ vars.JOBS_REPOSITORY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          jobs_repo="${JOBS_REPOSITORY:-${GITHUB_REPOSITORY_OWNER}/asset-allocation-jobs}"
-          gh api "repos/${jobs_repo}/dispatches" \
-            --method POST \
-            --input - <<EOF
-          {
-            "event_type": "control_plane_released",
-            "client_payload": {
               "control_plane_sha": "${GITHUB_SHA}",
-              "control_plane_version": "${{ steps.shared.outputs.control_plane_version }}",
-              "image_digest": "${IMAGE_DIGEST}",
               "contracts_version": "${{ steps.shared.outputs.contracts_version }}",
-              "runtime_common_version": "${{ steps.shared.outputs.runtime_common_version }}"
+              "rollback": "false",
+              "reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"
             }
           }
           EOF
@@ -334,5 +328,5 @@ jobs:
             echo "- Runtime common: \`${{ steps.shared.outputs.runtime_common_version }}\`"
             echo "- Manifest: \`artifacts/release-manifest.json\`"
             echo "- Downstream dispatch: \`deploy_runtime\` to control-plane prod deploy"
-            echo "- Downstream dispatch: \`control_plane_released\` to jobs"
+            echo "- Jobs dispatch: deferred to \`deploy-prod.yml\` after prod verification succeeds"
           } >> "${GITHUB_STEP_SUMMARY}"

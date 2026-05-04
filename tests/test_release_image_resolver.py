@@ -157,4 +157,51 @@ def test_validate_manifest_accepts_guarded_rollback() -> None:
 
     assert outputs["image_digest"] == DIGEST
     assert outputs["image_source"] == "guarded-rollback"
+    assert outputs["control_plane_sha"] == "release-sha"
+    assert outputs["release_run_id"] == "42"
+
+
+def test_resolve_release_image_requires_run_id_for_normal_deploy() -> None:
+    module = load_resolver()
+
+    with pytest.raises(SystemExit, match="Normal release deploy resolution requires run_id"):
+        module.resolve_release_image(
+            repo="owner/asset-allocation-control-plane",
+            branch="main",
+            workflow="release.yml",
+            artifact_name="control-plane-release",
+            image_repository="asset-allocation-api",
+            token="token",
+        )
+
+
+def test_resolve_release_image_accepts_guarded_rollback_without_run_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = load_resolver()
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(module, "branch_head_sha", lambda **_kwargs: "newer-main-sha")
+
+    def successful_run_by_head_sha(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return release_run()
+
+    monkeypatch.setattr(module, "successful_run_by_head_sha", successful_run_by_head_sha)
+    monkeypatch.setattr(module, "release_artifact", lambda **_kwargs: {"archive_download_url": "https://example.test/a.zip"})
+    monkeypatch.setattr(module, "download_bytes", lambda _url, _token: b"")
+    monkeypatch.setattr(module, "read_release_manifest", lambda _bytes: manifest())
+
+    outputs = module.resolve_release_image(
+        repo="owner/asset-allocation-control-plane",
+        branch="main",
+        workflow="release.yml",
+        artifact_name="control-plane-release",
+        image_repository="asset-allocation-api",
+        token="token",
+        expected_digest=DIGEST,
+        expected_git_sha="release-sha",
+        allow_rollback=True,
+    )
+
+    assert captured["head_sha"] == "release-sha"
+    assert outputs["image_source"] == "guarded-rollback"
     assert outputs["release_run_id"] == "42"

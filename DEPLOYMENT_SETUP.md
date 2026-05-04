@@ -41,8 +41,8 @@ Use only these workflow entry points:
 
 - Use `release.yml` to fail fast on missing GitHub release configuration, unpublished shared-package versions, or missing Azure release RBAC before it exports contracts or builds the image.
 - Use `release.yml` to build one immutable API image digest and export `api/contracts/control-plane.openapi.json` plus `api/contracts/ui-runtime-config.schema.json`.
-- Use `deploy-prod.yml` manual runs to resolve the latest successful `release.yml` manifest digest and verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path.
-- Use `deploy_runtime` repository dispatch only for automation that supplies the exact latest successful release manifest digest; stale or rollback digests are rejected before apply.
+- Use `deploy-prod.yml` manual runs with a successful `release.yml` run ID for normal prod deploys, then verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path only after ACA serves the expected digest.
+- Use `deploy_runtime` repository dispatch only for automation that supplies the exact release manifest digest, release run ID, current control-plane SHA, contracts version, and reason; stale normal deploys are rejected before apply.
 
 ## Shared Azure Foundation To Provision Once
 
@@ -157,7 +157,7 @@ GitHub variables:
 10. Deploy a single control-plane Container App:
    - use `deploy/app_api.yaml` for the standard private-ingress deployment
    - treat `deploy/app_api_public.yaml` as break-glass only
-   - use a manual `deploy-prod.yml` run to deploy the latest successful release manifest digest
+   - use a manual `deploy-prod.yml` run with a successful `release.yml` run ID to deploy that release manifest digest
 10. Verify:
    - `/healthz`
    - `/readyz` returns `{"status":"ready"}`
@@ -174,8 +174,8 @@ GitHub variables:
 
 ## Emergency Rollback
 
-- `deploy-prod.yml` is latest-only and rejects older image digests, including known-good rollback digests.
-- Use a separate break-glass workflow or manual Azure operation for emergency rollback, with explicit approval and an audit record.
+- `deploy-prod.yml` rejects older image digests on the normal deploy path.
+- For emergency rollback, run `deploy-prod.yml` with `rollback=true`, `rollback_image_digest`, `rollback_control_plane_sha`, and `rollback_reason`; the existing protected `prod` environment approval remains the human gate and the workflow still verifies the ACA ready revision before smoke tests.
 - If shared substrate changes caused the regression, rerun `.github/workflows/infra-shared-prod.yml` with the last known-good configuration inputs.
 
 ## Troubleshoot
@@ -189,7 +189,7 @@ GitHub variables:
   - unpublished or unreachable `asset-allocation-contracts` or `asset-allocation-runtime-common` versions
   - missing Azure release RBAC reported by `validate_azure_permissions.ps1 -Scenario Release`
 - If `release.yml` fails to build the image after preflight passes, verify the private package index settings and pinned shared package versions resolve before Docker builds from the shared workspace root.
-- If a manual `deploy-prod.yml` run fails before apply because no image can be resolved, verify the latest successful `release.yml` run still has the `control-plane-release` artifact and that ACR contains the manifest digest recorded in `artifacts/release-manifest.json`.
+- If a manual `deploy-prod.yml` run fails before apply because no image can be resolved, verify the supplied `release_run_id` still has the `control-plane-release` artifact and that ACR contains the manifest digest recorded in `artifacts/release-manifest.json`.
 - If `deploy-prod.yml` fails before apply, verify `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `ACR_NAME`, `CONTAINER_APPS_ENVIRONMENT_NAME`, and `ACR_PULL_IDENTITY_NAME`.
 - If `deploy-prod.yml` fails verification, inspect the deployed FQDN, `/healthz`, `/readyz`, `/config.js`, and `/openapi.json` before retrying. Check `/api/auth/session` separately when auth behavior is also suspect. If token minting fails, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` after confirming `AZURE_CLIENT_ID` points at the GitHub Actions Azure app registration. If Azure returns `AADSTS70011` and the failing scope includes quotes, reset `API_OIDC_AUDIENCE` in GitHub Variables to the bare app id or rerun `.\scripts\sync-all-to-github.ps1` to resync it from `.env.web`.
 - If browser sign-out lands on a blank or broken page, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` and confirm the UI app registration now has `web.logoutUrl` set to `https://<ui-origin>/auth/logout-complete`.

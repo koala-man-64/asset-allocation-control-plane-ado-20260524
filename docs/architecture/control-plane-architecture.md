@@ -97,7 +97,7 @@ Evidence:
 4. Confirmed: when `POSTGRES_DSN` is configured, startup applies Postgres-backed runtime config overrides and refreshes debug-symbol state into process memory and application state.
 5. Confirmed: the app exposes lightweight `/healthz` and `/readyz` routes, runtime browser configuration via `/config.js`, OpenAPI/docs routes, `/api/auth/session`, and the `/api/*` router tree.
 6. Confirmed: `api/endpoints/internal.py` exposes Postgres-backed internal control-plane reads and backtest coordination APIs for trusted runtime consumers, including a non-mutating authenticated readiness check for backtest workers.
-7. Confirmed: `release.yml` builds and publishes one immutable API image, exports contract artifacts, writes a release manifest, and dispatches `control_plane_released` to the jobs repo.
+7. Confirmed: `release.yml` builds and publishes one immutable API image, exports contract artifacts, writes a release manifest, and dispatches the manifest digest to prod deploy; `deploy-prod.yml` dispatches `control_plane_released` to jobs only after the expected digest is serving in prod.
 8. Inference: the jobs repo depends on this repo both at runtime, through internal and public HTTP surfaces, and at release time, through `control_plane_released` metadata and pinned shared package versions.
 
 Evidence:
@@ -181,7 +181,7 @@ Evidence:
 ## Deployment and operational model
 
 - Confirmed: the intended deployment target is one control-plane Azure Container App named `asset-allocation-api`.
-- Confirmed: `deploy-prod.yml` auto-resolves the latest released `asset-allocation-api` image digest on manual runs, still accepts explicit digests through `deploy_runtime` repository dispatch, renders `deploy/app_api_public.yaml`, applies the manifest, and verifies `/healthz`, `/readyz`, `/config.js`, and an OpenAPI endpoint after rollout.
+- Confirmed: `deploy-prod.yml` requires an explicit release run ID for normal manual deploys, accepts exact manifest digests through `deploy_runtime`, keeps rollback behind `rollback=true` plus digest, source SHA, reason, and prod approval, applies the manifest, waits for ACA `latestRevisionName == latestReadyRevisionName`, verifies the ready revision image digest, and only then runs endpoint smoke checks.
 - Confirmed: `infra-shared-prod.yml` is the shared Azure substrate reconcile path and runs the provisioning PowerShell entrypoint from this repo.
 - Confirmed: `release.yml` resolves pinned shared package versions from `pyproject.toml`, exports contract artifacts, builds and pushes the API image, uploads release artifacts, and dispatches the jobs repo.
 - Confirmed: the runbook requires bootstrap and sync through `scripts/setup-env.ps1` and `scripts/sync-all-to-github.ps1`.
@@ -268,7 +268,7 @@ Use `docs/architecture/runtime-surface-ci-matrix.md` and `docs/architecture/runt
 - Confirmed: `ci.yml` now runs the architecture boundary test plus the system and monitoring facade guards on the required CI path.
 - Needs confirmation: the runtime-surface CI matrix describes intended commands that are not all implemented as first-class workflow jobs.
 - Needs confirmation: workflow ownership tests validate workflow inventory and some path invariants, but not all workflow permissions, trigger details, or step behavior.
-- Needs confirmation: there is no dedicated test that ties `release-manifest.json` and the `control_plane_released` payload back to the pinned shared package versions beyond current workflow logic.
+- Confirmed: workflow tests now tie `release-manifest.json`, `deploy_runtime`, and post-prod `control_plane_released` payloads back to explicit image digest, release run, source SHA, and pinned shared package versions.
 
 Evidence:
 - `tests/architecture/test_python_module_boundaries.py`

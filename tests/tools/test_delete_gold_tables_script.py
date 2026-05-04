@@ -49,5 +49,6 @@ def test_delete_gold_tables_script_can_use_dockerized_psql() -> None:
 
     assert "[switch]$UseDockerPsql" in text
     assert "Local psql is not installed; falling back to Dockerized psql." in text
-    assert '@("run", "--rm", "postgres:16-alpine", "psql")' in text
+    assert "postgres:16-alpine@sha256:" in text
+    assert '@("run", "--rm", $postgresPsqlImage, "psql")' in text
     assert '& docker @cmd 2>&1' in text

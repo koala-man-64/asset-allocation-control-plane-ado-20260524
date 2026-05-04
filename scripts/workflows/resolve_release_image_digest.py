@@ -84,22 +84,26 @@ def branch_head_sha(*, repo: str, branch: str, token: str) -> str:
     return sha
 
 
-def latest_successful_run(*, repo: str, branch: str, workflow: str, token: str) -> dict[str, Any]:
-    query = urlencode({"branch": branch, "status": "completed", "per_page": 20})
-    url = f"{API_BASE_URL}/repos/{repo}/actions/workflows/{quote(workflow)}/runs?{query}"
-    payload = request_json(url, token)
-    for run in payload.get("workflow_runs", []):
-        if isinstance(run, dict) and run.get("conclusion") == "success":
-            return run
-    raise SystemExit(f"No successful {workflow} workflow run found for branch {branch}")
-
-
 def successful_run_by_id(*, repo: str, run_id: int, token: str) -> dict[str, Any]:
     url = f"{API_BASE_URL}/repos/{repo}/actions/runs/{run_id}"
     run = request_json(url, token)
     if run.get("conclusion") != "success":
         raise SystemExit(f"Workflow run {run_id} is not a successful release run")
     return run
+
+
+def successful_run_by_head_sha(
+    *, repo: str, branch: str, workflow: str, head_sha: str, token: str
+) -> dict[str, Any]:
+    query = urlencode({"branch": branch, "status": "completed", "per_page": 100})
+    url = f"{API_BASE_URL}/repos/{repo}/actions/workflows/{quote(workflow)}/runs?{query}"
+    payload = request_json(url, token)
+    for run in payload.get("workflow_runs", []):
+        if not isinstance(run, dict):
+            continue
+        if run.get("conclusion") == "success" and str(run.get("head_sha") or "").strip() == head_sha:
+            return run
+    raise SystemExit(f"No successful {workflow} workflow run found on {branch} for git SHA {head_sha}")
 
 
 def release_artifact(*, repo: str, run_id: int, artifact_name: str, token: str) -> dict[str, Any]:
@@ -161,6 +165,19 @@ def validate_image_digest(image_digest: str, *, image_repository: str) -> None:
         raise SystemExit(f"release image_digest does not point to repository {image_repository}")
 
 
+def manifest_text(manifest: dict[str, Any], key: str, *matrix_keys: str) -> str:
+    value = manifest.get(key)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    matrix = manifest.get("version_matrix")
+    if isinstance(matrix, dict):
+        for matrix_key in matrix_keys:
+            matrix_value = matrix.get(matrix_key)
+            if isinstance(matrix_value, str) and matrix_value.strip():
+                return matrix_value.strip()
+    return ""
+
+
 def validate_manifest(
     *,
     manifest: dict[str, Any],
@@ -200,7 +217,7 @@ def validate_manifest(
         raise SystemExit(f"{MANIFEST_NAME} git_sha does not match the requested git SHA")
     if not allow_rollback and release_git_sha != current_branch_sha:
         raise SystemExit(
-            f"Latest successful release {release_git_sha} does not match current {branch} HEAD {current_branch_sha}"
+            f"Selected release {release_git_sha} does not match current {branch} HEAD {current_branch_sha}"
         )
 
     created_at = str(manifest["created_at"]).strip()
@@ -223,11 +240,15 @@ def validate_manifest(
         "image_source": "guarded-rollback" if allow_rollback else "current-main-release",
         "release_artifact": MANIFEST_NAME,
         "release_branch": branch,
+        "control_plane_sha": release_git_sha,
         "release_git_sha": release_git_sha,
         "release_run_id": run_id,
         "release_run_attempt": str(manifest["release_run_attempt"]),
         "release_created_at": created_at,
         "release_run_html_url": str(run.get("html_url") or ""),
+        "contracts_version": manifest_text(manifest, "contracts_version", "contracts"),
+        "runtime_common_version": manifest_text(manifest, "runtime_common_version", "runtime_common"),
+        "control_plane_version": manifest_text(manifest, "control_plane_version", "control_plane"),
     }
 
 
@@ -245,15 +266,22 @@ def resolve_release_image(
     allow_rollback: bool = False,
     max_age_days: int = 14,
 ) -> dict[str, str]:
-    if allow_rollback and not (run_id and expected_digest and expected_git_sha):
-        raise SystemExit("Guarded rollback requires run_id, expected_digest, and expected_git_sha")
+    if allow_rollback and not (expected_digest and expected_git_sha):
+        raise SystemExit("Guarded rollback requires expected_digest and expected_git_sha")
+    if not allow_rollback and run_id is None:
+        raise SystemExit("Normal release deploy resolution requires run_id")
 
     current_branch_sha = branch_head_sha(repo=repo, branch=branch, token=token)
-    run = (
-        successful_run_by_id(repo=repo, run_id=run_id, token=token)
-        if run_id is not None
-        else latest_successful_run(repo=repo, branch=branch, workflow=workflow, token=token)
-    )
+    if run_id is not None:
+        run = successful_run_by_id(repo=repo, run_id=run_id, token=token)
+    else:
+        run = successful_run_by_head_sha(
+            repo=repo,
+            branch=branch,
+            workflow=workflow,
+            head_sha=str(expected_git_sha),
+            token=token,
+        )
     artifact = release_artifact(repo=repo, run_id=int(run["id"]), artifact_name=artifact_name, token=token)
     manifest = read_release_manifest(download_bytes(str(artifact["archive_download_url"]), token))
     return validate_manifest(
