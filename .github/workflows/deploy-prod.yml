@@ -8,6 +8,7 @@ on:
       - deploy_runtime
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -24,6 +25,9 @@ jobs:
     env:
       DISPATCH_IMAGE_DIGEST: ${{ github.event.client_payload.image_digest }}
       DISPATCH_CONTRACTS_VERSION: ${{ github.event.client_payload.contracts_version }}
+      DISPATCH_RELEASE_GIT_SHA: ${{ github.event.client_payload.release_git_sha }}
+      DISPATCH_RELEASE_RUN_ID: ${{ github.event.client_payload.release_run_id }}
+      DISPATCH_ROLLBACK_REASON: ${{ github.event.client_payload.rollback_reason }}
       DISPATCH_REASON: ${{ github.event.client_payload.reason }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
@@ -227,6 +231,7 @@ jobs:
         id: inputs
         env:
           ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -236,31 +241,61 @@ jobs:
           trigger_source="${GITHUB_EVENT_NAME}"
 
           if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
-            image_digest="${DISPATCH_IMAGE_DIGEST}"
             contracts_version="${DISPATCH_CONTRACTS_VERSION}"
             reason="${DISPATCH_REASON}"
             trigger_source="repository_dispatch deploy_runtime"
 
-            : "${image_digest:?repository_dispatch client_payload.image_digest is required}"
+            : "${DISPATCH_IMAGE_DIGEST:?repository_dispatch client_payload.image_digest is required}"
+            : "${DISPATCH_RELEASE_RUN_ID:?repository_dispatch client_payload.release_run_id is required}"
+            : "${DISPATCH_RELEASE_GIT_SHA:?repository_dispatch client_payload.release_git_sha is required}"
+            resolver_args=(
+              python scripts/workflows/resolve_release_image_digest.py
+              --repo "${GITHUB_REPOSITORY}"
+              --branch main
+              --workflow release.yml
+              --artifact control-plane-release
+              --image-repository "${RELEASE_IMAGE_REPOSITORY}"
+              --run-id "${DISPATCH_RELEASE_RUN_ID}"
+              --expected-digest "${DISPATCH_IMAGE_DIGEST}"
+              --expected-git-sha "${DISPATCH_RELEASE_GIT_SHA}"
+              --github-output "$GITHUB_OUTPUT"
+            )
+            if [ -n "${DISPATCH_ROLLBACK_REASON}" ]; then
+              resolver_args+=(--allow-rollback --max-age-days 14)
+              trigger_source="repository_dispatch guarded rollback"
+            fi
+            "${resolver_args[@]}"
+            image_digest="${DISPATCH_IMAGE_DIGEST}"
           else
-            manifest_digest="$(
-              az acr repository show-manifests \
-                --name "${ACR_NAME}" \
-                --repository "${RELEASE_IMAGE_REPOSITORY}" \
-                --orderby time_desc \
-                --top 1 \
-                --query "[0].digest" \
-                -o tsv \
-                2> /dev/null || true
-            )"
-            if [ -z "${manifest_digest}" ] || [ "${manifest_digest}" = "None" ]; then
-              echo "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." >&2
+            if [ "${GITHUB_REF_NAME}" != "main" ]; then
+              echo "workflow_dispatch prod deploys must be run from main." >&2
               exit 1
             fi
-
-            image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"
+            python scripts/workflows/resolve_release_image_digest.py \
+              --repo "${GITHUB_REPOSITORY}" \
+              --branch main \
+              --workflow release.yml \
+              --artifact control-plane-release \
+              --image-repository "${RELEASE_IMAGE_REPOSITORY}" \
+              --github-output "$GITHUB_OUTPUT"
+            image_digest="$(awk -F= '$1 == "image_digest" { print substr($0, length($1) + 2) }' "$GITHUB_OUTPUT" | tail -n 1)"
             reason="workflow_dispatch latest release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
-            trigger_source="workflow_dispatch latest release"
+            trigger_source="workflow_dispatch current main release"
+          fi
+
+          expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"
+          case "${image_digest}" in
+            "${expected_prefix}"*)
+              digest="${image_digest#${expected_prefix}}"
+              ;;
+            *)
+              echo "Resolved image must point to ${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:<digest>." >&2
+              exit 1
+              ;;
+          esac
+          if ! [[ "${digest}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Resolved image digest is not a sha256 digest: ${image_digest}" >&2
+            exit 1
           fi
 
           {

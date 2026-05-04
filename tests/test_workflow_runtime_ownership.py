@@ -56,6 +56,8 @@ def _has_supported_manifest(target_dir: Path, ecosystem: str) -> bool:
         return any((target_dir / candidate).exists() for candidate in candidates)
     if ecosystem == "npm":
         return (target_dir / "package.json").exists()
+    if ecosystem == "docker":
+        return any(target_dir.glob("Dockerfile*"))
     raise AssertionError(f"Unsupported dependabot ecosystem in repo test: {ecosystem}")
 
 
@@ -139,6 +141,8 @@ def test_release_workflow_dispatches_control_plane_prod_before_jobs() -> None:
     assert 'gh api "repos/${GITHUB_REPOSITORY}/dispatches" \\' in text
     assert '"event_type": "deploy_runtime",' in text
     assert '"image_digest": "${IMAGE_DIGEST}"' in text
+    assert '"release_run_id": "${GITHUB_RUN_ID}"' in text
+    assert '"release_git_sha": "${GITHUB_SHA}"' in text
     assert '"contracts_version": "${{ steps.shared.outputs.contracts_version }}"' in text
     assert '"reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"' in text
     assert text.index("- name: Dispatch released API image to control-plane prod deploy") < text.index(
@@ -152,11 +156,18 @@ def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> Non
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:\n  repository_dispatch:" in text
     assert 'trigger_source="repository_dispatch deploy_runtime"' in text
-    assert ': "${image_digest:?repository_dispatch client_payload.image_digest is required}"' in text
-    assert "az acr repository show-manifests" in text
-    assert '--repository "${RELEASE_IMAGE_REPOSITORY}"' in text
-    assert 'image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"' in text
-    assert "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." in text
+    assert ': "${DISPATCH_IMAGE_DIGEST:?repository_dispatch client_payload.image_digest is required}"' in text
+    assert ': "${DISPATCH_RELEASE_RUN_ID:?repository_dispatch client_payload.release_run_id is required}"' in text
+    assert ': "${DISPATCH_RELEASE_GIT_SHA:?repository_dispatch client_payload.release_git_sha is required}"' in text
+    assert "python scripts/workflows/resolve_release_image_digest.py" in text
+    assert "--artifact control-plane-release" in text
+    assert '--image-repository "${RELEASE_IMAGE_REPOSITORY}"' in text
+    assert '--run-id "${DISPATCH_RELEASE_RUN_ID}"' in text
+    assert '--expected-digest "${DISPATCH_IMAGE_DIGEST}"' in text
+    assert '--expected-git-sha "${DISPATCH_RELEASE_GIT_SHA}"' in text
+    assert "--allow-rollback --max-age-days 14" in text
+    assert "az acr repository show-manifests" not in text
+    assert 'expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"' in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
     assert "ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}" in text
@@ -190,6 +201,20 @@ def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> Non
     assert "az containerapp job execution show \\" in text
     assert 'verification_mode="internal-smoke-job"' in text
     assert "/api/v1/openapi.json" not in text
+
+
+def test_container_workflows_prevent_stale_build_inputs() -> None:
+    workflow_dir = repo_root() / ".github" / "workflows"
+    workflow_texts = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(workflow_dir.glob("*.yml"))
+    )
+    dockerfile = (repo_root() / "Dockerfile.asset_allocation_api").read_text(encoding="utf-8")
+
+    assert ":latest" not in workflow_texts
+    assert "az acr repository show-manifests" not in workflow_texts
+    assert "docker build --pull" in workflow_texts
+    assert "python scripts/workflows/validate_pinned_image_digests.py" in workflow_texts
+    assert "FROM python:3.14-slim-bookworm@sha256:" in dockerfile
 
 
 def test_deploy_workflow_exports_subscription_id_for_manifest_rendering() -> None:
