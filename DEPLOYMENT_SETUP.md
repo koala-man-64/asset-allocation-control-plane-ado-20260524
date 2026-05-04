@@ -63,8 +63,12 @@ If you want the AI relay live after bootstrap:
 7. Optionally add AI relay deploy-smoke tokens:
    - `AI_RELAY_SMOKE_BEARER_TOKEN=<authorized bearer token>`
    - `AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN=<authenticated token without AssetAllocation.AiRelay.Use>`
-8. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
-9. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1` to push the AI relay secret and runtime env vars onto the existing API Container App.
+8. If symbol cleanup enrichment should run in production, set these in `.env.web` before syncing:
+   - `SYMBOL_ENRICHMENT_ENABLED=true`
+   - `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`
+   - Keep `AI_RELAY_ENABLED=true` and `AI_RELAY_API_KEY` configured; deploy validation rejects symbol enrichment without AI relay readiness.
+9. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
+10. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1` to push the AI relay secret and runtime env vars onto the existing API Container App.
 
 Protected docs and OpenAPI deploy smoke no longer use a stored GitHub bearer token. `deploy-prod.yml` now mints that token from the Azure login identity using `API_OIDC_AUDIENCE`, and `scripts/ops/provision/provision_entra_oidc.ps1` grants `AssetAllocation.Access` to the `AZURE_CLIENT_ID` service principal.
 
@@ -139,17 +143,18 @@ GitHub variables:
 1. Publish the contracts repo first and pin the version consumed here.
 2. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`.
 3. If the AI relay should be enabled, fill in `AI_RELAY_API_KEY` manually in `.env.web`, set `AI_RELAY_ENABLED=true`, and keep `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`.
-4. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
-5. Validate release prerequisites when preparing to ship:
+4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true` and `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`. Keep AI relay enabled and keyed first.
+5. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
+6. Validate release prerequisites when preparing to ship:
    - `powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate\validate_azure_permissions.ps1 -Scenario Release`
-6. Export contract artifacts:
+7. Export contract artifacts:
    - `python scripts/automation/export_contract_artifacts.py`
    - `python scripts/automation/run_quality_gate.py contract-artifacts`
-7. Run the repo test gates:
+8. Run the repo test gates:
    - `python -m pytest tests/test_env_contract.py tests/test_workflow_runtime_ownership.py tests/test_azure_provisioning_scripts.py -q`
    - `python -m pytest tests/api/test_ai_gateway_service.py tests/api/test_ai_chat_stream.py tests/api/test_config_js_contract.py tests/api/test_internal_endpoints.py tests/api/test_swagger_docs.py -q`
-8. Build the API image from `Dockerfile.asset_allocation_api`.
-9. Deploy a single control-plane Container App:
+9. Build the API image from `Dockerfile.asset_allocation_api`.
+10. Deploy a single control-plane Container App:
    - use `deploy/app_api.yaml` for the standard private-ingress deployment
    - treat `deploy/app_api_public.yaml` as break-glass only
    - use a manual `deploy-prod.yml` run to deploy the latest released ACR image
@@ -191,6 +196,9 @@ GitHub variables:
 - If `infra-shared-prod.yml` fails, regenerate `.env.web` with `scripts/setup-env.ps1`, sync it with `scripts/sync-all-to-github.ps1`, and verify the `prod` environment still has the required approvals and secrets.
 - If AI relay deploy smoke fails with `503`, confirm `AI_RELAY_ENABLED=true`, `AI_RELAY_API_KEY` is present in GitHub secrets, and rerun `scripts/ops/provision/provision_azure.ps1` so the API Container App secret `ai-relay-api-key` is updated.
 - If AI relay deploy smoke fails with `403`, the smoke token is valid but missing `AssetAllocation.AiRelay.Use`. Reassign the app role through `scripts/ops/provision/provision_entra_oidc.ps1` or supply a different smoke token.
+- If `symbol-cleanup-job` fails with `503 Symbol enrichment is disabled`, confirm `SYMBOL_ENRICHMENT_ENABLED=true` is synced and deployed on the API Container App.
+- If `symbol-cleanup-job` fails with `403 Caller job is not allowed to use symbol enrichment`, confirm `SYMBOL_ENRICHMENT_ALLOWED_JOBS` includes `symbol-cleanup-job`.
+- If `symbol-cleanup-job` reports `AI relay is disabled` or `AI relay is not configured`, confirm `AI_RELAY_ENABLED=true`, `AI_RELAY_API_KEY` is present in GitHub secrets, and the API Container App has the `ai-relay-api-key` secret plus `AI_RELAY_API_KEY` secretRef.
 
 ## Dependencies
 
@@ -205,6 +213,7 @@ GitHub variables:
 - This repo currently has no npm or Node workspace, so `.github/dependabot.yml` intentionally has no npm update entry.
 - `ASSET_ALLOCATION_API_BASE_URL` is a downstream consumer concern. Keep it in the jobs and UI repos, not in this repo's deploy contract.
 - This repo is the source of truth for `/config.js`, `/api/auth/session`, and `/openapi.json`.
+- Runtime identity hardening follow-up: keep `asset-allocation-acr-pull-mi` pull-only and move symbol cleanup/control-plane runtime calls to dedicated least-privilege identities.
 
 ## Evidence
 

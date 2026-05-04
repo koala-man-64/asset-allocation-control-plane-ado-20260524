@@ -1257,6 +1257,11 @@ class ServiceSettings:
             api_public_base_url=api_public_base_url,
         )
         symbol_enrichment = SymbolEnrichmentSettings.from_env()
+        if symbol_enrichment.enabled:
+            if not ai_relay.enabled:
+                raise ValueError("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true.")
+            if not ai_relay.api_key:
+                raise ValueError("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_API_KEY.")
         results_reconcile = ResultsReconcileSettings.from_env()
         intraday_monitor = IntradayMonitorSettings.from_env()
         data_discovery = DataDiscoverySettings.from_env()

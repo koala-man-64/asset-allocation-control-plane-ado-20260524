@@ -115,7 +115,28 @@ def test_symbol_enrichment_requires_allowed_jobs_when_enabled(monkeypatch: pytes
         ServiceSettings.from_env()
 
 
+def test_symbol_enrichment_requires_ai_relay_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "false")
+
+    with pytest.raises(ValueError, match="SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true"):
+        ServiceSettings.from_env()
+
+
+def test_symbol_enrichment_requires_ai_relay_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
+
+    with pytest.raises(ValueError, match="SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_API_KEY"):
+        ServiceSettings.from_env()
+
+
 def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MODEL", "gpt-5.4")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.82")

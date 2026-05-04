@@ -20,6 +20,8 @@ async def test_symbol_enrichment_system_routes_return_operator_payloads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN", "250")

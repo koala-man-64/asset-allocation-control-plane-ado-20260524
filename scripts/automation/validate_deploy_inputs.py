@@ -378,6 +378,9 @@ def validate_symbol_enrichment_configuration() -> None:
     if not parse_bool("SYMBOL_ENRICHMENT_ENABLED", default=False):
         return
 
+    if not parse_bool("AI_RELAY_ENABLED", default=False):
+        fail("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true.")
+
     if not optional_value("SYMBOL_ENRICHMENT_ALLOWED_JOBS"):
         fail("SYMBOL_ENRICHMENT_ALLOWED_JOBS is required when SYMBOL_ENRICHMENT_ENABLED=true.")
 

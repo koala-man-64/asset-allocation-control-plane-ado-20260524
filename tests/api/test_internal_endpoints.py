@@ -366,6 +366,8 @@ async def test_internal_ranking_refresh_routes_delegate_to_freshness_service(
 
 async def test_internal_symbol_cleanup_routes_delegate_to_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
 
@@ -480,6 +482,8 @@ async def test_internal_symbol_enrichment_resolve_checks_confidence_threshold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.8")
