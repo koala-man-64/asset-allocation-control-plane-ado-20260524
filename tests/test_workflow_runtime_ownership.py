@@ -254,6 +254,10 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "--allow-rollback --max-age-days 14" in text
     assert "az acr repository show-manifests" not in text
     assert "-f per_page=1" not in text
+    assert "az acr show" not in text
+    assert "steps.azure.outputs.acr_login_server" not in text
+    assert "ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}" in text
+    assert ': "${ACR_LOGIN_SERVER:?GitHub variable ACR_LOGIN_SERVER is required.}"' in text
     assert 'expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"' in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
@@ -319,6 +323,7 @@ def test_container_workflows_prevent_stale_build_inputs() -> None:
 def test_deploy_workflow_exports_subscription_id_for_manifest_rendering() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
     assert "AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}" in text
+    assert "ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}" in text
     assert "CONTAINER_APPS_ENVIRONMENT_ID: ${{ steps.azure.outputs.environment_id }}" in text
     assert "ACR_PULL_IDENTITY_CLIENT_ID: ${{ steps.azure.outputs.identity_client_id }}" in text
     assert "API_RUNTIME_IDENTITY_NAME: ${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}" in text

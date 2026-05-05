@@ -359,6 +359,82 @@ function Ensure-RoleAssignment {
   return $true
 }
 
+function Test-WorkflowsRequireAcrReader {
+  $workflowDir = Join-Path $repoRoot ".github\workflows"
+  if (-not (Test-Path $workflowDir)) {
+    return $false
+  }
+
+  $workflowPaths = @(
+    Get-ChildItem -Path $workflowDir -File |
+      Where-Object { $_.Extension -in @(".yml", ".yaml") } |
+      Select-Object -ExpandProperty FullName
+  )
+  if ($workflowPaths.Count -eq 0) {
+    return $false
+  }
+
+  $match = Select-String -Path $workflowPaths -Pattern "az acr show", "az acr login" -SimpleMatch |
+    Select-Object -First 1
+  return $null -ne $match
+}
+
+function Ensure-GitHubActionsAcrReleaseRbac {
+  param(
+    [string]$AzureClientIdValue,
+    [string]$AcrNameValue,
+    [string]$AcrScope
+  )
+
+  if ([string]::IsNullOrWhiteSpace($AzureClientIdValue) -or [string]::IsNullOrWhiteSpace($AcrScope)) {
+    return
+  }
+
+  if (-not $script:githubSpObjectId) {
+    try {
+      $script:githubSpObjectId = az ad sp show --id $AzureClientIdValue --query id -o tsv --only-show-errors 2>$null
+    }
+    catch {
+      $script:githubSpObjectId = $null
+    }
+  }
+
+  if (-not $script:githubSpObjectId) {
+    Write-Warning "Could not resolve service principal for AzureClientId '$AzureClientIdValue'. Skipping ACR release RBAC grants."
+    return
+  }
+
+  Write-Host ""
+  Write-Host "Ensuring GitHub Actions principal can push release images to ACR..." -ForegroundColor Cyan
+
+  $acrPushCreated = Ensure-RoleAssignment `
+    -PrincipalId $script:githubSpObjectId `
+    -RoleName "AcrPush" `
+    -Scope $AcrScope
+  if ($acrPushCreated) {
+    Write-Host "  AcrPush granted to $AzureClientIdValue on $AcrNameValue."
+  }
+  else {
+    Write-Host "  AcrPush already assigned to $AzureClientIdValue on $AcrNameValue."
+  }
+
+  if (Test-WorkflowsRequireAcrReader) {
+    $readerCreated = Ensure-RoleAssignment `
+      -PrincipalId $script:githubSpObjectId `
+      -RoleName "Reader" `
+      -Scope $AcrScope
+    if ($readerCreated) {
+      Write-Host "  Reader granted to $AzureClientIdValue on $AcrNameValue for az acr show/login workflow usage."
+    }
+    else {
+      Write-Host "  Reader already assigned to $AzureClientIdValue on $AcrNameValue."
+    }
+  }
+  else {
+    Write-Host "  Skipping ACR Reader grant because workflows no longer use az acr show or az acr login."
+  }
+}
+
 function Ensure-AcaOperatorRoleDefinition {
   param(
     [Parameter(Mandatory = $true)][string]$RoleName,
@@ -1795,6 +1871,11 @@ if ($doAcr) {
   $acrLoginServer = az acr show --name $AcrName --resource-group $ResourceGroup --query loginServer -o tsv
   $acrId = az acr show --name $AcrName --resource-group $ResourceGroup --query id -o tsv --only-show-errors
 }
+
+Ensure-GitHubActionsAcrReleaseRbac `
+  -AzureClientIdValue $AzureClientId `
+  -AcrNameValue $AcrName `
+  -AcrScope $acrId
 
 $doLogAnalytics = Get-YesNo "Ensure Log Analytics workspace exists: ${LogAnalyticsWorkspaceName}?" $true
 if ($doLogAnalytics) {
