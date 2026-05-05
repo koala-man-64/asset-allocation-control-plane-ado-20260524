@@ -113,6 +113,11 @@ def test_apply_postgres_migrations_streams_file_inputs_to_docker_psql() -> None:
     assert '[string]$To = ""' in text
     assert "[switch]$DryRun" in text
     assert "[switch]$BaselineExisting" in text
+    assert "function Invoke-NativeCommandCapture" in text
+    assert "1> $stdoutPath 2> $stderrPath" in text
+    assert '$ErrorActionPreference = "Continue"' in text
+    assert "Windows PowerShell turns native stderr into ErrorRecords" in text
+    assert "function Format-NativeCommandOutput" in text
     assert "CREATE TABLE IF NOT EXISTS core.schema_migrations" in text
     assert "checksum_sha256 TEXT NOT NULL" in text
     assert "Use either -Only or -From/-To, not both." in text
@@ -132,13 +137,19 @@ def test_apply_postgres_migrations_streams_file_inputs_to_docker_psql() -> None:
     assert '$dockerArgs += "-"' in text, (
         "apply_postgres_migrations must rewrite Docker file inputs to stdin"
     )
-    assert 'Get-Content -Path $dockerStdinPath -Raw -Encoding UTF8 | & docker @cmd' in text, (
+    assert 'Invoke-NativeCommandCapture -Command "docker" -Arguments $dockerArgs -InputPath $dockerStdinPath' in text, (
         "apply_postgres_migrations must stream migration SQL into dockerized psql"
     )
-    assert text.count("if ($LASTEXITCODE -ne 0)") >= 2, (
+    assert "2>&1" not in text, (
+        "apply_postgres_migrations must not redirect psql stderr into PowerShell's error stream"
+    )
+    assert "return @($result.Stdout)" in text, (
+        "apply_postgres_migrations queries must ignore benign psql notices on stderr"
+    )
+    assert text.count("if ($result.ExitCode -ne 0)") >= 3, (
         "apply_postgres_migrations must fail fast on native and Dockerized psql failures"
     )
-    assert 'throw "psql failed for migration $Path with exit code $LASTEXITCODE."' in text
+    assert 'throw "psql failed for migration $Path with exit code $($result.ExitCode).' in text
 
 
 def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_renames() -> None:
