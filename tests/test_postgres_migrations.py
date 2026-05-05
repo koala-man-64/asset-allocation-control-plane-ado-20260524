@@ -1,10 +1,51 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from pathlib import Path
 
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def test_migration_number_duplicates_are_known_legacy_only() -> None:
+    migrations_dir = _repo_root() / "deploy" / "sql" / "postgres" / "migrations"
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for path in sorted(migrations_dir.glob("*.sql")):
+        prefix = path.name.split("_", 1)[0]
+        grouped[prefix].append(path.name)
+
+    duplicates = {
+        prefix: names
+        for prefix, names in grouped.items()
+        if len(names) > 1
+    }
+
+    assert duplicates == {
+        "0039": [
+            "0039_government_signals.sql",
+            "0039_portfolio_workspace.sql",
+            "0039_symbol_enrichment.sql",
+        ],
+        "0040": [
+            "0040_add_gold_market_corporate_action_columns.sql",
+            "0040_intraday_monitor.sql",
+        ],
+        "0043": [
+            "0043_add_gold_market_liquidity_features.sql",
+            "0043_broker_account_configuration.sql",
+            "0043_portfolio_notional_allocations.sql",
+            "0043_portfolio_schedule_fields.sql",
+        ],
+        "0044": [
+            "0044_intraday_watchlist_events.sql",
+            "0044_notifications.sql",
+        ],
+        "0047": [
+            "0047_reusable_rebalance_policy_configs.sql",
+            "0047_strategy_publication_reconcile.sql",
+        ],
+    }
 
 
 def test_move_public_tables_to_core_handles_prior_public_symbols_shape() -> None:
@@ -67,6 +108,21 @@ def test_apply_postgres_migrations_streams_file_inputs_to_docker_psql() -> None:
     assert '$Dsn = Get-EnvValue -Path (Join-Path $RepoRoot ".env") -Key "POSTGRES_DSN"' in text, (
         "apply_postgres_migrations must load POSTGRES_DSN from .env when the process env is empty"
     )
+    assert "[string[]]$Only = @()" in text
+    assert '[string]$From = ""' in text
+    assert '[string]$To = ""' in text
+    assert "[switch]$DryRun" in text
+    assert "[switch]$BaselineExisting" in text
+    assert "CREATE TABLE IF NOT EXISTS core.schema_migrations" in text
+    assert "checksum_sha256 TEXT NOT NULL" in text
+    assert "Use either -Only or -From/-To, not both." in text
+    assert "Migration selector '$Selector' is ambiguous." in text
+    assert "No migration matched selector '$Selector'." in text
+    assert '$action = if ($BaselineExisting) { "Would baseline" } else { "Would apply" }' in text
+    assert 'Write-Host "$action migration $($migration.Name)"' in text
+    assert "Skipping already $($entry.Status) migration" in text
+    assert "Applied migration '$($migration.Name)' checksum changed." in text
+    assert "Cannot baseline existing database because required schema objects are missing" in text
     assert "[System.IO.Path]::IsPathRooted($Path)" in text, (
         "apply_postgres_migrations must accept absolute migration directories from callers"
     )
@@ -117,10 +173,23 @@ def test_cleanup_migration_drops_noncanonical_gold_tables() -> None:
     )
     text = migration.read_text(encoding="utf-8")
 
-    assert "FROM pg_tables" in text
-    assert "schemaname = 'gold'" in text
-    assert "tablename NOT IN (" in text
+    assert "FROM pg_tables" not in text
+    assert "JOIN pg_namespace n" in text
+    assert "n.nspname = 'gold'" in text
+    assert "c.relname NOT IN (" in text
+    assert "'government_signal_congress_events'" in text
+    assert "'government_signal_contract_events'" in text
+    assert "'government_signal_issuer_daily'" in text
+    assert "'government_signal_agency_daily'" in text
+    assert "'government_signal_alerts'" in text
+    assert "'column_lookup'" in text
+    assert "'regime_macro_inputs_daily'" in text
+    assert "pg_depend" in text
+    assert "pg_rewrite" in text
+    assert "DROP VIEW IF EXISTS %I.%I" in text
+    assert "DROP MATERIALIZED VIEW IF EXISTS %I.%I" in text
     assert "DROP TABLE IF EXISTS gold.%I" in text
+    assert "CASCADE" not in text
 
 
 def test_drop_forward_pe_migration_rebuilds_finance_view_before_column_drop() -> None:
@@ -448,6 +517,33 @@ def test_provision_azure_postgres_uses_valid_do_block_sql_for_app_user_creation(
     assert "$sqlTemplate = @'" in text, (
         "provision_azure_postgres should build the role-creation SQL from a single-quoted here-string template"
     )
+
+
+def test_provision_azure_postgres_migrations_are_non_destructive_by_default() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "provision" / "provision_azure_postgres.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert "[bool]$ResetBeforeMigrations = $false" in text
+    assert "[switch]$Force" in text
+    assert "ResetBeforeMigrations is destructive." in text
+    assert "-Force:$Force" in text
+    assert "DROP TABLE IF EXISTS public.schema_migrations" not in text
+    assert "Expected core.trade_accounts to exist after migrations." in text
+    assert "Expected core.broker_account_configurations to exist after migrations." in text
+    assert "Expected core.broker_account_configuration_audit to exist after migrations." in text
+
+
+def test_interactive_postgres_provisioning_defaults_reset_to_no_and_passes_force_only_when_selected() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "provision" / "provision_azure_interactive.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert "$resetBeforeMigrations = $false" in text
+    assert 'Get-YesNo "Reset repo-owned Postgres objects before applying migrations?" $false' in text
+    assert "$postgresArgs.Add('-ResetBeforeMigrations:$true')" in text
+    assert "$postgresArgs.Add('-Force')" in text
+    assert "$postgresArgs.Add('-ResetBeforeMigrations:$false')" not in text
 
 
 def test_provision_azure_postgres_uses_unqualified_index_names_in_supporting_index_sql() -> None:

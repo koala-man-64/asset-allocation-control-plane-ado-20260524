@@ -13,7 +13,8 @@ param(
   [string]$AdminPassword = "mysupersecretpassword1234$",
 
   [switch]$ApplyMigrations,
-  [bool]$ResetBeforeMigrations = $true,
+  [bool]$ResetBeforeMigrations = $false,
+  [switch]$Force,
   [switch]$UseDockerPsql,
   [switch]$CreateAppUsers,
   [string]$BacktestServiceUser = "backtest_service",
@@ -864,13 +865,17 @@ if ($ApplyMigrations) {
   $migrationsDir = (Resolve-Path (Join-Path $repoRoot "deploy/sql/postgres/migrations") -ErrorAction Stop).Path
 
   if ($ResetBeforeMigrations) {
+    if (-not $Force) {
+      throw "ResetBeforeMigrations is destructive. Re-run with -ResetBeforeMigrations:`$true -Force to confirm the database reset."
+    }
+
     $resetScript = Join-Path $repoRoot "scripts\ops\data\reset_postgres_from_scratch.ps1"
     if (-not (Test-Path $resetScript)) {
       throw "Reset script not found at $resetScript"
     }
 
     Write-Host "Resetting existing database objects and reapplying repo-owned migrations..."
-    & $resetScript -Dsn $adminDsn -MigrationsDir $migrationsDir -UseDockerPsql:$UseDockerPsql -Force
+    & $resetScript -Dsn $adminDsn -MigrationsDir $migrationsDir -UseDockerPsql:$UseDockerPsql -Force:$Force
     if (-not $?) { throw "Database reset failed." }
   }
   else {
@@ -882,10 +887,7 @@ if ($ApplyMigrations) {
   Write-Host "Ensuring supporting indexes..."
   Ensure-PostgresIndexes -Dsn $adminDsn
 
-  Write-Host "Dropping previous migration ledger table..."
-  Invoke-Psql -Args @($adminDsn, "-v", "ON_ERROR_STOP=1", "-c", "DROP TABLE IF EXISTS public.schema_migrations;")
-
-  Write-Host "Verifying runtime-config debug-symbol schema state..."
+  Write-Host "Verifying runtime-config, debug-symbol, and account-operations schema state..."
   $verificationSql = @'
 DO $$
 BEGIN
@@ -895,6 +897,18 @@ BEGIN
 
   IF to_regclass('core.debug_symbols') IS NOT NULL THEN
     RAISE EXCEPTION 'Deprecated table core.debug_symbols still exists after migrations.';
+  END IF;
+
+  IF to_regclass('core.trade_accounts') IS NULL THEN
+    RAISE EXCEPTION 'Expected core.trade_accounts to exist after migrations.';
+  END IF;
+
+  IF to_regclass('core.broker_account_configurations') IS NULL THEN
+    RAISE EXCEPTION 'Expected core.broker_account_configurations to exist after migrations.';
+  END IF;
+
+  IF to_regclass('core.broker_account_configuration_audit') IS NULL THEN
+    RAISE EXCEPTION 'Expected core.broker_account_configuration_audit to exist after migrations.';
   END IF;
 END $$;
 '@

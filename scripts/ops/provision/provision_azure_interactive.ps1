@@ -376,9 +376,9 @@ else {
 
 if (Get-YesNo "Run dedicated Postgres provisioning?" $false) {
   $applyMigrations = Get-YesNo "Apply repo-owned Postgres migrations?" $true
-  $resetBeforeMigrations = $true
+  $resetBeforeMigrations = $false
   if ($applyMigrations) {
-    $resetBeforeMigrations = Get-YesNo "Reset repo-owned Postgres objects before applying migrations?" $true
+    $resetBeforeMigrations = Get-YesNo "Reset repo-owned Postgres objects before applying migrations?" $false
   }
   $createAppUsers = Get-YesNo "Create Postgres application users?" $false
   $useDockerPsql = $false
@@ -401,8 +401,9 @@ if (Get-YesNo "Run dedicated Postgres provisioning?" $false) {
   }
   Add-SwitchArgument -Arguments $postgresArgs -Name "EmitSecrets" -Enabled ([bool]$EmitSecrets)
   Add-SwitchArgument -Arguments $postgresArgs -Name "ApplyMigrations" -Enabled $applyMigrations
-  if (-not $resetBeforeMigrations) {
-    $postgresArgs.Add('-ResetBeforeMigrations:$false')
+  if ($resetBeforeMigrations) {
+    $postgresArgs.Add('-ResetBeforeMigrations:$true')
+    $postgresArgs.Add('-Force')
   }
   Add-SwitchArgument -Arguments $postgresArgs -Name "CreateAppUsers" -Enabled $createAppUsers
   Add-SwitchArgument -Arguments $postgresArgs -Name "UseDockerPsql" -Enabled $useDockerPsql
