@@ -237,8 +237,16 @@ function Get-RequirementLevel {
         if ($script:UiAuthProvider -eq "password" -or $script:BreakGlassPasswordAuthEnabled) { return "required" }
         return "optional"
     }
-    if ($Name -in @("AI_RELAY_API_KEY", "AI_RELAY_REQUIRED_ROLES")) {
+    if ($Name -eq "AI_RELAY_REQUIRED_ROLES") {
         if ($script:AiRelayEnabled) { return "required" }
+        return "optional"
+    }
+    if ($Name -eq "AI_RELAY_API_KEY") {
+        if ($script:AiRelayEnabled -and $script:AiRelayProvider -eq "openai") { return "required" }
+        return "optional"
+    }
+    if ($Name -eq "AZURE_OPENAI_ENDPOINT") {
+        if ($script:AiRelayEnabled -and $script:AiRelayProvider -eq "azure_openai") { return "required" }
         return "optional"
     }
     if ($script:RequiredEnvKeys.Contains($Name)) { return "required" }
@@ -319,6 +327,15 @@ if ($envMap.ContainsKey("AI_RELAY_ENABLED")) {
     $aiRelayEnabled = Test-TruthyValue -Value $envMap["AI_RELAY_ENABLED"]
 }
 $script:AiRelayEnabled = $aiRelayEnabled
+$script:AiRelayProvider = if ($envMap.ContainsKey("AI_RELAY_PROVIDER")) {
+    $provider = (Normalize-EnvValue -Value $envMap["AI_RELAY_PROVIDER"]).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($provider)) { "openai" } else { $provider }
+} else {
+    "openai"
+}
+if ($script:AiRelayProvider -notin @("openai", "azure_openai")) {
+    throw ".env.web AI_RELAY_PROVIDER must be one of: openai, azure_openai."
+}
 $script:UiAuthProvider = if ($envMap.ContainsKey("UI_AUTH_PROVIDER")) {
     (Normalize-EnvValue -Value $envMap["UI_AUTH_PROVIDER"]).Trim().ToLowerInvariant()
 } else {

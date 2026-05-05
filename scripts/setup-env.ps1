@@ -415,6 +415,30 @@ function Get-ResolvedAiRelayEnabled {
     return $false
 }
 
+function Get-ResolvedAiRelayProvider {
+    $candidates = @()
+    if ($overrideMap.ContainsKey("AI_RELAY_PROVIDER")) {
+        $candidate = Normalize-EnvValueForKey -Name "AI_RELAY_PROVIDER" -Value $overrideMap["AI_RELAY_PROVIDER"]
+        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
+    }
+    if ($existingMap.ContainsKey("AI_RELAY_PROVIDER")) {
+        $candidate = Normalize-EnvValueForKey -Name "AI_RELAY_PROVIDER" -Value $existingMap["AI_RELAY_PROVIDER"]
+        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
+    }
+    $githubValue = Get-GitHubVariableValue -Name "AI_RELAY_PROVIDER"
+    if (-not [string]::IsNullOrWhiteSpace($githubValue)) { $candidates += $githubValue }
+    if ($templateMap.ContainsKey("AI_RELAY_PROVIDER")) {
+        $candidate = Normalize-EnvValueForKey -Name "AI_RELAY_PROVIDER" -Value $templateMap["AI_RELAY_PROVIDER"]
+        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
+    }
+
+    foreach ($candidate in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+        return $candidate.Trim().ToLowerInvariant()
+    }
+    return "openai"
+}
+
 function Get-ResolvedUiAuthProvider {
     $candidates = @()
     if ($overrideMap.ContainsKey("UI_AUTH_PROVIDER")) {
@@ -470,8 +494,16 @@ function Get-RequirementLevel {
         if ((Get-ResolvedUiAuthProvider) -eq "password" -or (Get-ResolvedBreakGlassPasswordAuthEnabled)) { return "required" }
         return "optional"
     }
-    if ($Name -in @("AI_RELAY_API_KEY", "AI_RELAY_REQUIRED_ROLES")) {
+    if ($Name -eq "AI_RELAY_REQUIRED_ROLES") {
         if (Get-ResolvedAiRelayEnabled) { return "required" }
+        return "optional"
+    }
+    if ($Name -eq "AI_RELAY_API_KEY") {
+        if ((Get-ResolvedAiRelayEnabled) -and (Get-ResolvedAiRelayProvider) -eq "openai") { return "required" }
+        return "optional"
+    }
+    if ($Name -eq "AZURE_OPENAI_ENDPOINT") {
+        if ((Get-ResolvedAiRelayEnabled) -and (Get-ResolvedAiRelayProvider) -eq "azure_openai") { return "required" }
         return "optional"
     }
     if ($script:RequiredEnvKeys.Contains($Name)) { return "required" }

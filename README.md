@@ -44,12 +44,12 @@ OpenAPI-facing route model changes are contract changes. If you change request o
 
 ## AI Relay
 
-This is a contracts-repo-first change area. The control-plane now exposes `POST /api/ai/chat/stream`, an authenticated Server-Sent Events relay backed by the OpenAI Responses API for single-turn prompt execution with optional file attachments.
+Route model changes for this area are contracts-repo-first. Provider configuration is local-only when `/api/ai/chat/stream` and `asset_allocation_contracts.ai_chat` payloads stay unchanged. The control-plane exposes `POST /api/ai/chat/stream`, an authenticated Server-Sent Events relay backed by the OpenAI v1 Responses API surface for single-turn prompt execution with optional file attachments.
 
 - Auth requires the route-specific role `AssetAllocation.AiRelay.Use`.
 - Requests support `application/json` when no files are sent and `multipart/form-data` with a JSON `request` part plus repeated `files` parts when attachments are included.
 - Responses stream typed SSE events: `started`, `status`, `reasoning_summary_delta`, `output_text_delta`, `completed`, and `error`.
-- Runtime configuration is disabled by default. Enable it with `AI_RELAY_ENABLED=true` plus a real `AI_RELAY_API_KEY`.
+- Runtime configuration is disabled by default. Enable it with `AI_RELAY_ENABLED=true`. Use `AI_RELAY_PROVIDER=azure_openai` plus `AZURE_OPENAI_ENDPOINT` for managed-identity Azure OpenAI, or `AI_RELAY_PROVIDER=openai` plus `AI_RELAY_API_KEY` for the direct OpenAI API-key path.
 - AI request and stream event models are imported from `asset-allocation-contracts`; regenerate `api/contracts/*` whenever those shared route models change.
 
 ## Operations

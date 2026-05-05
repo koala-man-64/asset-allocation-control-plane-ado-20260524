@@ -9,7 +9,9 @@ param(
   [string]$UiPublicHostname = "",
   [string]$AcrPullIdentityName = "",
   [string]$OperatorUserObjectId = "",
-  [string]$LocalUiRedirectUri = "http://localhost:5174/auth/callback"
+  [string]$LocalUiRedirectUri = "http://localhost:5174/auth/callback",
+  [switch]$GrantOperatorAdminRoles,
+  [switch]$GrantOperatorDestructiveRoles
 )
 
 $ErrorActionPreference = "Stop"
@@ -474,7 +476,7 @@ function Get-AppRoleAllowedMemberTypes {
 
   $property = $Definition.PSObject.Properties["AllowedMemberTypes"]
   if ($null -eq $property -or $null -eq $property.Value) {
-    return @("User", "Application")
+    return @("User")
   }
 
   $allowedMemberTypes = @()
@@ -484,38 +486,72 @@ function Get-AppRoleAllowedMemberTypes {
     }
   }
   if ($allowedMemberTypes.Count -eq 0) {
-    return @("User", "Application")
+    return @("User")
   }
   return $allowedMemberTypes
 }
 
+function Get-OperatorGrantTier {
+  param([Parameter(Mandatory = $true)][object]$Definition)
+
+  $property = $Definition.PSObject.Properties["OperatorGrantTier"]
+  if ($null -eq $property -or $null -eq $property.Value) {
+    return "None"
+  }
+
+  $tier = ([string]$property.Value).Trim()
+  if ([string]::IsNullOrWhiteSpace($tier)) {
+    return "None"
+  }
+  return $tier
+}
+
+function Should-AssignOperatorRole {
+  param(
+    [Parameter(Mandatory = $true)][object]$Definition,
+    [bool]$GrantAdminRoles,
+    [bool]$GrantDestructiveRoles
+  )
+
+  $tier = Get-OperatorGrantTier -Definition $Definition
+  switch ($tier) {
+    "Baseline" { return $true }
+    "Admin" { return $GrantAdminRoles }
+    "Destructive" { return $GrantDestructiveRoles }
+    "None" { return $false }
+    default {
+      throw "Unknown OperatorGrantTier '$tier' for app role '$([string]$Definition.Value)'. Use Baseline, Admin, Destructive, or None."
+    }
+  }
+}
+
 function Get-AssetAllocationAppRoleDefinitions {
   return @(
-    [pscustomobject]@{ Value = "AssetAllocation.Access";               Description = "Access the Asset Allocation operator API and UI.";                  AssignToOperator = $true;  AllowedMemberTypes = @("User", "Application") },
-    [pscustomobject]@{ Value = "AssetAllocation.AiRelay.Use";          Description = "Use the Asset Allocation AI relay endpoint.";                       AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.System.Read";          Description = "Read system status, runtime config, and operational metadata.";     AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.System.Logs.Read";     Description = "Stream and read live job logs.";                                     AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.System.Operate";       Description = "Trigger system maintenance and operational actions.";               AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.RuntimeConfig.Write";  Description = "Modify runtime configuration.";                                     AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.Jobs.Operate";         Description = "Trigger, cancel, and operate background jobs.";                     AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.Purge.Write";          Description = "Execute purge and destructive cleanup operations.";                 AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.Notifications.Read";   Description = "Read operator notifications.";                                      AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.Notifications.Write";  Description = "Acknowledge, mute, or write operator notifications.";               AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.DataDiscovery.Read";   Description = "Browse and sample discovered data assets.";                         AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.DataDiscovery.Write";  Description = "Modify data discovery metadata and assignments.";                   AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.Quiver.Read";          Description = "Read Quiver Quant data via the Asset Allocation API.";              AssignToOperator = $true  },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Read";       Description = "Read trade desk and broker account operations data.";                AssignToOperator = $true;  AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Preview";    Description = "Preview trade desk orders without placing them.";                   AssignToOperator = $false; AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Place";      Description = "Place trade desk orders.";                                          AssignToOperator = $false; AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Cancel";     Description = "Cancel trade desk orders.";                                         AssignToOperator = $false; AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Live";       Description = "Operate live trade desk execution paths.";                          AssignToOperator = $false; AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Read";   Description = "Read broker account policy and allocation configuration.";          AssignToOperator = $true;  AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Write";  Description = "Modify broker account policy and allocation configuration.";        AssignToOperator = $false; AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeConfirmation.Release"; Description = "Release trade confirmations after policy validation.";       AssignToOperator = $false; AllowedMemberTypes = @("User") },
-    [pscustomobject]@{ Value = "AssetAllocation.ETrade.Trade";         Description = "Place trades against the E*TRADE broker integration.";              AssignToOperator = $false },
-    [pscustomobject]@{ Value = "AssetAllocation.Schwab.Trade";         Description = "Place trades against the Charles Schwab broker integration.";       AssignToOperator = $false },
-    [pscustomobject]@{ Value = "AssetAllocation.Alpaca.Trade";         Description = "Place trades against the Alpaca broker integration.";               AssignToOperator = $false },
-    [pscustomobject]@{ Value = "AssetAllocation.Kalshi.Trade";         Description = "Place trades against the Kalshi event-contract integration.";       AssignToOperator = $false }
+    [pscustomobject]@{ Value = "AssetAllocation.Access";               Description = "Access the Asset Allocation operator API and UI.";                  OperatorGrantTier = "Baseline"; AllowedMemberTypes = @("User", "Application") },
+    [pscustomobject]@{ Value = "AssetAllocation.AiRelay.Use";          Description = "Use the Asset Allocation AI relay endpoint.";                       OperatorGrantTier = "Baseline"; AllowedMemberTypes = @("User", "Application") },
+    [pscustomobject]@{ Value = "AssetAllocation.System.Read";          Description = "Read system status, runtime config, and operational metadata.";     OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.System.Logs.Read";     Description = "Stream and read live job logs.";                                     OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.System.Operate";       Description = "Trigger system maintenance and operational actions.";               OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.RuntimeConfig.Write";  Description = "Modify runtime configuration.";                                     OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.Jobs.Operate";         Description = "Trigger, cancel, and operate background jobs.";                     OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.Purge.Write";          Description = "Execute purge and destructive cleanup operations.";                 OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.Notifications.Read";   Description = "Read operator notifications.";                                      OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.Notifications.Write";  Description = "Acknowledge, mute, or write operator notifications.";               OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.DataDiscovery.Read";   Description = "Browse and sample discovered data assets.";                         OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.DataDiscovery.Write";  Description = "Modify data discovery metadata and assignments.";                   OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.Quiver.Read";          Description = "Read Quiver Quant data via the Asset Allocation API.";              OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Read";       Description = "Read trade desk and broker account operations data.";                OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Preview";    Description = "Preview trade desk orders without placing them.";                   OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Place";      Description = "Place trade desk orders.";                                          OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Cancel";     Description = "Cancel trade desk orders.";                                         OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Live";       Description = "Operate live trade desk execution paths.";                          OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Read";   Description = "Read broker account policy and allocation configuration.";          OperatorGrantTier = "Baseline" },
+    [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Write";  Description = "Modify broker account policy and allocation configuration.";        OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeConfirmation.Release"; Description = "Release trade confirmations after policy validation.";       OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.ETrade.Trade";         Description = "Place trades against the E*TRADE broker integration.";              OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.Schwab.Trade";         Description = "Place trades against the Charles Schwab broker integration.";       OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.Alpaca.Trade";         Description = "Place trades against the Alpaca broker integration.";               OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.Kalshi.Trade";         Description = "Place trades against the Kalshi event-contract integration.";       OperatorGrantTier = "None" }
   )
 }
 
@@ -956,6 +992,8 @@ Write-Host "UI public hostname: $(if ([string]::IsNullOrWhiteSpace($UiPublicHost
 Write-Host "Managed identity: $AcrPullIdentityName"
 Write-Host "Deploy Azure client ID: $deployAzureClientId"
 Write-Host "Operator user source: $($operatorUserAssignment.Source)"
+Write-Host "Grant operator admin roles: $([bool]$GrantOperatorAdminRoles)"
+Write-Host "Grant operator destructive roles: $([bool]$GrantOperatorDestructiveRoles)"
 Write-Host ""
 
 $apiAppResult = Ensure-Application -DisplayName $ApiAppDisplayName -ExistingId $apiAudienceHint
@@ -990,15 +1028,26 @@ $deployAssignmentCreated = Ensure-AppRoleAssignment `
   -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
   -PrincipalObjectId $deployServicePrincipal.id `
   -AppRoleId $apiConfig.AccessAppRoleId
+$deployAiRelayAssignmentCreated = Ensure-AppRoleAssignment `
+  -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
+  -PrincipalObjectId $deployServicePrincipal.id `
+  -AppRoleId $apiConfig.AiRelayAppRoleId
 $runtimeAssignmentCreated = Ensure-AppRoleAssignment `
   -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
   -PrincipalObjectId $managedIdentityPrincipalId `
   -AppRoleId $apiConfig.AccessAppRoleId
 
 $operatorRoleAssignmentsCreated = [ordered]@{}
+$operatorRoleAssignmentsSkipped = @()
 foreach ($definition in Get-AssetAllocationAppRoleDefinitions) {
-  if (-not $definition.AssignToOperator) { continue }
   $value = [string]$definition.Value
+  if (-not (Should-AssignOperatorRole `
+        -Definition $definition `
+        -GrantAdminRoles ([bool]$GrantOperatorAdminRoles) `
+        -GrantDestructiveRoles ([bool]$GrantOperatorDestructiveRoles))) {
+    $operatorRoleAssignmentsSkipped += $value
+    continue
+  }
   $roleId = [string]$apiConfig.RoleIdsByValue[$value]
   if ([string]::IsNullOrWhiteSpace($roleId)) {
     throw "Missing app role id for '$value' after API application configuration."
@@ -1058,9 +1107,13 @@ $outputs = [ordered]@{
   managedIdentityPrincipalId          = $managedIdentityPrincipalId
   operatorRoleAssignmentCreated       = [bool]$operatorAssignmentCreated
   deployPrincipalRoleAssignmentCreated = [bool]$deployAssignmentCreated
+  deployPrincipalAiRelayRoleAssignmentCreated = [bool]$deployAiRelayAssignmentCreated
   operatorAiRelayRoleAssignmentCreated = [bool]$operatorAiRelayAssignmentCreated
   managedIdentityRoleAssignmentCreated = [bool]$runtimeAssignmentCreated
+  operatorAdminRoleAssignmentsEnabled = [bool]$GrantOperatorAdminRoles
+  operatorDestructiveRoleAssignmentsEnabled = [bool]$GrantOperatorDestructiveRoles
   operatorRoleAssignmentsCreated      = $operatorRoleAssignmentsCreated
+  operatorRoleAssignmentsSkipped      = $operatorRoleAssignmentsSkipped
 }
 
 Write-Host ""

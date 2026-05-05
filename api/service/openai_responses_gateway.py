@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ _IMAGE_CONTENT_TYPES = {
     "image/png",
     "image/webp",
 }
+_AZURE_OPENAI_V1_PATH = "/openai/v1"
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,13 @@ def _coerce_output_text(response: Any) -> str:
     return "".join(chunks)
 
 
+def _azure_openai_base_url(endpoint: str) -> str:
+    normalized = str(endpoint or "").strip().rstrip("/")
+    if normalized.endswith(_AZURE_OPENAI_V1_PATH):
+        return f"{normalized}/"
+    return f"{normalized}{_AZURE_OPENAI_V1_PATH}/"
+
+
 class OpenAIResponsesGateway:
     def __init__(self, settings: AiRelaySettings):
         self._settings = settings
@@ -147,7 +156,14 @@ class OpenAIResponsesGateway:
                 message="AI relay is disabled.",
                 retryable=False,
             )
-        if not self._settings.api_key:
+        if self._settings.provider == "openai" and not self._settings.api_key:
+            raise AiRelayGatewayError(
+                status_code=503,
+                code="ai_relay_not_configured",
+                message="AI relay is not configured.",
+                retryable=False,
+            )
+        if self._settings.provider == "azure_openai" and not self._settings.azure_openai_endpoint:
             raise AiRelayGatewayError(
                 status_code=503,
                 code="ai_relay_not_configured",
@@ -229,6 +245,56 @@ class OpenAIResponsesGateway:
             ) from exc
         return AsyncOpenAI, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError
 
+    @staticmethod
+    def _load_azure_identity() -> tuple[type[Any], Any]:
+        try:
+            from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+        except Exception as exc:  # pragma: no cover - depends on local environment.
+            raise AiRelayGatewayError(
+                status_code=503,
+                code="azure_identity_unavailable",
+                message="Azure OpenAI managed identity support is not installed.",
+                retryable=False,
+            ) from exc
+        return DefaultAzureCredential, get_bearer_token_provider
+
+    def _build_client(self, AsyncOpenAI: type[Any]) -> tuple[Any, Any | None]:
+        if self._settings.provider == "azure_openai":
+            DefaultAzureCredential, get_bearer_token_provider = self._load_azure_identity()
+            credential = DefaultAzureCredential(exclude_interactive_browser_credential=True)
+            token_provider = get_bearer_token_provider(
+                credential,
+                self._settings.azure_openai_token_scope,
+            )
+
+            async def async_token_provider() -> str:
+                return await asyncio.to_thread(token_provider)
+
+            return (
+                AsyncOpenAI(
+                    base_url=_azure_openai_base_url(str(self._settings.azure_openai_endpoint or "")),
+                    api_key=async_token_provider,
+                    timeout=self._settings.timeout_seconds,
+                ),
+                credential,
+            )
+
+        return (
+            AsyncOpenAI(
+                api_key=self._settings.api_key,
+                timeout=self._settings.timeout_seconds,
+            ),
+            None,
+        )
+
+    @staticmethod
+    async def _close_if_needed(closeable: Any) -> None:
+        if closeable is None or not hasattr(closeable, "close"):
+            return
+        maybe_close = closeable.close()
+        if hasattr(maybe_close, "__await__"):
+            await maybe_close
+
     async def generate_text_response(
         self,
         *,
@@ -241,10 +307,7 @@ class OpenAIResponsesGateway:
         self.assert_ready()
         AsyncOpenAI, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError = self._load_openai_sdk()
 
-        client = AsyncOpenAI(
-            api_key=self._settings.api_key,
-            timeout=self._settings.timeout_seconds,
-        )
+        client, credential = self._build_client(AsyncOpenAI)
         payload = self._build_request_payload(
             request_id=request_id,
             auth_context=auth_context,
@@ -302,10 +365,8 @@ class OpenAIResponsesGateway:
                 retryable=False,
             ) from exc
         finally:
-            if hasattr(client, "close"):
-                maybe_client_close = client.close()
-                if hasattr(maybe_client_close, "__await__"):
-                    await maybe_client_close
+            await self._close_if_needed(client)
+            await self._close_if_needed(credential)
 
     async def stream_response(
         self,
@@ -318,10 +379,7 @@ class OpenAIResponsesGateway:
         self.assert_ready()
         AsyncOpenAI, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError = self._load_openai_sdk()
 
-        client = AsyncOpenAI(
-            api_key=self._settings.api_key,
-            timeout=self._settings.timeout_seconds,
-        )
+        client, credential = self._build_client(AsyncOpenAI)
         payload = self._build_request_payload(
             request_id=request_id,
             auth_context=auth_context,
@@ -490,7 +548,5 @@ class OpenAIResponsesGateway:
                 maybe_close = stream.close()
                 if hasattr(maybe_close, "__await__"):
                     await maybe_close
-            if hasattr(client, "close"):
-                maybe_client_close = client.close()
-                if hasattr(maybe_client_close, "__await__"):
-                    await maybe_client_close
+            await self._close_if_needed(client)
+            await self._close_if_needed(credential)

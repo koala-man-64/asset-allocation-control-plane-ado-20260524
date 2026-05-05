@@ -97,6 +97,7 @@ jobs:
       API_AUTH_SESSION_IDLE_TTL_SECONDS: ${{ vars.API_AUTH_SESSION_IDLE_TTL_SECONDS || '1800' }}
       API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS: ${{ vars.API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS || '28800' }}
       AI_RELAY_ENABLED: ${{ vars.AI_RELAY_ENABLED || 'false' }}
+      AI_RELAY_PROVIDER: ${{ vars.AI_RELAY_PROVIDER || 'openai' }}
       AI_RELAY_MODEL: ${{ vars.AI_RELAY_MODEL || 'gpt-5.4-mini' }}
       AI_RELAY_REASONING_EFFORT: ${{ vars.AI_RELAY_REASONING_EFFORT || 'low' }}
       AI_RELAY_TIMEOUT_SECONDS: ${{ vars.AI_RELAY_TIMEOUT_SECONDS || '120' }}
@@ -106,6 +107,9 @@ jobs:
       AI_RELAY_MAX_TOTAL_FILE_BYTES: ${{ vars.AI_RELAY_MAX_TOTAL_FILE_BYTES || '20971520' }}
       AI_RELAY_MAX_OUTPUT_TOKENS: ${{ vars.AI_RELAY_MAX_OUTPUT_TOKENS || '4000' }}
       AI_RELAY_REQUIRED_ROLES: ${{ vars.AI_RELAY_REQUIRED_ROLES || 'AssetAllocation.AiRelay.Use' }}
+      AZURE_OPENAI_ACCOUNT_NAME: ${{ vars.AZURE_OPENAI_ACCOUNT_NAME || 'asset-allocation-openai' }}
+      AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_TOKEN_SCOPE: ${{ vars.AZURE_OPENAI_TOKEN_SCOPE || 'https://ai.azure.com/.default' }}
       SYMBOL_ENRICHMENT_ENABLED: ${{ vars.SYMBOL_ENRICHMENT_ENABLED || 'false' }}
       SYMBOL_ENRICHMENT_MODEL: ${{ vars.SYMBOL_ENRICHMENT_MODEL }}
       SYMBOL_ENRICHMENT_CONFIDENCE_MIN: ${{ vars.SYMBOL_ENRICHMENT_CONFIDENCE_MIN }}
@@ -212,6 +216,19 @@ jobs:
           runtime_identity_client_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
           acr_login_server="$(az acr show --name "${ACR_NAME}" --resource-group "${RESOURCE_GROUP}" --query loginServer -o tsv)"
           env_id="/subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.App/managedEnvironments/${CONTAINER_APPS_ENVIRONMENT_NAME}"
+          azure_openai_endpoint="${AZURE_OPENAI_ENDPOINT}"
+          if [ "${AI_RELAY_PROVIDER}" = "azure_openai" ] && [ -z "${azure_openai_endpoint}" ]; then
+            : "${AZURE_OPENAI_ACCOUNT_NAME:?AZURE_OPENAI_ACCOUNT_NAME is required when AI_RELAY_PROVIDER=azure_openai and AZURE_OPENAI_ENDPOINT is unset.}"
+            azure_openai_endpoint="$(
+              az cognitiveservices account show \
+                --name "${AZURE_OPENAI_ACCOUNT_NAME}" \
+                --resource-group "${RESOURCE_GROUP}" \
+                --query properties.endpoint \
+                -o tsv \
+                --only-show-errors
+            )"
+            : "${azure_openai_endpoint:?Failed to resolve Azure OpenAI endpoint. Run infra-shared-prod first.}"
+          fi
           previous_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)"
           {
             echo "identity_id=${identity_id}"
@@ -220,6 +237,7 @@ jobs:
             echo "api_runtime_identity_client_id=${runtime_identity_client_id}"
             echo "acr_login_server=${acr_login_server}"
             echo "environment_id=${env_id}"
+            echo "azure_openai_endpoint=${azure_openai_endpoint}"
             echo "previous_image=${previous_image}"
           } >> "$GITHUB_OUTPUT"
 
@@ -280,6 +298,7 @@ jobs:
           API_RUNTIME_IDENTITY_CLIENT_ID: ${{ steps.azure.outputs.api_runtime_identity_client_id }}
           API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS: ${{ vars.API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS || steps.azure.outputs.identity_client_id }}
           CONTAINER_APPS_ENVIRONMENT_ID: ${{ steps.azure.outputs.environment_id }}
+          AZURE_OPENAI_ENDPOINT: ${{ steps.azure.outputs.azure_openai_endpoint }}
         shell: bash
         run: |
           set -euo pipefail
@@ -493,23 +512,20 @@ jobs:
                 echo "AI relay forbidden-role smoke skipped because AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN is not configured."
               fi
 
-              if [ -n "${AI_RELAY_SMOKE_BEARER_TOKEN}" ]; then
-                ai_cookie_jar="$(bootstrap_session_cookie "${AI_RELAY_SMOKE_BEARER_TOKEN}")"
-                ai_csrf_token="$(extract_session_csrf_token "${ai_cookie_jar}")"
-                : "${ai_csrf_token:?Failed to capture AI relay session CSRF token.}"
-                ai_stream="$(mktemp)"
-                curl --fail --retry 6 --retry-delay 5 --retry-connrefused \
-                  -X POST \
-                  -b "${ai_cookie_jar}" \
-                  -H 'Content-Type: application/json' \
-                  -H "Origin: https://${fqdn}" \
-                  -H "X-CSRF-Token: ${ai_csrf_token}" \
-                  --data '{"prompt":"Return the single word ok."}' \
-                  "https://${fqdn}/api/ai/chat/stream" > "${ai_stream}"
-                grep -q 'event: completed' "${ai_stream}"
-              else
-                echo "AI relay authorized smoke skipped because AI_RELAY_SMOKE_BEARER_TOKEN is not configured."
-              fi
+              ai_relay_smoke_token="${AI_RELAY_SMOKE_BEARER_TOKEN:-${deploy_smoke_token}}"
+              ai_cookie_jar="$(bootstrap_session_cookie "${ai_relay_smoke_token}")"
+              ai_csrf_token="$(extract_session_csrf_token "${ai_cookie_jar}")"
+              : "${ai_csrf_token:?Failed to capture AI relay session CSRF token.}"
+              ai_stream="$(mktemp)"
+              curl --fail --retry 6 --retry-delay 5 --retry-connrefused \
+                -X POST \
+                -b "${ai_cookie_jar}" \
+                -H 'Content-Type: application/json' \
+                -H "Origin: https://${fqdn}" \
+                -H "X-CSRF-Token: ${ai_csrf_token}" \
+                --data '{"prompt":"Return the single word ok."}' \
+                "https://${fqdn}/api/ai/chat/stream" > "${ai_stream}"
+              grep -q 'event: completed' "${ai_stream}"
             elif [ -n "${AI_RELAY_SMOKE_BEARER_TOKEN}" ]; then
               ai_cookie_jar="$(bootstrap_session_cookie "${AI_RELAY_SMOKE_BEARER_TOKEN}")"
               ai_csrf_token="$(extract_session_csrf_token "${ai_cookie_jar}")"

@@ -12,6 +12,15 @@ param(
   [string]$AcrPullIdentityName = "asset-allocation-acr-pull-mi",
   [string]$ApiRuntimeIdentityName = "asset-allocation-api-runtime-mi",
   [string]$JobControlIdentityName = "asset-allocation-job-control-mi",
+  [string]$AzureOpenAiAccountName = "asset-allocation-openai",
+  [string]$AzureOpenAiDeploymentName = "gpt-5.4-mini",
+  [string]$AzureOpenAiModelName = "gpt-5.4-mini",
+  [string]$AzureOpenAiModelVersion = "2026-03-17",
+  [ValidateSet("GlobalStandard", "DataZoneStandard", "Standard")]
+  [string]$AzureOpenAiDeploymentSkuName = "GlobalStandard",
+  [ValidateRange(1, 1000)]
+  [int]$AzureOpenAiDeploymentCapacity = 10,
+  [switch]$SkipAzureOpenAi,
   [switch]$EnableAcrAdmin,
   [switch]$EnableAcrPrivateLink,
   [switch]$DisableAcrPublicNetworkAccess,
@@ -357,6 +366,58 @@ function Ensure-RoleAssignment {
     --scope $Scope `
     --only-show-errors 1>$null
   return $true
+}
+
+function Deploy-AzureOpenAi {
+  param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroupName,
+    [Parameter(Mandatory = $true)][string]$LocationName,
+    [Parameter(Mandatory = $true)][string]$AccountName,
+    [Parameter(Mandatory = $true)][string]$ApiRuntimePrincipalId,
+    [Parameter(Mandatory = $true)][string]$DeploymentName,
+    [Parameter(Mandatory = $true)][string]$ModelName,
+    [Parameter(Mandatory = $true)][string]$ModelVersion,
+    [Parameter(Mandatory = $true)][string]$DeploymentSkuName,
+    [Parameter(Mandatory = $true)][int]$DeploymentCapacity
+  )
+
+  if ([string]::IsNullOrWhiteSpace($ApiRuntimePrincipalId)) {
+    throw "API runtime managed identity principal ID is required to deploy Azure OpenAI RBAC."
+  }
+
+  $templatePath = Join-Path $repoRoot "deploy\azure_openai.bicep"
+  if (-not (Test-Path $templatePath)) {
+    throw "Azure OpenAI Bicep template not found at '$templatePath'."
+  }
+
+  Write-Host ""
+  Write-Host "Deploying Azure OpenAI account '$AccountName' and deployment '$DeploymentName'..." -ForegroundColor Cyan
+  $outputsJson = az deployment group create `
+    --resource-group $ResourceGroupName `
+    --template-file $templatePath `
+    --parameters `
+      accountName=$AccountName `
+      location=$LocationName `
+      apiRuntimePrincipalId=$ApiRuntimePrincipalId `
+      deploymentName=$DeploymentName `
+      modelName=$ModelName `
+      modelVersion=$ModelVersion `
+      deploymentSkuName=$DeploymentSkuName `
+      deploymentCapacity=$DeploymentCapacity `
+    --query properties.outputs `
+    -o json `
+    --only-show-errors
+
+  if ($LASTEXITCODE -ne 0) {
+    throw "Azure OpenAI deployment failed."
+  }
+
+  $outputs = $outputsJson | ConvertFrom-Json
+  return [pscustomobject]@{
+    AccountName    = [string]$outputs.accountName.value
+    Endpoint       = [string]$outputs.endpoint.value
+    DeploymentName = [string]$outputs.deploymentName.value
+  }
 }
 
 function Ensure-AcaOperatorRoleDefinition {
@@ -963,6 +1024,14 @@ if ((-not $PSBoundParameters.ContainsKey("Location")) -or [string]::IsNullOrWhit
   }
 }
 
+if ((-not $PSBoundParameters.ContainsKey("AzureOpenAiAccountName")) -or [string]::IsNullOrWhiteSpace($AzureOpenAiAccountName)) {
+  $azureOpenAiAccountFromEnv = Get-EnvValueFirst -Keys @("AZURE_OPENAI_ACCOUNT_NAME")
+  if ($azureOpenAiAccountFromEnv) {
+    Write-Host "Using AZURE_OPENAI_ACCOUNT_NAME from ${envLabel}: $azureOpenAiAccountFromEnv"
+    $AzureOpenAiAccountName = $azureOpenAiAccountFromEnv
+  }
+}
+
 if ((-not $PSBoundParameters.ContainsKey("StorageAccountName")) -or [string]::IsNullOrWhiteSpace($StorageAccountName)) {
   $storageFromEnv = Get-EnvValueFirst -Keys @("AZURE_STORAGE_ACCOUNT_NAME")
   if ($storageFromEnv) {
@@ -1257,7 +1326,8 @@ function Sync-EnvWebToGitHub {
 function Configure-AiRelayBootstrap {
   param(
     [Parameter(Mandatory = $true)][string]$ResourceGroupName,
-    [Parameter(Mandatory = $true)][string]$ContainerAppName
+    [Parameter(Mandatory = $true)][string]$ContainerAppName,
+    [string]$AzureOpenAiEndpoint = ""
   )
 
   $enabled = Get-EnvBool -Key "AI_RELAY_ENABLED"
@@ -1266,14 +1336,37 @@ function Configure-AiRelayBootstrap {
     return $false
   }
 
-  $apiKey = Get-EnvValue -Key "AI_RELAY_API_KEY"
-  if ([string]::IsNullOrWhiteSpace($apiKey)) {
-    throw "AI_RELAY_ENABLED=true, but AI_RELAY_API_KEY is blank in ${envLabel}."
+  $provider = (Get-EnvValue -Key "AI_RELAY_PROVIDER").Trim().ToLowerInvariant()
+  if ([string]::IsNullOrWhiteSpace($provider)) {
+    $provider = "openai"
+  }
+  if ($provider -notin @("openai", "azure_openai")) {
+    throw "AI_RELAY_PROVIDER must be one of: openai, azure_openai."
   }
 
   $requiredRoles = Get-EnvValue -Key "AI_RELAY_REQUIRED_ROLES"
   if ([string]::IsNullOrWhiteSpace($requiredRoles)) {
     throw "AI_RELAY_ENABLED=true, but AI_RELAY_REQUIRED_ROLES is blank in ${envLabel}."
+  }
+
+  $apiKey = Get-EnvValue -Key "AI_RELAY_API_KEY"
+  if ($provider -eq "openai" -and [string]::IsNullOrWhiteSpace($apiKey)) {
+    throw "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai, but AI_RELAY_API_KEY is blank in ${envLabel}."
+  }
+
+  $azureEndpoint = if (-not [string]::IsNullOrWhiteSpace($AzureOpenAiEndpoint)) {
+    $AzureOpenAiEndpoint.Trim()
+  }
+  else {
+    (Get-EnvValue -Key "AZURE_OPENAI_ENDPOINT").Trim()
+  }
+  if ($provider -eq "azure_openai" -and [string]::IsNullOrWhiteSpace($azureEndpoint)) {
+    throw "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai, but AZURE_OPENAI_ENDPOINT is blank in ${envLabel}."
+  }
+
+  $azureTokenScope = (Get-EnvValue -Key "AZURE_OPENAI_TOKEN_SCOPE").Trim()
+  if ([string]::IsNullOrWhiteSpace($azureTokenScope)) {
+    $azureTokenScope = "https://ai.azure.com/.default"
   }
 
   $existingAppName = ""
@@ -1293,21 +1386,24 @@ function Configure-AiRelayBootstrap {
   }
 
   $secretName = "ai-relay-api-key"
-  Write-Host "Setting AI relay secret on container app '$ContainerAppName'..." -ForegroundColor Cyan
-  $secretArgs = @(
-    "containerapp", "secret", "set",
-    "--name", $ContainerAppName,
-    "--resource-group", $ResourceGroupName,
-    "--secrets", "$secretName=$apiKey",
-    "--only-show-errors"
-  )
-  & az @secretArgs 1>$null
-  if ($LASTEXITCODE -ne 0) {
-    throw "Failed to set AI relay secret on container app '$ContainerAppName'."
+  if ($provider -eq "openai") {
+    Write-Host "Setting AI relay secret on container app '$ContainerAppName'..." -ForegroundColor Cyan
+    $secretArgs = @(
+      "containerapp", "secret", "set",
+      "--name", $ContainerAppName,
+      "--resource-group", $ResourceGroupName,
+      "--secrets", "$secretName=$apiKey",
+      "--only-show-errors"
+    )
+    & az @secretArgs 1>$null
+    if ($LASTEXITCODE -ne 0) {
+      throw "Failed to set AI relay secret on container app '$ContainerAppName'."
+    }
   }
 
   $setEnvVars = @(
     "AI_RELAY_ENABLED=true",
+    "AI_RELAY_PROVIDER=$provider",
     "AI_RELAY_MODEL=$(Get-EnvValue -Key 'AI_RELAY_MODEL')",
     "AI_RELAY_REASONING_EFFORT=$(Get-EnvValue -Key 'AI_RELAY_REASONING_EFFORT')",
     "AI_RELAY_TIMEOUT_SECONDS=$(Get-EnvValue -Key 'AI_RELAY_TIMEOUT_SECONDS')",
@@ -1317,8 +1413,12 @@ function Configure-AiRelayBootstrap {
     "AI_RELAY_MAX_TOTAL_FILE_BYTES=$(Get-EnvValue -Key 'AI_RELAY_MAX_TOTAL_FILE_BYTES')",
     "AI_RELAY_MAX_OUTPUT_TOKENS=$(Get-EnvValue -Key 'AI_RELAY_MAX_OUTPUT_TOKENS')",
     "AI_RELAY_REQUIRED_ROLES=$requiredRoles",
-    "AI_RELAY_API_KEY=secretref:$secretName"
+    "AZURE_OPENAI_ENDPOINT=$azureEndpoint",
+    "AZURE_OPENAI_TOKEN_SCOPE=$azureTokenScope"
   )
+  if ($provider -eq "openai") {
+    $setEnvVars += "AI_RELAY_API_KEY=secretref:$secretName"
+  }
 
   Write-Host "Applying AI relay environment settings to container app '$ContainerAppName'..." -ForegroundColor Cyan
   $updateArgs = @(
@@ -1455,6 +1555,7 @@ $apiRuntimeIdentityPrincipalId = ""
 $jobControlIdentityId = ""
 $jobControlIdentityClientId = ""
 $jobControlIdentityPrincipalId = ""
+$azureOpenAiDeployment = $null
 
 if (-not $NonInteractive -and $PromptForResources) {
   Write-Host ""
@@ -2065,6 +2166,30 @@ else {
   Write-Host "  <not_created>"
 }
 
+if (-not $SkipAzureOpenAi) {
+  if (-not $doManagedIdentity -or [string]::IsNullOrWhiteSpace($apiRuntimeIdentityPrincipalId)) {
+    Write-Warning "Skipping Azure OpenAI deployment because API runtime managed identity was not provisioned."
+  }
+  else {
+    $azureOpenAiDeployment = Deploy-AzureOpenAi `
+      -ResourceGroupName $ResourceGroup `
+      -LocationName $Location `
+      -AccountName $AzureOpenAiAccountName `
+      -ApiRuntimePrincipalId $apiRuntimeIdentityPrincipalId `
+      -DeploymentName $AzureOpenAiDeploymentName `
+      -ModelName $AzureOpenAiModelName `
+      -ModelVersion $AzureOpenAiModelVersion `
+      -DeploymentSkuName $AzureOpenAiDeploymentSkuName `
+      -DeploymentCapacity $AzureOpenAiDeploymentCapacity
+    Write-Host "Azure OpenAI endpoint:"
+    Write-Host "  $($azureOpenAiDeployment.Endpoint)"
+  }
+}
+else {
+  Write-Host ""
+  Write-Host "Skipping Azure OpenAI deployment because -SkipAzureOpenAi was provided." -ForegroundColor DarkGray
+}
+
 function Ensure-AcrPullRoleAssignment {
   param(
     [Parameter(Mandatory = $true)][string]$PrincipalId,
@@ -2344,9 +2469,11 @@ if ($CorrectApiStorageAuthMode) {
   Write-Host "  az containerapp logs show --resource-group $ResourceGroup --name $ApiContainerAppName --tail 300 | rg 'Delta storage auth resolved|AuthenticationFailed|MAC signature'"
 }
 
+$azureOpenAiEndpointForBootstrap = if ($null -ne $azureOpenAiDeployment) { $azureOpenAiDeployment.Endpoint } else { "" }
 $aiRelayBootstrapApplied = Configure-AiRelayBootstrap `
   -ResourceGroupName $ResourceGroup `
-  -ContainerAppName $ApiContainerAppName
+  -ContainerAppName $ApiContainerAppName `
+  -AzureOpenAiEndpoint $azureOpenAiEndpointForBootstrap
 if ($aiRelayBootstrapApplied) {
   Sync-EnvWebToGitHub -EnvPath $envPath
 }
@@ -2378,6 +2505,10 @@ $outputs = [ordered]@{
   jobControlIdentityResourceId            = $jobControlIdentityId
   jobControlIdentityClientId              = $jobControlIdentityClientId
   jobControlIdentityPrincipalId           = $jobControlIdentityPrincipalId
+  azureOpenAiAccountName                  = if ($null -ne $azureOpenAiDeployment) { $azureOpenAiDeployment.AccountName } else { $AzureOpenAiAccountName }
+  azureOpenAiEndpoint                     = if ($null -ne $azureOpenAiDeployment) { $azureOpenAiDeployment.Endpoint } else { "" }
+  azureOpenAiDeploymentName               = if ($null -ne $azureOpenAiDeployment) { $azureOpenAiDeployment.DeploymentName } else { $AzureOpenAiDeploymentName }
+  azureOpenAiLocalAuthDisabled            = $true
   acrPullIdentityOperatorAssigneeObjectId = $githubSpObjectId
   acrPullAssignmentsCreated               = $acrPullAssignmentsCreated
   acrPullAssignmentsSkipped               = $acrPullAssignmentsSkipped

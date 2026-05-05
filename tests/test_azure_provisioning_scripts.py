@@ -163,15 +163,15 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
 
 def test_entra_oidc_provisioner_defines_safe_trade_desk_and_account_policy_roles() -> None:
     text = _provisioner_text()
-    expected_operator_assignment = {
-        "AssetAllocation.TradeDesk.Read": True,
-        "AssetAllocation.TradeDesk.Preview": False,
-        "AssetAllocation.TradeDesk.Place": False,
-        "AssetAllocation.TradeDesk.Cancel": False,
-        "AssetAllocation.TradeDesk.Live": False,
-        "AssetAllocation.AccountPolicy.Read": True,
-        "AssetAllocation.AccountPolicy.Write": False,
-        "AssetAllocation.TradeConfirmation.Release": False,
+    expected_operator_tiers = {
+        "AssetAllocation.TradeDesk.Read": "Baseline",
+        "AssetAllocation.TradeDesk.Preview": "None",
+        "AssetAllocation.TradeDesk.Place": "None",
+        "AssetAllocation.TradeDesk.Cancel": "None",
+        "AssetAllocation.TradeDesk.Live": "None",
+        "AssetAllocation.AccountPolicy.Read": "Baseline",
+        "AssetAllocation.AccountPolicy.Write": "None",
+        "AssetAllocation.TradeConfirmation.Release": "None",
     }
 
     access_line = _role_definition_line(text, "AssetAllocation.Access")
@@ -179,15 +179,85 @@ def test_entra_oidc_provisioner_defines_safe_trade_desk_and_account_policy_roles
         "Access must remain assignable to deploy/runtime service principals"
     )
 
-    for role_value, should_assign_to_operator in expected_operator_assignment.items():
+    for role_value, expected_tier in expected_operator_tiers.items():
         line = _role_definition_line(text, role_value)
-        expected_assignment = "$true" if should_assign_to_operator else "$false"
-        assert f"AssignToOperator = {expected_assignment}" in line, (
-            f"{role_value} has the wrong default operator assignment policy"
+        assert f'OperatorGrantTier = "{expected_tier}"' in line, (
+            f"{role_value} has the wrong default operator grant tier"
         )
-        assert 'AllowedMemberTypes = @("User")' in line, (
-            f"{role_value} should be assignable only to users/groups by default"
+
+
+def test_entra_oidc_provisioner_defaults_app_roles_to_user_only() -> None:
+    text = _provisioner_text()
+    default_member_type_function = text[
+        text.index("function Get-AppRoleAllowedMemberTypes") : text.index(
+            "function Get-OperatorGrantTier"
         )
+    ]
+
+    assert 'return @("User")' in default_member_type_function, (
+        "app roles without an explicit member-type override must default to user-only"
+    )
+    assert 'return @("User", "Application")' not in default_member_type_function, (
+        "omitted AllowedMemberTypes must not make a role application-assignable"
+    )
+
+    application_assignable_roles = set(
+        re.findall(
+            r'Value = "(AssetAllocation\.[^"]+)";[^\n]*AllowedMemberTypes = @\("User", "Application"\)',
+            text,
+        )
+    )
+    assert application_assignable_roles == {
+        "AssetAllocation.Access",
+        "AssetAllocation.AiRelay.Use",
+    }, "only deploy/runtime-required roles should be application-assignable"
+
+
+def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
+    text = _provisioner_text()
+    expected_operator_tiers = {
+        "AssetAllocation.Access": "Baseline",
+        "AssetAllocation.AiRelay.Use": "Baseline",
+        "AssetAllocation.System.Read": "Baseline",
+        "AssetAllocation.System.Logs.Read": "Baseline",
+        "AssetAllocation.System.Operate": "Admin",
+        "AssetAllocation.RuntimeConfig.Write": "Admin",
+        "AssetAllocation.Jobs.Operate": "Admin",
+        "AssetAllocation.Purge.Write": "Destructive",
+        "AssetAllocation.Notifications.Read": "Baseline",
+        "AssetAllocation.Notifications.Write": "Admin",
+        "AssetAllocation.DataDiscovery.Read": "Baseline",
+        "AssetAllocation.DataDiscovery.Write": "Admin",
+        "AssetAllocation.Quiver.Read": "Baseline",
+    }
+
+    for role_value, expected_tier in expected_operator_tiers.items():
+        line = _role_definition_line(text, role_value)
+        assert f'OperatorGrantTier = "{expected_tier}"' in line, (
+            f"{role_value} has the wrong operator grant tier"
+        )
+
+    assert "[switch]$GrantOperatorAdminRoles" in text, (
+        "admin operator roles must require an explicit provisioning switch"
+    )
+    assert "[switch]$GrantOperatorDestructiveRoles" in text, (
+        "destructive operator roles must require an explicit provisioning switch"
+    )
+    assert "Should-AssignOperatorRole" in text, (
+        "operator assignment must be centralized through the tier policy"
+    )
+    assert "-GrantAdminRoles ([bool]$GrantOperatorAdminRoles)" in text, (
+        "admin roles must be gated by the admin switch"
+    )
+    assert "-GrantDestructiveRoles ([bool]$GrantOperatorDestructiveRoles)" in text, (
+        "destructive roles must be gated by the destructive switch"
+    )
+    assert "operatorRoleAssignmentsSkipped" in text, (
+        "provisioning output should report roles intentionally skipped by default"
+    )
+    assert "AssignToOperator" not in text, (
+        "boolean operator grants should not obscure baseline/admin/destructive intent"
+    )
 
 
 def test_entra_oidc_provisioner_pages_app_role_assignment_lookup() -> None:
@@ -500,6 +570,12 @@ def test_infra_shared_workflow_passes_parallel_private_runtime_inputs() -> None:
     assert "ApiRuntimeIdentityName =" in text, (
         "Shared infra workflow must pass the API runtime identity name to the provisioner"
     )
+    assert "AzureOpenAiAccountName =" in text, (
+        "Shared infra workflow must pass the Azure OpenAI account name to the provisioner"
+    )
+    assert "AZURE_OPENAI_ACCOUNT_NAME=" in text, (
+        "Shared infra workflow must persist the Azure OpenAI account name in the generated env file"
+    )
     assert "Reapply Container Apps/job operator RBAC and API Log Analytics read access" in text, (
         "Shared infra workflow must describe the RBAC reconcile input as covering log-read access"
     )
@@ -556,3 +632,26 @@ def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_github() -> No
     assert "ai-relay-api-key" in text, (
         "Shared Azure provisioner must set the AI relay secret on the API container app"
     )
+    assert "deploy\\azure_openai.bicep" in text, (
+        "Shared Azure provisioner must deploy Azure OpenAI through the repo-owned Bicep module"
+    )
+    assert "AI_RELAY_PROVIDER=azure_openai" in text, (
+        "Shared Azure provisioner must support the managed-identity Azure OpenAI relay provider"
+    )
+
+
+def test_azure_openai_bicep_hardens_account_and_assigns_runtime_identity() -> None:
+    repo_root = _repo_root()
+    bicep = repo_root / "deploy" / "azure_openai.bicep"
+    text = bicep.read_text(encoding="utf-8")
+
+    assert "kind: 'OpenAI'" in text
+    assert "disableLocalAuth: true" in text
+    assert "storedCompletionsDisabled: true" in text
+    assert "publicNetworkAccess: 'Enabled'" in text
+    assert "name: 'S0'" in text
+    assert "deploymentName string = 'gpt-5.4-mini'" in text
+    assert "modelVersion string = '2026-03-17'" in text
+    assert "deploymentSkuName string = 'GlobalStandard'" in text
+    assert "'5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'" in text
+    assert "apiRuntimePrincipalId" in text

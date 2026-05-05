@@ -70,6 +70,7 @@ jobs:
         run: |
           @"
           RESOURCE_GROUP=${{ vars.RESOURCE_GROUP }}
+          AZURE_OPENAI_ACCOUNT_NAME=${{ vars.AZURE_OPENAI_ACCOUNT_NAME || 'asset-allocation-openai' }}
           AZURE_STORAGE_ACCOUNT_NAME=${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
           ACR_NAME=${{ vars.ACR_NAME }}
           ACR_PULL_IDENTITY_NAME=${{ vars.ACR_PULL_IDENTITY_NAME || 'asset-allocation-acr-pull-mi' }}
@@ -114,6 +115,7 @@ jobs:
             ResourceGroup = '${{ vars.RESOURCE_GROUP }}'
             Location = '${{ vars.AZURE_LOCATION || 'eastus' }}'
             StorageAccountName = '${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}'
+            AzureOpenAiAccountName = '${{ vars.AZURE_OPENAI_ACCOUNT_NAME || 'asset-allocation-openai' }}'
             AcrName = '${{ vars.ACR_NAME }}'
             AcrPullIdentityName = '${{ vars.ACR_PULL_IDENTITY_NAME || 'asset-allocation-acr-pull-mi' }}'
             ApiRuntimeIdentityName = '${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}'
@@ -176,6 +178,7 @@ jobs:
           - ACR pull identity reconciled: `${{ inputs.configure_acr_pull_identity }}`
           - Private runtime reconciled: `${{ inputs.provision_private_runtime }}`
           - API runtime identity: `${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}`
+          - Azure OpenAI account: `${{ vars.AZURE_OPENAI_ACCOUNT_NAME || 'asset-allocation-openai' }}`
           - Job-control identity: `${{ vars.JOB_CONTROL_IDENTITY_NAME || 'asset-allocation-job-control-mi' }}`
           - Job operation and log-read RBAC reconciled: `${{ inputs.grant_job_start_permissions }}`
           - ACR private link reconciled: `${{ inputs.enable_acr_private_link }}`

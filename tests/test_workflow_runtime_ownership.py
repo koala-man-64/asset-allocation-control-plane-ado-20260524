@@ -214,7 +214,14 @@ def test_deploy_workflow_includes_ai_relay_runtime_env_and_smoke_checks() -> Non
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
     assert "DEPLOY_SMOKE_BEARER_TOKEN" not in text
     assert "AI_RELAY_ENABLED: ${{ vars.AI_RELAY_ENABLED || 'false' }}" in text
+    assert "AI_RELAY_PROVIDER: ${{ vars.AI_RELAY_PROVIDER || 'openai' }}" in text
     assert "AI_RELAY_API_KEY: ${{ secrets.AI_RELAY_API_KEY }}" in text
+    assert "AZURE_OPENAI_ACCOUNT_NAME: ${{ vars.AZURE_OPENAI_ACCOUNT_NAME || 'asset-allocation-openai' }}" in text
+    assert "AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}" in text
+    assert "AZURE_OPENAI_TOKEN_SCOPE: ${{ vars.AZURE_OPENAI_TOKEN_SCOPE || 'https://ai.azure.com/.default' }}" in text
+    assert "az cognitiveservices account show \\" in text
+    assert '[ "${AI_RELAY_PROVIDER}" = "azure_openai" ]' in text
+    assert 'ai_relay_smoke_token="${AI_RELAY_SMOKE_BEARER_TOKEN:-${deploy_smoke_token}}"' in text
     assert "/api/ai/chat/stream" in text
     assert "AI_RELAY_SMOKE_BEARER_TOKEN" in text
     assert "AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN" in text

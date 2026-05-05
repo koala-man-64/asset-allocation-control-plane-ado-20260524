@@ -39,6 +39,8 @@ def _run_renderer(*, template: Path, output: Path, extra_env: dict[str, str]) ->
 def _template_env(template: Path, *, overrides: dict[str, str] | None = None, drop: set[str] | None = None) -> dict[str, str]:
     names = set(_PLACEHOLDER_PATTERN.findall(template.read_text(encoding="utf-8")))
     env = {name: "test-value" for name in names}
+    if "AI_RELAY_PROVIDER" in env:
+        env["AI_RELAY_PROVIDER"] = "openai"
     for name in drop or set():
         env.pop(name, None)
     env.update(overrides or {})
@@ -93,7 +95,63 @@ def test_renderer_fails_fast_when_ai_relay_enabled_without_key(tmp_path: Path) -
     )
 
     assert result.returncode == 1
-    assert "AI_RELAY_ENABLED=true but secret AI_RELAY_API_KEY is missing or empty." in result.stderr
+    assert (
+        "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai but secret AI_RELAY_API_KEY is missing or empty."
+        in result.stderr
+    )
+    assert not output.exists()
+
+
+def test_renderer_accepts_azure_openai_without_ai_relay_api_key(tmp_path: Path) -> None:
+    template = _repo_root() / "deploy" / "app_api_public.yaml"
+    output = tmp_path / "rendered.yaml"
+    endpoint = "https://asset-allocation-openai.openai.azure.com"
+
+    result = _run_renderer(
+        template=template,
+        output=output,
+        extra_env=_template_env(
+            template,
+            overrides={
+                "AI_RELAY_ENABLED": "true",
+                "AI_RELAY_PROVIDER": "azure_openai",
+                "AI_RELAY_API_KEY": "",
+                "AZURE_OPENAI_ENDPOINT": endpoint,
+            },
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr
+    rendered = output.read_text(encoding="utf-8")
+    assert "name: ai-relay-api-key" not in rendered
+    assert "\n      - name: AI_RELAY_API_KEY\n" not in rendered
+    assert _manifest_env_value(rendered, "AI_RELAY_PROVIDER") == "azure_openai"
+    assert _manifest_env_value(rendered, "AZURE_OPENAI_ENDPOINT") == endpoint
+
+
+def test_renderer_fails_fast_when_azure_openai_endpoint_missing(tmp_path: Path) -> None:
+    template = _repo_root() / "deploy" / "app_api_public.yaml"
+    output = tmp_path / "rendered.yaml"
+
+    result = _run_renderer(
+        template=template,
+        output=output,
+        extra_env=_template_env(
+            template,
+            overrides={
+                "AI_RELAY_ENABLED": "true",
+                "AI_RELAY_PROVIDER": "azure_openai",
+                "AI_RELAY_API_KEY": "",
+                "AZURE_OPENAI_ENDPOINT": "",
+            },
+        ),
+    )
+
+    assert result.returncode == 1
+    assert (
+        "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai but AZURE_OPENAI_ENDPOINT is missing or empty."
+        in result.stderr
+    )
     assert not output.exists()
 
 
@@ -304,6 +362,7 @@ def test_renderer_treats_optional_self_placeholders_as_blank(tmp_path: Path) -> 
                 "API_PUBLIC_BASE_URL": "${API_PUBLIC_BASE_URL}",
                 "ETRADE_CALLBACK_URL": "${ETRADE_CALLBACK_URL}",
                 "SYMBOL_ENRICHMENT_ALLOWED_JOBS": "${SYMBOL_ENRICHMENT_ALLOWED_JOBS}",
+                "AZURE_OPENAI_ENDPOINT": "${AZURE_OPENAI_ENDPOINT}",
             },
         ),
     )
@@ -313,6 +372,7 @@ def test_renderer_treats_optional_self_placeholders_as_blank(tmp_path: Path) -> 
     assert _manifest_env_value(rendered, "API_PUBLIC_BASE_URL") == ""
     assert _manifest_env_value(rendered, "ETRADE_CALLBACK_URL") == ""
     assert _manifest_env_value(rendered, "SYMBOL_ENRICHMENT_ALLOWED_JOBS") == ""
+    assert _manifest_env_value(rendered, "AZURE_OPENAI_ENDPOINT") == ""
 
 
 def test_renderer_fails_fast_when_manifest_placeholders_remain_unresolved(tmp_path: Path) -> None:

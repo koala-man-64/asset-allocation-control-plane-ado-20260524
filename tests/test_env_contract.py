@@ -384,6 +384,42 @@ else:
     assert "Normalized quoted scalar value for AI_RELAY_REQUIRED_ROLES from github." in combined_output
     assert "Normalized quoted scalar value for UI_OIDC_CLIENT_ID from github." in combined_output
 
+    azure_env_file = tmp_path / "azure-ai.env.web"
+    write_env_file(
+        azure_env_file,
+            build_contract_env_values(
+                {
+                    "AZURE_CLIENT_ID": "",
+                    "AI_RELAY_PROVIDER": "azure_openai",
+                    "AI_RELAY_API_KEY": "",
+                    "AZURE_OPENAI_ENDPOINT": "",
+                }
+            ),
+    )
+    azure_completed = subprocess.run(
+        [
+            powershell_exe(),
+            "-NoProfile",
+            "-File",
+            str(script),
+            "-DryRun",
+            "-EnvFilePath",
+            str(azure_env_file),
+            "-Set",
+            "AI_RELAY_ENABLED=true",
+        ],
+        cwd=repo_root(),
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    azure_stdout = azure_completed.stdout
+    assert "AZURE_OPENAI_ENDPOINT= [requirement=required;" in azure_stdout
+    assert "AI_RELAY_API_KEY=" in azure_stdout
+    assert "AI_RELAY_API_KEY=<redacted> [requirement=required;" not in azure_stdout
+    assert "AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use [requirement=required;" in azure_stdout
+
 
 def test_setup_env_skips_prompt_for_secret_already_present_in_github(tmp_path: Path) -> None:
     stub_dir = tmp_path / "bin"
@@ -1053,6 +1089,57 @@ def test_sync_script_fails_fast_when_required_values_are_blank(tmp_path: Path) -
     error_output = completed.stdout + completed.stderr
     assert ".env.web is missing required values" in error_output
     assert "ALPHA_VANTAGE_API_KEY" in error_output
+
+
+def test_sync_script_requires_azure_openai_endpoint_for_azure_provider(tmp_path: Path) -> None:
+    temp_repo = tmp_path / "repo"
+    (temp_repo / "scripts").mkdir(parents=True)
+    (temp_repo / "docs" / "ops").mkdir(parents=True)
+
+    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
+        (repo_root() / "docs" / "ops" / "env-contract.csv").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    write_env_file(
+        temp_repo / ".env.web",
+        build_contract_env_values(
+            {
+                "AI_RELAY_ENABLED": "true",
+                "AI_RELAY_PROVIDER": "azure_openai",
+                "AI_RELAY_API_KEY": "",
+                "AZURE_OPENAI_ENDPOINT": "",
+            }
+        ),
+    )
+
+    stub_dir = tmp_path / "bin"
+    stub_dir.mkdir()
+    write_stub_command(stub_dir, "gh", 'print("[]")')
+
+    env = os.environ.copy()
+    env["PATH"] = str(stub_dir) + os.pathsep + env.get("PATH", "")
+    completed = subprocess.run(
+        [
+            powershell_exe(),
+            "-NoProfile",
+            "-File",
+            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+        ],
+        cwd=temp_repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode != 0
+    error_output = completed.stdout + completed.stderr
+    assert ".env.web is missing required values" in error_output
+    assert "AZURE_OPENAI_ENDPOINT" in error_output
+    assert "AI_RELAY_API_KEY" not in error_output
 
 
 def test_sync_script_preserves_existing_required_github_secret_when_env_value_blank(tmp_path: Path) -> None:

@@ -232,6 +232,8 @@ properties:
         value: "${UI_BREAK_GLASS_PASSWORD_EXPIRES_AT}"
       - name: AI_RELAY_ENABLED
         value: "${AI_RELAY_ENABLED}"
+      - name: AI_RELAY_PROVIDER
+        value: "${AI_RELAY_PROVIDER}"
       - name: AI_RELAY_MODEL
         value: "${AI_RELAY_MODEL}"
       - name: AI_RELAY_REASONING_EFFORT
@@ -252,6 +254,10 @@ properties:
         value: "${AI_RELAY_REQUIRED_ROLES}"
       - name: AI_RELAY_API_KEY
         secretRef: ai-relay-api-key
+      - name: AZURE_OPENAI_ENDPOINT
+        value: "${AZURE_OPENAI_ENDPOINT}"
+      - name: AZURE_OPENAI_TOKEN_SCOPE
+        value: "${AZURE_OPENAI_TOKEN_SCOPE}"
       - name: SYMBOL_ENRICHMENT_ENABLED
         value: "${SYMBOL_ENRICHMENT_ENABLED}"
       - name: SYMBOL_ENRICHMENT_MODEL

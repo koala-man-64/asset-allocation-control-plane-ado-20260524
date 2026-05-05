@@ -124,14 +124,47 @@ def test_symbol_enrichment_requires_ai_relay_enabled(monkeypatch: pytest.MonkeyP
         ServiceSettings.from_env()
 
 
-def test_symbol_enrichment_requires_ai_relay_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ai_relay_openai_provider_requires_api_key_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_PROVIDER", "openai")
     monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
 
-    with pytest.raises(ValueError, match="SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_API_KEY"):
+    with pytest.raises(
+        ValueError,
+        match="AI_RELAY_API_KEY is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai",
+    ):
         ServiceSettings.from_env()
+
+
+def test_ai_relay_azure_provider_requires_endpoint_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
+    monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
+    monkeypatch.delenv("AZURE_OPENAI_ENDPOINT", raising=False)
+
+    with pytest.raises(
+        ValueError,
+        match="AZURE_OPENAI_ENDPOINT is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai",
+    ):
+        ServiceSettings.from_env()
+
+
+def test_symbol_enrichment_accepts_azure_ai_relay_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://asset-allocation-openai.openai.azure.com")
+    monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
+
+    settings = ServiceSettings.from_env()
+
+    assert settings.ai_relay.provider == "azure_openai"
+    assert settings.ai_relay.api_key is None
+    assert settings.ai_relay.azure_openai_endpoint == "https://asset-allocation-openai.openai.azure.com"
+    assert settings.symbol_enrichment.enabled is True
 
 
 def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

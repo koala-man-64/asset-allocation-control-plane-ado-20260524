@@ -11,6 +11,7 @@ from api.service.password_auth import validate_password_hash_format
 
 AuthMode = Literal["anonymous", "oidc", "password"]
 AuthSessionMode = Literal["bearer", "cookie"]
+AiRelayProvider = Literal["openai", "azure_openai"]
 UiAuthProvider = Literal["disabled", "oidc", "password"]
 ProviderName = Literal["etrade", "schwab"]
 _FIXED_UI_API_BASE_URL = "/api"
@@ -21,6 +22,8 @@ _LOCAL_RUNTIME_MARKER_ENV_VARS = (
     "KUBERNETES_SERVICE_HOST",
 )
 _AI_RELAY_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh"}
+_AI_RELAY_PROVIDERS = {"openai", "azure_openai"}
+_DEFAULT_AZURE_OPENAI_TOKEN_SCOPE = "https://ai.azure.com/.default"
 _PROVIDER_CALLBACK_BASE_PATHS: dict[ProviderName, str] = {
     "etrade": "/api/providers/etrade/connect/callback",
     "schwab": "/api/providers/schwab/connect/callback",
@@ -245,7 +248,10 @@ def _parse_iso8601_timestamp(value: str, *, env_name: str) -> int:
 @dataclass(frozen=True)
 class AiRelaySettings:
     enabled: bool = False
+    provider: AiRelayProvider = "openai"
     api_key: Optional[str] = None
+    azure_openai_endpoint: Optional[str] = None
+    azure_openai_token_scope: str = _DEFAULT_AZURE_OPENAI_TOKEN_SCOPE
     model: str = "gpt-5.4-mini"
     reasoning_effort: str = "low"
     timeout_seconds: float = 120.0
@@ -258,6 +264,10 @@ class AiRelaySettings:
 
     @staticmethod
     def from_env() -> "AiRelaySettings":
+        provider = (_get_optional_str("AI_RELAY_PROVIDER") or "openai").lower()
+        if provider not in _AI_RELAY_PROVIDERS:
+            raise ValueError("AI_RELAY_PROVIDER must be one of: azure_openai, openai.")
+
         reasoning_effort = (_get_optional_str("AI_RELAY_REASONING_EFFORT") or "low").lower()
         if reasoning_effort not in _AI_RELAY_REASONING_EFFORTS:
             raise ValueError(
@@ -266,10 +276,24 @@ class AiRelaySettings:
                 + "."
             )
 
+        azure_openai_endpoint = _get_optional_str("AZURE_OPENAI_ENDPOINT")
+        if azure_openai_endpoint:
+            azure_openai_endpoint = _validate_absolute_http_url(
+                azure_openai_endpoint.rstrip("/"),
+                env_name="AZURE_OPENAI_ENDPOINT",
+            )
+        azure_openai_token_scope = _validate_absolute_http_url(
+            _get_optional_str("AZURE_OPENAI_TOKEN_SCOPE") or _DEFAULT_AZURE_OPENAI_TOKEN_SCOPE,
+            env_name="AZURE_OPENAI_TOKEN_SCOPE",
+        )
+
         required_roles = _split_csv(_get_optional_str("AI_RELAY_REQUIRED_ROLES")) or ["AssetAllocation.AiRelay.Use"]
         settings = AiRelaySettings(
             enabled=_get_optional_bool("AI_RELAY_ENABLED", default=False),
+            provider=provider,  # type: ignore[arg-type]
             api_key=_get_optional_str("AI_RELAY_API_KEY"),
+            azure_openai_endpoint=azure_openai_endpoint,
+            azure_openai_token_scope=azure_openai_token_scope,
             model=_get_optional_str("AI_RELAY_MODEL") or "gpt-5.4-mini",
             reasoning_effort=reasoning_effort,
             timeout_seconds=_get_optional_float(
@@ -312,6 +336,12 @@ class AiRelaySettings:
         )
         if settings.max_total_file_bytes < settings.max_file_bytes:
             raise ValueError("AI_RELAY_MAX_TOTAL_FILE_BYTES must be greater than or equal to AI_RELAY_MAX_FILE_BYTES.")
+        if settings.enabled and settings.provider == "openai" and not settings.api_key:
+            raise ValueError("AI_RELAY_API_KEY is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai.")
+        if settings.enabled and settings.provider == "azure_openai" and not settings.azure_openai_endpoint:
+            raise ValueError(
+                "AZURE_OPENAI_ENDPOINT is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai."
+            )
         return settings
 
 
@@ -1260,8 +1290,6 @@ class ServiceSettings:
         if symbol_enrichment.enabled:
             if not ai_relay.enabled:
                 raise ValueError("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true.")
-            if not ai_relay.api_key:
-                raise ValueError("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_API_KEY.")
         results_reconcile = ResultsReconcileSettings.from_env()
         intraday_monitor = IntradayMonitorSettings.from_env()
         data_discovery = DataDiscoverySettings.from_env()

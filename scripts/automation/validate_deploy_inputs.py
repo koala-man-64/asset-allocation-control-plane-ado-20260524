@@ -335,10 +335,21 @@ def validate_auth_configuration() -> None:
 
 
 def validate_ai_relay_configuration() -> None:
+    provider = (optional_value("AI_RELAY_PROVIDER") or "openai").lower()
+    if provider not in {"openai", "azure_openai"}:
+        fail("AI_RELAY_PROVIDER must be one of: azure_openai, openai.")
+
     if not parse_bool("AI_RELAY_ENABLED", default=False):
         return
 
-    require_value("AI_RELAY_API_KEY")
+    if provider == "openai":
+        require_value("AI_RELAY_API_KEY")
+    else:
+        endpoint = require_value("AZURE_OPENAI_ENDPOINT")
+        parsed_endpoint = urlparse(endpoint)
+        if parsed_endpoint.scheme != "https" or not (parsed_endpoint.hostname or "").strip():
+            fail("AZURE_OPENAI_ENDPOINT must be an absolute https:// URL.")
+
     if not optional_value("AI_RELAY_REQUIRED_ROLES"):
         fail("AI_RELAY_REQUIRED_ROLES is required when AI_RELAY_ENABLED=true.")
 
