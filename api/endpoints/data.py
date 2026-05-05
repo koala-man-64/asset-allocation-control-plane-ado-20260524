@@ -26,6 +26,60 @@ _TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.-]{0,9}$")
 _STORAGE_USAGE_LIMIT_DEFAULT = 200_000
 _STORAGE_USAGE_LIMIT_MAX = 2_000_000
 
+_SCREENER_GOLD_COLUMNS = (
+    "return_1d",
+    "return_5d",
+    "vol_20d",
+    "drawdown_1y",
+    "atr_14d",
+    "gap_atr",
+    "sma_50d",
+    "sma_200d",
+    "trend_50_200",
+    "above_sma_50",
+    "bb_width_20d",
+    "compression_score",
+    "volume_z_20d",
+    "volume_pct_rank_252d",
+)
+_SCREENER_PRICE_COLUMNS = ("open", "high", "low", "close", "volume")
+_SCREENER_SORT_COLUMNS = {
+    "symbol": "symbol",
+    "close": "close",
+    "volume": "volume",
+    "return_1d": "return_1d",
+    "return_5d": "return_5d",
+    "vol_20d": "vol_20d",
+    "drawdown_1y": "drawdown_1y",
+    "atr_14d": "atr_14d",
+    "gap_atr": "gap_atr",
+    "sma_50d": "sma_50d",
+    "sma_200d": "sma_200d",
+    "trend_50_200": "trend_50_200",
+    "above_sma_50": "above_sma_50",
+    "bb_width_20d": "bb_width_20d",
+    "compression_score": "compression_score",
+    "volume_z_20d": "volume_z_20d",
+    "volume_pct_rank_252d": "volume_pct_rank_252d",
+}
+_SCREENER_NUMERIC_FILTER_COLUMNS = {
+    "close": "close",
+    "volume": "volume",
+    "return_1d": "return_1d",
+    "return_5d": "return_5d",
+    "vol_20d": "vol_20d",
+    "drawdown_1y": "drawdown_1y",
+    "atr_14d": "atr_14d",
+    "gap_atr": "gap_atr",
+    "sma_50d": "sma_50d",
+    "sma_200d": "sma_200d",
+    "trend_50_200": "trend_50_200",
+    "bb_width_20d": "bb_width_20d",
+    "compression_score": "compression_score",
+    "volume_z_20d": "volume_z_20d",
+    "volume_pct_rank_252d": "volume_pct_rank_252d",
+}
+
 _STORAGE_USAGE_CATALOG = (
     (
         "bronze",
@@ -355,106 +409,114 @@ def _query_symbols(conn, *, q: Optional[str] = None) -> pd.DataFrame:  # type: i
     return df.reset_index(drop=True)
 
 
-@router.get("/symbols")
-def list_symbols(
-    request: Request,
-    q: Optional[str] = Query(default=None, description="Search string (symbol/name)"),
-    limit: int = Query(default=5000, ge=1, le=20000),
-    offset: int = Query(default=0, ge=0),
-) -> Dict[str, Any]:
-    """
-    Returns the symbol universe from Postgres (`core.symbols`).
-    """
-    validate_auth(request)
-    dsn = _resolve_postgres_dsn(request)
-    if not dsn:
-        raise HTTPException(status_code=503, detail="Postgres is not configured (POSTGRES_DSN or POSTGRES_DSN).")
+def _parse_csv_filter(value: Optional[str]) -> list[str]:
+    if value is None:
+        return []
+    parts = [part.strip() for part in str(value).split(",")]
+    seen: set[str] = set()
+    values: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        key = part.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        values.append(part)
+    return values
 
+
+def _truthy_series(series: pd.Series) -> pd.Series:
+    normalized = series.astype(str).str.strip().str.upper()
+    return (
+        series.eq(True)  # noqa: E712 - pandas vectorized comparison.
+        | normalized.isin({"1", "TRUE", "T", "Y", "YES"})
+        | pd.to_numeric(series, errors="coerce").fillna(0).ne(0)
+    )
+
+
+def _apply_string_filter(df: pd.DataFrame, column: str, values: Sequence[str]) -> pd.DataFrame:
+    if not values or column not in df.columns:
+        return df
+    expected = {str(value).strip().casefold() for value in values if str(value).strip()}
+    if not expected:
+        return df
+    actual = df[column].astype(str).str.strip().str.casefold()
+    return df[actual.isin(expected)]
+
+
+def _apply_bool_filter(df: pd.DataFrame, column: str, expected: Optional[bool]) -> pd.DataFrame:
+    if expected is None or column not in df.columns:
+        return df
+    actual = _truthy_series(df[column])
+    return df[actual if expected else ~actual]
+
+
+def _apply_numeric_filter(
+    df: pd.DataFrame,
+    column: str,
+    *,
+    minimum: Optional[float],
+    maximum: Optional[float],
+) -> pd.DataFrame:
+    if column not in df.columns or (minimum is None and maximum is None):
+        return df
+    values = pd.to_numeric(df[column], errors="coerce")
+    mask = pd.Series(True, index=df.index)
+    if minimum is not None:
+        mask &= values.ge(minimum)
+    if maximum is not None:
+        mask &= values.le(maximum)
+    return df[mask]
+
+
+def _validate_numeric_bounds(numeric_filters: Dict[str, tuple[Optional[float], Optional[float]]]) -> None:
+    for field, (minimum, maximum) in numeric_filters.items():
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise HTTPException(status_code=400, detail=f"min_{field} must be <= max_{field}.")
+
+
+def _query_latest_postgres_market_date(conn) -> Optional[date]:  # type: ignore[no-untyped-def]
     try:
-        with connect(dsn) as conn:
-            df = _query_symbols(conn, q=q)
-    except PostgresError as exc:
-        raise HTTPException(status_code=503, detail=f"Symbols unavailable: {exc}") from exc
+        df = pd.read_sql_query("SELECT max(date) AS max_date FROM gold.market_data", conn)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Symbols query failed: {exc}") from exc
-
-    total = int(len(df))
-    page = df.iloc[int(offset) : int(offset) + int(limit)].copy()
-    page = page.rename(columns={"is_optionable": "isOptionable"})
-    page = page.where(pd.notnull(page), None)
-
-    return {
-        "total": total,
-        "limit": int(limit),
-        "offset": int(offset),
-        "symbols": page.to_dict(orient="records"),
-    }
+        logger.info("Postgres gold.market_data latest-date lookup unavailable: %s", exc)
+        return None
+    if df.empty or "max_date" not in df.columns:
+        return None
+    value = pd.to_datetime(df["max_date"].iloc[0], errors="coerce")
+    if pd.isna(value):
+        return None
+    return value.date()
 
 
-@router.get("/screener")
-def get_stock_screener(
-    request: Request,
-    q: Optional[str] = Query(default=None, description="Search string (symbol/name)"),
-    limit: int = Query(default=250, ge=1, le=2000),
-    offset: int = Query(default=0, ge=0),
-    as_of: Optional[str] = Query(default=None, description="As-of date (YYYY-MM-DD). Defaults to latest available."),
-    sort: str = Query(
-        default="volume",
-        description="Sort key: symbol|close|volume|return_1d|return_5d|vol_20d|drawdown_1y|atr_14d|compression_score",
-    ),
-    direction: str = Query(default="desc", description="Sort direction: asc|desc"),
-) -> Dict[str, Any]:
+def _query_postgres_market_snapshot(conn, resolved_date: date) -> pd.DataFrame:  # type: ignore[no-untyped-def]
+    columns = ["symbol", "date", *_SCREENER_PRICE_COLUMNS, *_SCREENER_GOLD_COLUMNS]
+    select_list = ", ".join(columns)
+    query = f"""
+        SELECT {select_list}
+        FROM gold.market_data
+        WHERE date = %(as_of)s
     """
-    Daily stock screener snapshot combining:
-      - Silver: latest OHLCV for the as-of date.
-      - Gold: engineered features for the as-of date.
-      - Postgres: symbol metadata (core.symbols).
-    """
-    validate_auth(request)
-
-    dsn = _resolve_postgres_dsn(request)
-    if not dsn:
-        raise HTTPException(status_code=503, detail="Postgres is not configured (POSTGRES_DSN or POSTGRES_DSN).")
-
-    gold_container = os.environ.get("AZURE_CONTAINER_GOLD") or os.environ.get("AZURE_FOLDER_MARKET") or ""
-    silver_container = os.environ.get("AZURE_CONTAINER_SILVER") or ""
-    gold_container = gold_container.strip()
-    silver_container = silver_container.strip()
-    if not (gold_container and silver_container):
-        raise HTTPException(status_code=503, detail="Storage containers are not configured (AZURE_CONTAINER_SILVER/AZURE_CONTAINER_GOLD).")
-
     try:
-        with connect(dsn) as conn:
-            symbols_df = _query_symbols(conn, q=q)
-    except PostgresError as exc:
-        raise HTTPException(status_code=503, detail=f"Symbols unavailable: {exc}") from exc
+        df = pd.read_sql_query(query, conn, params={"as_of": resolved_date})
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Symbols query failed: {exc}") from exc
+        logger.info("Postgres gold.market_data screener snapshot unavailable for %s: %s", resolved_date, exc)
+        return pd.DataFrame()
+    if df.empty:
+        return pd.DataFrame()
+    df = df.copy()
+    df["symbol"] = df["symbol"].astype(str).str.upper()
+    return df.sort_values(["symbol"]).drop_duplicates(subset=["symbol"], keep="last")
 
-    symbol_list = symbols_df["symbol"].astype(str).str.upper().tolist() if not symbols_df.empty else []
-    requested = _parse_iso_date(as_of)
-    resolved_date = requested or _find_latest_market_date(gold_container=gold_container, symbols=symbol_list)
-    if resolved_date is None:
-        raise HTTPException(status_code=503, detail="No Gold market feature data found for recent dates.")
 
+def _load_delta_market_snapshot(
+    *,
+    gold_container: str,
+    silver_container: str,
+    resolved_date: date,
+) -> pd.DataFrame:
     resolved_dt = datetime(resolved_date.year, resolved_date.month, resolved_date.day)
-
-    gold_cols = [
-        "return_1d",
-        "return_5d",
-        "vol_20d",
-        "drawdown_1y",
-        "atr_14d",
-        "gap_atr",
-        "sma_50d",
-        "sma_200d",
-        "trend_50_200",
-        "above_sma_50",
-        "bb_width_20d",
-        "compression_score",
-        "volume_z_20d",
-        "volume_pct_rank_252d",
-    ]
     layer_bucketing.gold_layout_mode()
     layer_bucketing.silver_layout_mode()
 
@@ -462,7 +524,7 @@ def get_stock_screener(
     for bucket in layer_bucketing.ALPHABET_BUCKETS:
         gold_path = DataPaths.get_gold_market_bucket_path(bucket)
         try:
-            gold_src = load_delta(gold_container, gold_path, columns=["date", "symbol", *gold_cols])
+            gold_src = load_delta(gold_container, gold_path, columns=["date", "symbol", *_SCREENER_GOLD_COLUMNS])
         except Exception:
             continue
         if gold_src is None or gold_src.empty:
@@ -534,31 +596,324 @@ def get_stock_screener(
     silver_df["symbol"] = silver_df["symbol"].astype(str).str.upper()
     silver_df = silver_df.sort_values(["symbol"]).drop_duplicates(subset=["symbol"], keep="last")
 
-    merged = symbols_df.merge(silver_df[["symbol", "open", "high", "low", "close", "volume"]], on="symbol", how="left")
-    merged = merged.merge(gold_df[["symbol", *gold_cols]], on="symbol", how="left", suffixes=("", "_gold"))
+    return silver_df[["symbol", *_SCREENER_PRICE_COLUMNS]].merge(
+        gold_df[["symbol", *_SCREENER_GOLD_COLUMNS]],
+        on="symbol",
+        how="outer",
+    )
+
+
+def _ensure_screener_columns(df: pd.DataFrame) -> pd.DataFrame:
+    result = df.copy()
+    for column in ["symbol", *_SCREENER_PRICE_COLUMNS, *_SCREENER_GOLD_COLUMNS]:
+        if column not in result.columns:
+            result[column] = None
+    result["symbol"] = result["symbol"].astype(str).str.upper()
+    return result
+
+
+def _facet_buckets(df: pd.DataFrame, column: str, *, limit: int = 30) -> list[Dict[str, Any]]:
+    if column not in df.columns or df.empty:
+        return []
+    series = df[column].dropna().astype(str).str.strip()
+    series = series[series.ne("")]
+    if series.empty:
+        return []
+    counts = series.value_counts().head(limit)
+    return [{"value": str(value), "count": int(count)} for value, count in counts.items()]
+
+
+def _coverage_count(df: pd.DataFrame, column: str) -> int:
+    if column not in df.columns:
+        return 0
+    return int(_truthy_series(df[column]).sum())
+
+
+def _build_screener_summary(df: pd.DataFrame, *, universe_count: int) -> Dict[str, Any]:
+    total = int(len(df))
+    silver = _coverage_count(df, "has_silver")
+    gold = _coverage_count(df, "has_gold")
+    both = int((_truthy_series(df["has_silver"]) & _truthy_series(df["has_gold"])).sum()) if {"has_silver", "has_gold"}.issubset(df.columns) else 0
+    return {
+        "universeCount": int(universe_count),
+        "filteredCount": total,
+        "coverage": {
+            "silverRows": silver,
+            "goldRows": gold,
+            "bothRows": both,
+            "silverPct": (silver / total) if total else 0.0,
+            "goldPct": (gold / total) if total else 0.0,
+        },
+        "sectorCount": int(df["sector"].dropna().astype(str).str.strip().replace("", pd.NA).dropna().nunique()) if "sector" in df.columns else 0,
+        "countryCount": int(df["country"].dropna().astype(str).str.strip().replace("", pd.NA).dropna().nunique()) if "country" in df.columns else 0,
+    }
+
+
+def _build_filter_echo(
+    *,
+    q: Optional[str],
+    as_of: str,
+    limit: int,
+    offset: int,
+    sort: str,
+    direction: str,
+    sectors: Sequence[str],
+    industries: Sequence[str],
+    countries: Sequence[str],
+    is_optionable: Optional[bool],
+    has_silver: Optional[bool],
+    has_gold: Optional[bool],
+    above_sma_50: Optional[bool],
+    numeric_filters: Dict[str, tuple[Optional[float], Optional[float]]],
+) -> Dict[str, Any]:
+    filters: Dict[str, Any] = {
+        "q": _strip_or_none(q),
+        "as_of": as_of,
+        "limit": int(limit),
+        "offset": int(offset),
+        "sort": sort,
+        "direction": direction,
+    }
+    if sectors:
+        filters["sectors"] = list(sectors)
+    if industries:
+        filters["industries"] = list(industries)
+    if countries:
+        filters["countries"] = list(countries)
+    for key, value in {
+        "is_optionable": is_optionable,
+        "has_silver": has_silver,
+        "has_gold": has_gold,
+        "above_sma_50": above_sma_50,
+    }.items():
+        if value is not None:
+            filters[key] = bool(value)
+    for field, (minimum, maximum) in numeric_filters.items():
+        if minimum is not None:
+            filters[f"min_{field}"] = minimum
+        if maximum is not None:
+            filters[f"max_{field}"] = maximum
+    return filters
+
+
+@router.get("/symbols")
+def list_symbols(
+    request: Request,
+    q: Optional[str] = Query(default=None, description="Search string (symbol/name)"),
+    limit: int = Query(default=5000, ge=1, le=20000),
+    offset: int = Query(default=0, ge=0),
+) -> Dict[str, Any]:
+    """
+    Returns the symbol universe from Postgres (`core.symbols`).
+    """
+    validate_auth(request)
+    dsn = _resolve_postgres_dsn(request)
+    if not dsn:
+        raise HTTPException(status_code=503, detail="Postgres is not configured (POSTGRES_DSN or POSTGRES_DSN).")
+
+    try:
+        with connect(dsn) as conn:
+            df = _query_symbols(conn, q=q)
+    except PostgresError as exc:
+        raise HTTPException(status_code=503, detail=f"Symbols unavailable: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Symbols query failed: {exc}") from exc
+
+    total = int(len(df))
+    page = df.iloc[int(offset) : int(offset) + int(limit)].copy()
+    page = page.rename(columns={"is_optionable": "isOptionable"})
+    page = page.where(pd.notnull(page), None)
+
+    return {
+        "total": total,
+        "limit": int(limit),
+        "offset": int(offset),
+        "symbols": page.to_dict(orient="records"),
+    }
+
+
+@router.get("/screener")
+def get_stock_screener(
+    request: Request,
+    q: Optional[str] = Query(default=None, description="Search string (symbol/name)"),
+    limit: int = Query(default=250, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
+    as_of: Optional[str] = Query(default=None, description="As-of date (YYYY-MM-DD). Defaults to latest available."),
+    sort: str = Query(
+        default="volume",
+        description="Sort key from the shared StockScreenerRequest contract.",
+    ),
+    direction: str = Query(default="desc", description="Sort direction: asc|desc"),
+    sectors: Optional[str] = Query(default=None, description="Comma-separated sector filters."),
+    industries: Optional[str] = Query(default=None, description="Comma-separated industry filters."),
+    countries: Optional[str] = Query(default=None, description="Comma-separated country filters."),
+    is_optionable: Optional[bool] = Query(default=None, description="Filter optionable universe rows."),
+    has_silver: Optional[bool] = Query(default=None, description="Filter rows with/without Silver market data."),
+    has_gold: Optional[bool] = Query(default=None, description="Filter rows with/without Gold factor data."),
+    above_sma_50: Optional[bool] = Query(default=None, description="Filter rows above/below their 50-day SMA."),
+    min_close: Optional[float] = Query(default=None),
+    max_close: Optional[float] = Query(default=None),
+    min_volume: Optional[float] = Query(default=None),
+    max_volume: Optional[float] = Query(default=None),
+    min_return_1d: Optional[float] = Query(default=None),
+    max_return_1d: Optional[float] = Query(default=None),
+    min_return_5d: Optional[float] = Query(default=None),
+    max_return_5d: Optional[float] = Query(default=None),
+    min_vol_20d: Optional[float] = Query(default=None),
+    max_vol_20d: Optional[float] = Query(default=None),
+    min_drawdown_1y: Optional[float] = Query(default=None),
+    max_drawdown_1y: Optional[float] = Query(default=None),
+    min_atr_14d: Optional[float] = Query(default=None),
+    max_atr_14d: Optional[float] = Query(default=None),
+    min_gap_atr: Optional[float] = Query(default=None),
+    max_gap_atr: Optional[float] = Query(default=None),
+    min_sma_50d: Optional[float] = Query(default=None),
+    max_sma_50d: Optional[float] = Query(default=None),
+    min_sma_200d: Optional[float] = Query(default=None),
+    max_sma_200d: Optional[float] = Query(default=None),
+    min_trend_50_200: Optional[float] = Query(default=None),
+    max_trend_50_200: Optional[float] = Query(default=None),
+    min_bb_width_20d: Optional[float] = Query(default=None),
+    max_bb_width_20d: Optional[float] = Query(default=None),
+    min_compression_score: Optional[float] = Query(default=None),
+    max_compression_score: Optional[float] = Query(default=None),
+    min_volume_z_20d: Optional[float] = Query(default=None),
+    max_volume_z_20d: Optional[float] = Query(default=None),
+    min_volume_pct_rank_252d: Optional[float] = Query(default=None),
+    max_volume_pct_rank_252d: Optional[float] = Query(default=None),
+) -> Dict[str, Any]:
+    """
+    Daily stock screener snapshot combining:
+      - Postgres: symbol metadata and Gold market snapshot when available.
+      - Delta fallback: Silver OHLCV plus Gold engineered features.
+      - Contract-aligned filters/facets across the full symbol universe.
+    """
+    validate_auth(request)
+
+    dsn = _resolve_postgres_dsn(request)
+    if not dsn:
+        raise HTTPException(status_code=503, detail="Postgres is not configured (POSTGRES_DSN or POSTGRES_DSN).")
+
+    requested = _parse_iso_date(as_of)
+    numeric_filters: Dict[str, tuple[Optional[float], Optional[float]]] = {
+        "close": (min_close, max_close),
+        "volume": (min_volume, max_volume),
+        "return_1d": (min_return_1d, max_return_1d),
+        "return_5d": (min_return_5d, max_return_5d),
+        "vol_20d": (min_vol_20d, max_vol_20d),
+        "drawdown_1y": (min_drawdown_1y, max_drawdown_1y),
+        "atr_14d": (min_atr_14d, max_atr_14d),
+        "gap_atr": (min_gap_atr, max_gap_atr),
+        "sma_50d": (min_sma_50d, max_sma_50d),
+        "sma_200d": (min_sma_200d, max_sma_200d),
+        "trend_50_200": (min_trend_50_200, max_trend_50_200),
+        "bb_width_20d": (min_bb_width_20d, max_bb_width_20d),
+        "compression_score": (min_compression_score, max_compression_score),
+        "volume_z_20d": (min_volume_z_20d, max_volume_z_20d),
+        "volume_pct_rank_252d": (min_volume_pct_rank_252d, max_volume_pct_rank_252d),
+    }
+    _validate_numeric_bounds(numeric_filters)
+
+    sector_filters = _parse_csv_filter(sectors)
+    industry_filters = _parse_csv_filter(industries)
+    country_filters = _parse_csv_filter(countries)
+
+    postgres_market_df = pd.DataFrame()
+    resolved_date: Optional[date] = requested
+    try:
+        with connect(dsn) as conn:
+            symbols_df = _query_symbols(conn, q=q)
+            if resolved_date is None:
+                resolved_date = _query_latest_postgres_market_date(conn)
+            if resolved_date is not None:
+                postgres_market_df = _query_postgres_market_snapshot(conn, resolved_date)
+    except PostgresError as exc:
+        raise HTTPException(status_code=503, detail=f"Symbols unavailable: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Symbols query failed: {exc}") from exc
+
+    symbol_list = symbols_df["symbol"].astype(str).str.upper().tolist() if not symbols_df.empty else []
+    if resolved_date is None:
+        gold_container = (os.environ.get("AZURE_CONTAINER_GOLD") or os.environ.get("AZURE_FOLDER_MARKET") or "").strip()
+        if not gold_container:
+            raise HTTPException(status_code=503, detail="Storage container is not configured (AZURE_CONTAINER_GOLD).")
+        resolved_date = _find_latest_market_date(gold_container=gold_container, symbols=symbol_list)
+    if resolved_date is None:
+        raise HTTPException(status_code=503, detail="No Gold market feature data found for recent dates.")
+
+    if postgres_market_df.empty:
+        gold_container = (os.environ.get("AZURE_CONTAINER_GOLD") or os.environ.get("AZURE_FOLDER_MARKET") or "").strip()
+        silver_container = (os.environ.get("AZURE_CONTAINER_SILVER") or "").strip()
+        if not (gold_container and silver_container):
+            raise HTTPException(status_code=503, detail="Storage containers are not configured (AZURE_CONTAINER_SILVER/AZURE_CONTAINER_GOLD).")
+        market_df = _load_delta_market_snapshot(
+            gold_container=gold_container,
+            silver_container=silver_container,
+            resolved_date=resolved_date,
+        )
+    else:
+        market_df = postgres_market_df
+
+    market_df = _ensure_screener_columns(market_df)
+    merged = symbols_df.merge(
+        market_df[["symbol", *_SCREENER_PRICE_COLUMNS, *_SCREENER_GOLD_COLUMNS]],
+        on="symbol",
+        how="left",
+    )
 
     merged["has_silver"] = merged["close"].notna().astype(int)
     merged["has_gold"] = merged["return_1d"].notna().astype(int)
+    universe_count = int(len(merged))
+
+    filtered = _apply_string_filter(merged, "sector", sector_filters)
+    filtered = _apply_string_filter(filtered, "industry", industry_filters)
+    filtered = _apply_string_filter(filtered, "country", country_filters)
+    filtered = _apply_bool_filter(filtered, "is_optionable", is_optionable)
+    filtered = _apply_bool_filter(filtered, "has_silver", has_silver)
+    filtered = _apply_bool_filter(filtered, "has_gold", has_gold)
+    filtered = _apply_bool_filter(filtered, "above_sma_50", above_sma_50)
+    for field, column in _SCREENER_NUMERIC_FILTER_COLUMNS.items():
+        minimum, maximum = numeric_filters[field]
+        filtered = _apply_numeric_filter(filtered, column, minimum=minimum, maximum=maximum)
 
     sort_key = str(sort or "").strip()
-    allowed_sorts = {
-        "symbol": "symbol",
-        "close": "close",
-        "volume": "volume",
-        "return_1d": "return_1d",
-        "return_5d": "return_5d",
-        "vol_20d": "vol_20d",
-        "drawdown_1y": "drawdown_1y",
-        "atr_14d": "atr_14d",
-        "compression_score": "compression_score",
+    col = _SCREENER_SORT_COLUMNS.get(sort_key, "volume")
+    normalized_sort = sort_key if sort_key in _SCREENER_SORT_COLUMNS else "volume"
+    normalized_direction = str(direction or "").strip().lower()
+    ascending = normalized_direction == "asc"
+    normalized_direction = "asc" if ascending else "desc"
+
+    filtered = filtered.sort_values(by=[col, "symbol"], ascending=[ascending, True], na_position="last")
+
+    total = int(len(filtered))
+    page = filtered.iloc[int(offset) : int(offset) + int(limit)].copy()
+    summary = _build_screener_summary(filtered, universe_count=universe_count)
+    facets = {
+        "sectors": _facet_buckets(filtered, "sector"),
+        "industries": _facet_buckets(filtered, "industry"),
+        "countries": _facet_buckets(filtered, "country"),
+        "coverage": {
+            "silverRows": summary["coverage"]["silverRows"],
+            "goldRows": summary["coverage"]["goldRows"],
+            "bothRows": summary["coverage"]["bothRows"],
+        },
     }
-    col = allowed_sorts.get(sort_key, "volume")
-    ascending = str(direction or "").strip().lower() == "asc"
-
-    merged = merged.sort_values(by=[col, "symbol"], ascending=[ascending, True], na_position="last")
-
-    total = int(len(merged))
-    page = merged.iloc[int(offset) : int(offset) + int(limit)].copy()
+    filter_echo = _build_filter_echo(
+        q=q,
+        as_of=resolved_date.isoformat(),
+        limit=limit,
+        offset=offset,
+        sort=normalized_sort,
+        direction=normalized_direction,
+        sectors=sector_filters,
+        industries=industry_filters,
+        countries=country_filters,
+        is_optionable=is_optionable,
+        has_silver=has_silver,
+        has_gold=has_gold,
+        above_sma_50=above_sma_50,
+        numeric_filters=numeric_filters,
+    )
 
     # JSON-safe conversion.
     page = page.rename(
@@ -582,7 +937,7 @@ def get_stock_screener(
             "has_gold": "hasGold",
         }
     )
-    page = page.where(pd.notnull(page), None)
+    page = page.astype(object).where(pd.notnull(page), None)
 
     return {
         "asOf": resolved_date.isoformat(),
@@ -590,6 +945,9 @@ def get_stock_screener(
         "limit": int(limit),
         "offset": int(offset),
         "rows": page.to_dict(orient="records"),
+        "summary": summary,
+        "facets": facets,
+        "filters": filter_echo,
     }
 
 
