@@ -48,6 +48,27 @@ async def test_schwab_callback_route_is_unauthenticated(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
+async def test_schwab_callback_route_allows_missing_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+
+    app = create_app()
+    app.state.schwab_gateway.complete_connect_from_callback = lambda **kwargs: {  # type: ignore[method-assign]
+        "connected": True,
+        "state": kwargs["state"],
+    }
+
+    async with get_test_client(app) as client:
+        response = await client.get(
+            "/api/providers/schwab/connect/callback",
+            params={"code": "auth-code-123", "session": "session-1"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"connected": True, "state": None}
+    assert "auth-code-123" not in response.text
+
+
+@pytest.mark.asyncio
 async def test_schwab_callback_route_rejects_unmatched_state(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
 

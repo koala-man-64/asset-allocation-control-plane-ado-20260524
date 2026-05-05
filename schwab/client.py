@@ -104,6 +104,14 @@ class SchwabClient:
         return unquote(str(code_values[0]))
 
     def build_authorization_url(self, *, state: str | None = None) -> str:
+        """Build the Schwab authorize URL from Schwab's production OAuth template.
+
+        Schwab's Trader API authorize endpoint rejects the standard OAuth
+        extras this client previously sent. Keep the ``state`` argument for
+        callers that track local pending state, but do not send it to Schwab.
+        """
+
+        del state
         client_id = _strip_or_none(self.config.client_id)
         callback_url = _strip_or_none(self.config.app_callback_url)
         if not client_id:
@@ -112,12 +120,9 @@ class SchwabClient:
             raise SchwabNotConfiguredError("SCHWAB_APP_CALLBACK_URL is required to build the authorization URL.")
 
         params: dict[str, str] = {
-            "response_type": "code",
             "client_id": client_id,
             "redirect_uri": callback_url,
         }
-        if state:
-            params["state"] = str(state)
         return f"{self.config.get_authorization_url()}?{urlencode(params)}"
 
     def exchange_authorization_code(self, authorization_code: str) -> SchwabOAuthTokens:

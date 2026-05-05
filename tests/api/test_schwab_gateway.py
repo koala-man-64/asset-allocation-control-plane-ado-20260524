@@ -26,7 +26,7 @@ class _FakeSchwabClient:
 
     def build_authorization_url(self, *, state: str | None = None) -> str:
         self.calls.append(("build_authorization_url", state))
-        return f"https://schwab.example/authorize?state={state}"
+        return "https://schwab.example/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fcallback.example"
 
     def exchange_authorization_code(self, authorization_code: str) -> SchwabOAuthTokens:
         self.calls.append(("exchange_authorization_code", authorization_code))
@@ -95,11 +95,33 @@ def test_start_and_complete_connect_validates_pending_state() -> None:
 
     start = gateway.start_connect(subject="user-123")
 
-    assert start["authorize_url"].startswith("https://schwab.example/authorize?state=")
+    assert start["authorize_url"] == "https://schwab.example/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fcallback.example"
     complete = gateway.complete_connect(code="auth-code", state=start["state"], subject="user-123")
     assert complete["connected"] is True
     assert complete["has_refresh_token"] is True
+    assert ("build_authorization_url", start["state"]) in client.calls
     assert ("exchange_authorization_code", "auth-code") in client.calls
+
+
+def test_callback_completion_accepts_missing_state_when_single_request_is_pending() -> None:
+    client = _FakeSchwabClient()
+    gateway = SchwabGateway(_settings(), client=client)  # type: ignore[arg-type]
+    gateway.start_connect(subject="user-123")
+
+    complete = gateway.complete_connect_from_callback(code="auth-code")
+
+    assert complete["connected"] is True
+    assert ("exchange_authorization_code", "auth-code") in client.calls
+    assert gateway.get_session_state()["pending_connect"] is False
+
+
+def test_callback_completion_rejects_missing_state_when_multiple_requests_are_pending() -> None:
+    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient())  # type: ignore[arg-type]
+    gateway.start_connect(subject="user-123")
+    gateway.start_connect(subject="user-456")
+
+    with pytest.raises(SchwabGatewayValidationError, match="multiple authorization requests are pending"):
+        gateway.complete_connect_from_callback(code="auth-code")
 
 
 def test_complete_connect_rejects_missing_pending_state() -> None:
@@ -177,6 +199,6 @@ def test_missing_session_builds_reconnect_payload() -> None:
 
     assert str(exc_info.value) == "No active Schwab broker session exists. Connect first."
     assert exc_info.value.payload["connect_required"] is True
-    assert exc_info.value.payload["authorize_url"].startswith("https://schwab.example/authorize?state=")
+    assert exc_info.value.payload["authorize_url"] == "https://schwab.example/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fcallback.example"
     assert exc_info.value.payload["callback_url"] == "https://api.example.com/api/providers/schwab/connect/callback"
     assert [call[0] for call in client.calls] == ["build_authorization_url"]

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import secrets
 import sys
 import webbrowser
 from collections.abc import Iterable, Mapping, Sequence
@@ -254,9 +253,8 @@ def _schwab_browser_oauth(
     non_interactive: bool,
     no_browser: bool,
 ) -> SchwabConfig:
-    state = f"broker-balance-smoke-{secrets.token_urlsafe(16)}"
     with SchwabClient(config) as client:
-        authorize_url = client.build_authorization_url(state=state)
+        authorize_url = client.build_authorization_url()
 
     print(
         "Schwab OAuth required. Opening Schwab authorization URL:"
@@ -266,10 +264,6 @@ def _schwab_browser_oauth(
     _launch_url(authorize_url, non_interactive=non_interactive, no_browser=no_browser)
     print("After Schwab redirects, paste the full browser address bar URL.")
     callback_url = _prompt("Schwab callback URL: ", non_interactive=non_interactive)
-
-    returned_state = _extract_query_value(callback_url, "state")
-    if returned_state != state:
-        raise RuntimeError("Schwab OAuth state mismatch. Refusing to exchange the authorization code.")
 
     with SchwabClient(config) as client:
         code = client.extract_authorization_code(callback_url)

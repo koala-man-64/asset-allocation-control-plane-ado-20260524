@@ -64,6 +64,11 @@ def _isoformat_or_none(value: Optional[datetime]) -> Optional[str]:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _strip_or_none(value: object) -> Optional[str]:
+    text = str(value or "").strip()
+    return text or None
+
+
 def _nonblank(value: object, field_name: str) -> str:
     text = str(value or "").strip()
     if not text:
@@ -129,9 +134,9 @@ class SchwabGateway:
             raise SchwabGatewayValidationError("Schwab OAuth state belongs to a different authenticated subject.")
         return self._finish_connect(code=code, state=state)
 
-    def complete_connect_from_callback(self, *, code: str, state: str) -> dict[str, Any]:
-        self._pending_state(state=state)
-        return self._finish_connect(code=code, state=state)
+    def complete_connect_from_callback(self, *, code: str, state: Optional[str] = None) -> dict[str, Any]:
+        pending = self._pending_callback_state(state=state)
+        return self._finish_connect(code=code, state=pending.state)
 
     def get_session_state(self) -> dict[str, Any]:
         now = _utc_now()
@@ -365,6 +370,24 @@ class SchwabGateway:
         if pending is None:
             raise SchwabGatewayValidationError("The callback did not match an active Schwab authorization request.")
         return pending
+
+    def _pending_callback_state(self, *, state: Optional[str]) -> _PendingAuthState:
+        state_value = _strip_or_none(state)
+        if state_value:
+            return self._pending_state(state=state_value)
+
+        now = _utc_now()
+        with self._lock:
+            self._purge_expired_locked(now)
+            pending_states = list(self._pending_auth.values())
+        if len(pending_states) == 1:
+            return pending_states[0]
+        if not pending_states:
+            raise SchwabGatewayValidationError("The callback did not match an active Schwab authorization request.")
+        raise SchwabGatewayValidationError(
+            "Schwab callback omitted state while multiple authorization requests are pending. "
+            "Complete the connection manually with the state returned by connect/start."
+        )
 
     def _execute_read(
         self,

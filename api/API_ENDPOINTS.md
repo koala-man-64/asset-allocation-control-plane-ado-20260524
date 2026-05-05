@@ -112,7 +112,7 @@ API Root
     |   `-- /schwab
     |       |-- /connect/start [POST] (schwab.schwab_connect_start) - Starts Schwab OAuth and returns the authorize URL plus state metadata :: api/endpoints/schwab.py
     |       |-- /connect/complete [POST] (schwab.schwab_connect_complete) - Completes manual Schwab OAuth code exchange with state validation :: api/endpoints/schwab.py
-    |       |-- /connect/callback [GET] (schwab.schwab_connect_callback) - Unauthenticated browser callback for Schwab OAuth completion with pending-state validation :: api/endpoints/schwab.py
+    |       |-- /connect/callback [GET] (schwab.schwab_connect_callback) - Unauthenticated browser callback for Schwab OAuth completion; accepts Schwab's no-state redirect when only one local connect is pending :: api/endpoints/schwab.py
     |       |-- /connect/callback-url [GET] (schwab.schwab_connect_callback_url) - Authenticated discovery route that returns the canonical Schwab callback URL to register with the provider :: api/endpoints/schwab.py
     |       |-- /session [GET] (schwab.schwab_session) - Returns current in-memory Schwab broker session state :: api/endpoints/schwab.py
     |       |-- /disconnect [POST] (schwab.schwab_disconnect) - Clears the local Schwab broker session :: api/endpoints/schwab.py

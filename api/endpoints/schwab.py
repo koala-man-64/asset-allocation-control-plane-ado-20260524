@@ -137,7 +137,7 @@ def schwab_connect_complete(
 def schwab_connect_callback(
     response: Response,
     code: str = Query(..., min_length=1),
-    state: str = Query(..., min_length=1),
+    state: str | None = Query(default=None, min_length=1),
     session: str | None = Query(default=None),
     gateway: SchwabGateway = Depends(_get_gateway),
 ) -> Any:

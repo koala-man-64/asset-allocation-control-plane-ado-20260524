@@ -2,7 +2,7 @@
 
 The script mirrors the env-file loading order used by broker_balances_smoke.py,
 prints the effective Schwab OAuth settings without exposing the client secret,
-generates the current repo authorization URL beside the PDF-minimal URL, and
+generates Schwab-template authorization URLs for candidate callback URLs, and
 can optionally probe the effective repo request without following redirects.
 Probe mode prints only one full HTTP request and one full HTTP response.
 """
@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 from dotenv import dotenv_values
@@ -223,27 +223,14 @@ def load_effective_env(paths: Sequence[Path], *, base_env: Mapping[str, str] | N
     )
 
 
-def build_repo_authorization_url(client_id: str, callback_url: str, *, state: str | None) -> str:
+def build_repo_authorization_url(client_id: str, callback_url: str) -> str:
     config = SchwabConfig(
         client_id=client_id,
         client_secret="",
         app_callback_url=callback_url,
     )
     with SchwabClient(config) as client:
-        return client.build_authorization_url(state=state)
-
-
-def build_pdf_minimal_authorization_url(client_id: str, callback_url: str) -> str:
-    config = SchwabConfig(
-        client_id=client_id,
-        client_secret="",
-        app_callback_url=callback_url,
-    )
-    params = {
-        "client_id": client_id,
-        "redirect_uri": callback_url,
-    }
-    return f"{config.get_authorization_url()}?{urlencode(params)}"
+        return client.build_authorization_url()
 
 
 def build_authorization_variants(
@@ -251,7 +238,6 @@ def build_authorization_variants(
     client_id: str,
     effective_callback_url: str,
     callback_candidates: Sequence[str],
-    state: str | None,
 ) -> list[AuthorizationVariant]:
     resolved_client_id = _strip_or_none(client_id)
     resolved_callback = _strip_or_none(effective_callback_url)
@@ -268,26 +254,13 @@ def build_authorization_variants(
         variants.append(
             AuthorizationVariant(
                 label=f"current-{suffix}",
-                request_shape="repo-current",
+                request_shape="schwab-template",
                 callback_url=callback,
-                url=build_repo_authorization_url(resolved_client_id, callback, state=state),
+                url=build_repo_authorization_url(resolved_client_id, callback),
                 diagnostic_purpose=(
-                    "Matches SchwabClient.build_authorization_url and broker_balances_smoke.py."
+                    "Matches Schwab's documented Trader API authorize URL template."
                     if index == 0
-                    else "Tests whether a different registered callback fixes the current repo request."
-                ),
-            )
-        )
-        variants.append(
-            AuthorizationVariant(
-                label=f"minimal-{suffix}",
-                request_shape="pdf-minimal",
-                callback_url=callback,
-                url=build_pdf_minimal_authorization_url(resolved_client_id, callback),
-                diagnostic_purpose=(
-                    "Uses only the PDF-documented client_id and redirect_uri parameters."
-                    if index == 0
-                    else "Separates callback registration from extra authorize parameters."
+                    else "Tests whether a different registered callback fixes Schwab authorization."
                 ),
             )
         )
@@ -340,10 +313,10 @@ def _classify_probe(
     if status_code in {401, 403} and error == "invalid_client":
         return "client ID, app approval, product subscription, or exact redirect_uri rejected before login"
     if status_code == 400 and error in {"invalid_request", "unsupported_response_type"}:
-        return "authorize request shape rejected; compare repo-current with pdf-minimal"
+        return "authorize request shape rejected; compare the captured request with Schwab's documented template"
     if status_code in {401, 403}:
         return "authorization server rejected the app before login"
-    return "unexpected authorize response; preserve correlation IDs and compare variants"
+    return "unexpected authorize response; preserve the full request and response for Schwab support"
 
 
 def probe_authorization_variant(
@@ -442,7 +415,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--state",
         default="schwab-oauth-diagnostic",
-        help="State value used by the repo-current authorization URL variants.",
+        help="Expected local state used only when inspecting a pasted callback URL.",
     )
     parser.add_argument(
         "--probe",
@@ -532,7 +505,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         client_id=client_id,
         effective_callback_url=callback_url,
         callback_candidates=callback_candidates,
-        state=args.state,
     )
 
     if args.probe:

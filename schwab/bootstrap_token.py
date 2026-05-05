@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--state",
         default=None,
-        help="Optional OAuth state value to include in the authorization URL.",
+        help="Accepted for compatibility; Schwab's authorize URL template does not include state.",
     )
     parser.add_argument(
         "--callback-url",
