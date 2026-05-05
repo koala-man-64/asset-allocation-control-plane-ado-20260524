@@ -25303,7 +25303,7 @@
     },
     "/api/data/screener": {
       "get": {
-        "description": "Daily stock screener snapshot combining:\n  - Silver: latest OHLCV for the as-of date.\n  - Gold: engineered features for the as-of date.\n  - Postgres: symbol metadata (core.symbols).",
+        "description": "Daily stock screener snapshot combining:\n  - Postgres: symbol metadata and Gold market snapshot when available.\n  - Delta fallback: Silver OHLCV plus Gold engineered features.\n  - Contract-aligned filters/facets across the full symbol universe.",
         "operationId": "get_stock_screener_api_data_screener_get",
         "parameters": [
           {
@@ -25366,13 +25366,13 @@
             }
           },
           {
-            "description": "Sort key: symbol|close|volume|return_1d|return_5d|vol_20d|drawdown_1y|atr_14d|compression_score",
+            "description": "Sort key from the shared StockScreenerRequest contract.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
               "default": "volume",
-              "description": "Sort key: symbol|close|volume|return_1d|return_5d|vol_20d|drawdown_1y|atr_14d|compression_score",
+              "description": "Sort key from the shared StockScreenerRequest contract.",
               "title": "Sort",
               "type": "string"
             }
@@ -25387,6 +25387,612 @@
               "description": "Sort direction: asc|desc",
               "title": "Direction",
               "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated sector filters.",
+            "in": "query",
+            "name": "sectors",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated sector filters.",
+              "title": "Sectors"
+            }
+          },
+          {
+            "description": "Comma-separated industry filters.",
+            "in": "query",
+            "name": "industries",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated industry filters.",
+              "title": "Industries"
+            }
+          },
+          {
+            "description": "Comma-separated country filters.",
+            "in": "query",
+            "name": "countries",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated country filters.",
+              "title": "Countries"
+            }
+          },
+          {
+            "description": "Filter optionable universe rows.",
+            "in": "query",
+            "name": "is_optionable",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter optionable universe rows.",
+              "title": "Is Optionable"
+            }
+          },
+          {
+            "description": "Filter rows with/without Silver market data.",
+            "in": "query",
+            "name": "has_silver",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter rows with/without Silver market data.",
+              "title": "Has Silver"
+            }
+          },
+          {
+            "description": "Filter rows with/without Gold factor data.",
+            "in": "query",
+            "name": "has_gold",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter rows with/without Gold factor data.",
+              "title": "Has Gold"
+            }
+          },
+          {
+            "description": "Filter rows above/below their 50-day SMA.",
+            "in": "query",
+            "name": "above_sma_50",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter rows above/below their 50-day SMA.",
+              "title": "Above Sma 50"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_close",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Close"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_close",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Close"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_volume",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Volume"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_volume",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Volume"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_return_1d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Return 1D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_return_1d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Return 1D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_return_5d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Return 5D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_return_5d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Return 5D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_vol_20d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Vol 20D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_vol_20d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Vol 20D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_drawdown_1y",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Drawdown 1Y"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_drawdown_1y",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Drawdown 1Y"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_atr_14d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Atr 14D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_atr_14d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Atr 14D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_gap_atr",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Gap Atr"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_gap_atr",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Gap Atr"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_sma_50d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Sma 50D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_sma_50d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Sma 50D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_sma_200d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Sma 200D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_sma_200d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Sma 200D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_trend_50_200",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Trend 50 200"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_trend_50_200",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Trend 50 200"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_bb_width_20d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Bb Width 20D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_bb_width_20d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Bb Width 20D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_compression_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Compression Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_compression_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Compression Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_volume_z_20d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Volume Z 20D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_volume_z_20d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Volume Z 20D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_volume_pct_rank_252d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Volume Pct Rank 252D"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_volume_pct_rank_252d",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Volume Pct Rank 252D"
             }
           }
         ],
