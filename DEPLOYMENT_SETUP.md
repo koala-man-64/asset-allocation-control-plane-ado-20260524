@@ -77,6 +77,7 @@ Those scripts currently provision or expect:
 - resource group `AssetAllocationRG`
 - storage account `assetallocstorage001`
 - ACR `assetallocationacr`
+- ACR login server `assetallocationacr.azurecr.io`
 - ACR pull identity `asset-allocation-acr-pull-mi`
 - Log Analytics workspace `asset-allocation-law`
 - Container Apps environment `asset-allocation-env`
@@ -111,6 +112,7 @@ GitHub variables:
 - `RESOURCE_GROUP`
 - `AZURE_LOCATION`
 - `ACR_NAME`
+- `ACR_LOGIN_SERVER`
 - `ACR_PULL_IDENTITY_NAME`
 - `AI_RELAY_ENABLED`
 - `AI_RELAY_MODEL`
@@ -190,7 +192,8 @@ GitHub variables:
   - missing Azure release RBAC reported by `validate_azure_permissions.ps1 -Scenario Release`
 - If `release.yml` fails to build the image after preflight passes, verify the private package index settings and pinned shared package versions resolve before Docker builds from the shared workspace root.
 - If a manual `deploy-prod.yml` run fails before apply because no image can be resolved, verify the supplied `release_run_id` still has the `control-plane-release` artifact and that ACR contains the manifest digest recorded in `artifacts/release-manifest.json`.
-- If `deploy-prod.yml` fails before apply, verify `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `ACR_NAME`, `CONTAINER_APPS_ENVIRONMENT_NAME`, and `ACR_PULL_IDENTITY_NAME`.
+- If `deploy-prod.yml` fails before apply, verify `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `ACR_NAME`, `ACR_LOGIN_SERVER`, `CONTAINER_APPS_ENVIRONMENT_NAME`, and `ACR_PULL_IDENTITY_NAME`.
+- If digest validation rejects an otherwise valid release image, confirm GitHub variable `ACR_LOGIN_SERVER` is `assetallocationacr.azurecr.io` or rerun `.\scripts\setup-env.ps1` and `.\scripts\sync-all-to-github.ps1`.
 - If `deploy-prod.yml` fails verification, inspect the deployed FQDN, `/healthz`, `/readyz`, `/config.js`, and `/openapi.json` before retrying. Check `/api/auth/session` separately when auth behavior is also suspect. If token minting fails, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` after confirming `AZURE_CLIENT_ID` points at the GitHub Actions Azure app registration. If Azure returns `AADSTS70011` and the failing scope includes quotes, reset `API_OIDC_AUDIENCE` in GitHub Variables to the bare app id or rerun `.\scripts\sync-all-to-github.ps1` to resync it from `.env.web`.
 - If browser sign-out lands on a blank or broken page, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` and confirm the UI app registration now has `web.logoutUrl` set to `https://<ui-origin>/auth/logout-complete`.
 - If `infra-shared-prod.yml` fails, regenerate `.env.web` with `scripts/setup-env.ps1`, sync it with `scripts/sync-all-to-github.ps1`, and verify the `prod` environment still has the required approvals and secrets.

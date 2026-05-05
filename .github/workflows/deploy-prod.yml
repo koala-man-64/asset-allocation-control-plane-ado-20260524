@@ -59,6 +59,7 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
       ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
       RELEASE_IMAGE_REPOSITORY: asset-allocation-api
       ACR_PULL_IDENTITY_NAME: ${{ vars.ACR_PULL_IDENTITY_NAME || 'asset-allocation-acr-pull-mi' }}
       API_RUNTIME_IDENTITY_NAME: ${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}
@@ -241,7 +242,6 @@ jobs:
           identity_client_id="$(az identity show --name "${ACR_PULL_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
           runtime_identity_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
           runtime_identity_client_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
-          acr_login_server="$(az acr show --name "${ACR_NAME}" --resource-group "${RESOURCE_GROUP}" --query loginServer -o tsv)"
           env_id="/subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.App/managedEnvironments/${CONTAINER_APPS_ENVIRONMENT_NAME}"
           previous_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)"
           {
@@ -249,7 +249,6 @@ jobs:
             echo "identity_client_id=${identity_client_id}"
             echo "api_runtime_identity_id=${runtime_identity_id}"
             echo "api_runtime_identity_client_id=${runtime_identity_client_id}"
-            echo "acr_login_server=${acr_login_server}"
             echo "environment_id=${env_id}"
             echo "previous_image=${previous_image}"
           } >> "$GITHUB_OUTPUT"
@@ -257,12 +256,12 @@ jobs:
       - name: Resolve rollout source and image
         id: inputs
         env:
-          ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          : "${ACR_LOGIN_SERVER:?GitHub variable ACR_LOGIN_SERVER is required.}"
           release_dir="${RUNNER_TEMP}/control-plane-release"
           metadata_path="${RUNNER_TEMP}/control-plane-release-acr-metadata.json"
           rm -rf "${release_dir}"
@@ -412,7 +411,7 @@ jobs:
       - name: Render control-plane manifest
         env:
           API_IMAGE: ${{ steps.inputs.outputs.image_digest }}
-          ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
           ACR_PULL_IDENTITY_RESOURCE_ID: ${{ steps.azure.outputs.identity_id }}
           ACR_PULL_IDENTITY_CLIENT_ID: ${{ steps.azure.outputs.identity_client_id }}
           API_RUNTIME_IDENTITY_RESOURCE_ID: ${{ steps.azure.outputs.api_runtime_identity_id }}
@@ -440,7 +439,7 @@ jobs:
 
       - name: Reconfirm selected release image before apply
         env:
-          ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
           SELECTED_IMAGE_DIGEST: ${{ steps.inputs.outputs.image_digest }}
