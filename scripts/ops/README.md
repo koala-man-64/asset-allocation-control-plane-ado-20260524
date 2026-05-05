@@ -1,5 +1,24 @@
 # Ops Scripts
 
+## Azure OpenAI Local Status Smoke
+
+`inspect/verify_azure_openai_status.py` verifies that this local machine can call the Azure OpenAI Responses API through Azure CLI and Entra data-plane auth. It does not use API keys.
+
+```powershell
+python .\scripts\ops\inspect\verify_azure_openai_status.py
+```
+
+Defaults target `AssetAllocationRG`, `asset-allocation-openai`, and deployment `gpt-5.4-mini`. Override them with:
+
+```powershell
+python .\scripts\ops\inspect\verify_azure_openai_status.py `
+  --resource-group AssetAllocationRG `
+  --account-name asset-allocation-openai `
+  --deployment gpt-5.4-mini
+```
+
+If the smoke returns `401`, grant the local caller the `Cognitive Services OpenAI User` role on the Azure OpenAI resource and sign in again with the `https://cognitiveservices.azure.com/.default` scope. Subscription `Owner` alone is not enough for Azure OpenAI data-plane calls when local key auth is disabled.
+
 ## Kalshi NYC Weather Smoke Script
 
 `kalshi_nyc_weather_smoke.py` is an operator-facing Kalshi smoke. It mirrors the env-file loading pattern used by the Schwab and broker balance tooling, then:
