@@ -132,6 +132,68 @@ async def test_save_rebalance_policy_requires_reusable_fields(monkeypatch: pytes
 
 
 @pytest.mark.asyncio
+async def test_list_exit_rule_sets_returns_rule_sets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    def fake_list_configs(
+        self,
+        family_key: str,
+        *,
+        include_archived: bool = False,
+    ) -> list[dict[str, object]]:
+        assert family_key == "exitRuleSet"
+        assert include_archived is False
+        return [
+            {
+                "name": "standard-exits",
+                "description": "Reusable default exits",
+                "version": 3,
+                "archived": False,
+                "usageCount": 2,
+                "status": "active",
+                "intendedUse": "validation",
+                "thesis": "Exit losers quickly and let winners run.",
+                "whatToMonitor": ["stop hit rate"],
+                "updatedAt": "2026-05-05T12:00:00Z",
+                "config": {
+                    "intrabarConflictPolicy": "stop_first",
+                    "exits": [
+                        {"id": "stop", "type": "stop_loss_fixed", "value": 0.08},
+                    ],
+                },
+            }
+        ]
+
+    monkeypatch.setattr(ConfigLibraryRepository, "list_configs", fake_list_configs)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/exit-rule-sets/")
+
+    assert response.status_code == 200
+    assert response.json()["ruleSets"] == [
+        {
+            "name": "standard-exits",
+            "description": "Reusable default exits",
+            "version": 3,
+            "archived": False,
+            "usageCount": 2,
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Exit losers quickly and let winners run.",
+            "whatToMonitor": ["stop hit rate"],
+            "updatedAt": "2026-05-05T12:00:00Z",
+            "config": {
+                "intrabarConflictPolicy": "stop_first",
+                "exits": [
+                    {"id": "stop", "type": "stop_loss_fixed", "value": 0.08},
+                ],
+            },
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test_save_exit_rule_set_rejects_duplicate_rule_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
 

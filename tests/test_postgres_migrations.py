@@ -622,3 +622,52 @@ def test_trade_account_kalshi_seed_support_migration_widens_provider_checks_and_
     assert "uq_trade_accounts_provider_environment_key" in text
     assert "ON core.trade_accounts (provider, environment, provider_account_key)" in text
     assert "WHERE provider_account_key IS NOT NULL" in text
+
+
+def test_reusable_config_library_schema_repair_migration_is_idempotent() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0050_reusable_config_library_schema_repair.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    for table in [
+        "core.regime_policy_configs",
+        "core.risk_policy_configs",
+        "core.exit_rule_sets",
+        "core.rebalance_policy_configs",
+        "core.regime_policy_config_revisions",
+        "core.risk_policy_config_revisions",
+        "core.exit_rule_set_revisions",
+        "core.rebalance_policy_config_revisions",
+    ]:
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in text
+
+    for table in [
+        "core.regime_policy_configs",
+        "core.risk_policy_configs",
+        "core.exit_rule_sets",
+        "core.rebalance_policy_configs",
+        "core.regime_policy_config_revisions",
+        "core.risk_policy_config_revisions",
+        "core.exit_rule_set_revisions",
+        "core.rebalance_policy_config_revisions",
+    ]:
+        assert f"ALTER TABLE IF EXISTS {table}" in text
+
+    for column in [
+        "ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'",
+        "ADD COLUMN IF NOT EXISTS intended_use TEXT NOT NULL DEFAULT 'research'",
+        "ADD COLUMN IF NOT EXISTS thesis TEXT NOT NULL DEFAULT ''",
+        "ADD COLUMN IF NOT EXISTS what_to_monitor JSONB NOT NULL DEFAULT '[]'::jsonb",
+    ]:
+        assert column in text
+
+    assert "UPDATE core.exit_rule_set_revisions SET status = 'active' WHERE status = 'published';" in text
+    assert "CREATE INDEX IF NOT EXISTS idx_core_exit_rule_sets_updated_at" in text
+    assert "GRANT SELECT ON TABLE core.exit_rule_sets TO backtest_service;" in text
