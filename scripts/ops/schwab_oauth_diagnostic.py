@@ -88,6 +88,8 @@ class ProbeResult:
     request_id: str
     classification: str
     network_error: str = ""
+    request_text: str = ""
+    response_text: str = ""
 
 
 def _strip_or_none(value: object) -> str | None:
@@ -151,6 +153,48 @@ def _body_text(value: object, *, empty: str = "<empty>") -> str:
     else:
         text = str(value)
     return text if text else empty
+
+
+def _format_header_lines(headers: httpx.Headers) -> list[str]:
+    return [f"{name}: {value}" for name, value in headers.multi_items()]
+
+
+def _format_http_request(request: httpx.Request | None) -> str:
+    if request is None:
+        return "<request unavailable>"
+
+    body = _body_text(request.content, empty="")
+    lines = [
+        f"{request.method} {request.url} HTTP/1.1",
+        *_format_header_lines(request.headers),
+        "",
+    ]
+    if body:
+        lines.append(body)
+    return "\n".join(lines)
+
+
+def _format_http_response(response: httpx.Response | None) -> str:
+    if response is None:
+        return "<response unavailable>"
+
+    body = _body_text(response.text, empty="")
+    status_line = f"HTTP/1.1 {response.status_code} {response.reason_phrase}".rstrip()
+    lines = [
+        status_line,
+        *_format_header_lines(response.headers),
+        "",
+    ]
+    if body:
+        lines.append(body)
+    return "\n".join(lines)
+
+
+def _request_from_http_error(exc: httpx.HTTPError) -> httpx.Request | None:
+    try:
+        return exc.request
+    except RuntimeError:
+        return None
 
 
 def _parse_json_text(value: str) -> Any | None:
@@ -364,6 +408,7 @@ def probe_authorization_variant(
         response = client.get(variant.url)
     except httpx.HTTPError as exc:
         network_error = f"{type(exc).__name__}: {exc}"
+        request = _request_from_http_error(exc)
         return ProbeResult(
             label=variant.label,
             status_code=None,
@@ -383,6 +428,8 @@ def probe_authorization_variant(
                 network_error=network_error,
             ),
             network_error=_truncate(network_error),
+            request_text=_format_http_request(request),
+            response_text="<response unavailable: network failure before Schwab returned a response>",
         )
     finally:
         if owns_client:
@@ -411,6 +458,8 @@ def probe_authorization_variant(
             error=error,
             network_error="",
         ),
+        request_text=_format_http_request(response.request),
+        response_text=_format_http_response(response),
     )
 
 
@@ -519,6 +568,14 @@ def _print_probe_results(results: Sequence[ProbeResult]) -> None:
     print("Probe results:")
     for result in results:
         print(f"[{result.label}]")
+        if result.request_text or result.response_text:
+            print("  full_http_exchange:")
+            print("    ----- REQUEST -----")
+            for line in (result.request_text or "<request unavailable>").splitlines():
+                print(f"    {line}")
+            print("    ----- RESPONSE -----")
+            for line in (result.response_text or "<response unavailable>").splitlines():
+                print(f"    {line}")
         if result.network_error:
             print(f"  network_error: {result.network_error}")
         else:
