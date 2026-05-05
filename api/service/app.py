@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from asset_allocation_contracts.ui_config import UiRuntimeConfig
+from asset_allocation_runtime_common.foundation.postgres import connect
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
@@ -71,6 +72,12 @@ from core.redaction import redact_sensitive_value, summarize_query_params
 
 install_log_redaction()
 logger = logging.getLogger("asset-allocation.api")
+
+_REQUIRED_POSTGRES_READY_TABLES = (
+    "core.trade_accounts",
+    "core.broker_account_configurations",
+    "core.broker_account_configuration_audit",
+)
 
 
 def _is_truthy(raw: str | None) -> bool:
@@ -164,6 +171,23 @@ def _parse_env_list(value: str | None) -> list[str]:
                 return [str(item).strip() for item in decoded if str(item).strip()]
 
     return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def _missing_required_postgres_tables(dsn: str) -> list[str]:
+    values_sql = ", ".join("(%s)" for _ in _REQUIRED_POSTGRES_READY_TABLES)
+    sql = f"""
+        WITH required(object_name) AS (
+          VALUES {values_sql}
+        )
+        SELECT object_name
+        FROM required
+        WHERE to_regclass(object_name) IS NULL
+        ORDER BY object_name
+    """
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, _REQUIRED_POSTGRES_READY_TABLES)
+            return [str(row[0]) for row in cur.fetchall()]
 
 
 def _get_cors_allow_origins() -> list[str]:
@@ -693,6 +717,28 @@ def create_app() -> FastAPI:
 
     @app.get("/readyz")
     def readyz(request: Request) -> JSONResponse:
+        settings: ServiceSettings = request.app.state.settings
+        if settings.postgres_dsn:
+            try:
+                missing_tables = _missing_required_postgres_tables(settings.postgres_dsn)
+            except Exception as exc:
+                logger.warning("Postgres readiness check failed: %s", exc)
+                return JSONResponse(
+                    {
+                        "status": "not_ready",
+                        "detail": "Postgres readiness check failed.",
+                    },
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            if missing_tables:
+                return JSONResponse(
+                    {
+                        "status": "not_ready",
+                        "detail": "Required Postgres schema objects are missing.",
+                        "missingTables": missing_tables,
+                    },
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
         return JSONResponse({"status": "ready"})
 
     @app.get("/config.js")
