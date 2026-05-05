@@ -114,6 +114,14 @@ def test_probe_authorization_variant_preserves_schwab_correlation_headers():
     assert result.status_code == 401
     assert result.request_body == "<empty>"
     assert result.response_body == '{"error":"invalid_client","error_description":"Unauthorized"}'
+    assert result.request_text.startswith(
+        "GET https://api.schwabapi.com/v1/oauth/authorize?"
+        "client_id=client-id&redirect_uri=https%3A%2F%2F127.0.0.1 HTTP/1.1"
+    )
+    assert "host: api.schwabapi.com" in result.request_text.lower()
+    assert result.response_text.startswith("HTTP/1.1 401 Unauthorized")
+    assert "content-type: application/json" in result.response_text.lower()
+    assert '{"error":"invalid_client","error_description":"Unauthorized"}' in result.response_text
     assert result.error == "invalid_client"
     assert result.error_description == "Unauthorized"
     assert result.schwab_client_correlid == "correlation-123"
@@ -172,12 +180,26 @@ def test_probe_output_includes_raw_request_and_response_bodies(capsys):
             schwab_client_correlid="correlation-1",
             request_id="request-1",
             classification="client ID, app approval, product subscription, or exact redirect_uri rejected before login",
+            request_text=(
+                "GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1\n"
+                "host: api.schwabapi.com\n"
+                "\n"
+            ),
+            response_text=(
+                "HTTP/1.1 401 Unauthorized\n"
+                "content-type: application/json\n"
+                "\n"
+                '{"error":"invalid_client","error_description":"Unauthorized"}'
+            ),
         )
     ]
 
     diagnostic._print_probe_results(results)
 
     output = capsys.readouterr().out
+    assert output.index("----- REQUEST -----") < output.index("----- RESPONSE -----")
+    assert "GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1" in output
+    assert "HTTP/1.1 401 Unauthorized" in output
     assert "request_body: <empty>" in output
     assert "response_body:" in output
     assert '    "error": "invalid_client"' in output
