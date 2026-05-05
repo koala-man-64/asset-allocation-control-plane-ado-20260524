@@ -131,84 +131,7 @@ def test_probe_authorization_variant_preserves_schwab_correlation_headers():
     )
 
 
-def test_probe_summary_prioritizes_app_registration_when_every_variant_is_invalid_client():
-    results = [
-        diagnostic.ProbeResult(
-            label="current-effective",
-            status_code=401,
-            location="",
-            content_type="application/json",
-            request_body="<empty>",
-            response_body='{"error":"invalid_client"}',
-            error="invalid_client",
-            error_description="Unauthorized",
-            schwab_client_correlid="correlation-1",
-            request_id="request-1",
-            classification="client ID, app approval, product subscription, or exact redirect_uri rejected before login",
-        ),
-        diagnostic.ProbeResult(
-            label="minimal-effective",
-            status_code=401,
-            location="",
-            content_type="application/json",
-            request_body="<empty>",
-            response_body='{"error":"invalid_client"}',
-            error="invalid_client",
-            error_description="Unauthorized",
-            schwab_client_correlid="correlation-2",
-            request_id="request-2",
-            classification="client ID, app approval, product subscription, or exact redirect_uri rejected before login",
-        ),
-    ]
-
-    assert diagnostic.summarize_probe_results(results) == (
-        "Every probed variant returned invalid_client; prioritize Schwab app/client/product approval checks."
-    )
-
-
-def test_probe_output_includes_raw_request_and_response_bodies(capsys):
-    results = [
-        diagnostic.ProbeResult(
-            label="minimal-effective",
-            status_code=401,
-            location="",
-            content_type="application/json",
-            request_body="<empty>",
-            response_body='{"error":"invalid_client","error_description":"Unauthorized"}',
-            error="invalid_client",
-            error_description="Unauthorized",
-            schwab_client_correlid="correlation-1",
-            request_id="request-1",
-            classification="client ID, app approval, product subscription, or exact redirect_uri rejected before login",
-            request_text=(
-                "GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1\n"
-                "host: api.schwabapi.com\n"
-                "\n"
-            ),
-            response_text=(
-                "HTTP/1.1 401 Unauthorized\n"
-                "content-type: application/json\n"
-                "\n"
-                '{"error":"invalid_client","error_description":"Unauthorized"}'
-            ),
-        )
-    ]
-
-    diagnostic._print_probe_results(results)
-
-    output = capsys.readouterr().out
-    assert output.index("----- REQUEST -----") < output.index("----- RESPONSE -----")
-    assert "GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1" in output
-    assert "HTTP/1.1 401 Unauthorized" in output
-    assert "request_body: <empty>" in output
-    assert "response_body:" in output
-    assert '    "error": "invalid_client"' in output
-    assert '    "error_description": "Unauthorized"' in output
-    assert '"response_body": {' in output
-    assert '"error": "invalid_client"' in output
-
-
-def test_probe_result_json_block_uses_objects_for_json_bodies():
+def test_probe_exchange_output_contains_only_full_request_and_response(capsys):
     result = diagnostic.ProbeResult(
         label="minimal-effective",
         status_code=401,
@@ -221,15 +144,89 @@ def test_probe_result_json_block_uses_objects_for_json_bodies():
         schwab_client_correlid="correlation-1",
         request_id="request-1",
         classification="client ID, app approval, product subscription, or exact redirect_uri rejected before login",
+        request_text=(
+            "GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1\n"
+            "host: api.schwabapi.com\n"
+            "\n"
+        ),
+        response_text=(
+            "HTTP/1.1 401 Unauthorized\n"
+            "content-type: application/json\n"
+            "\n"
+            '{"error":"invalid_client","error_description":"Unauthorized"}'
+        ),
     )
 
-    payload = diagnostic._probe_result_for_json(result)
+    diagnostic._print_probe_exchange(result)
 
-    assert payload["request_body"] is None
-    assert payload["response_body"] == {
-        "error": "invalid_client",
-        "error_description": "Unauthorized",
-    }
+    output = capsys.readouterr().out
+    assert output.count("----- REQUEST -----") == 1
+    assert output.count("----- RESPONSE -----") == 1
+    assert output.index("----- REQUEST -----") < output.index("----- RESPONSE -----")
+    assert "GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1" in output
+    assert "HTTP/1.1 401 Unauthorized" in output
+    assert "request_body" not in output
+    assert "response_body" not in output
+    assert "Raw probe JSON" not in output
+    assert "Summary:" not in output
+
+
+def test_probe_main_prints_one_effective_request_response_only(capsys, monkeypatch, tmp_path):
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        "\n".join(
+            [
+                "SCHWAB_CLIENT_ID=client-id",
+                "SCHWAB_CLIENT_SECRET=client-secret",
+                "SCHWAB_APP_CALLBACK_URL=https://127.0.0.1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    probed_labels: list[str] = []
+
+    def probe_once(variant: diagnostic.AuthorizationVariant, *, timeout_seconds: float):
+        probed_labels.append(variant.label)
+        return diagnostic.ProbeResult(
+            label=variant.label,
+            status_code=401,
+            location="",
+            content_type="application/json",
+            request_body="<empty>",
+            response_body='{"error":"invalid_client"}',
+            error="invalid_client",
+            error_description="Unauthorized",
+            schwab_client_correlid="correlation-1",
+            request_id="request-1",
+            classification="client ID, app approval, product subscription, or exact redirect_uri rejected before login",
+            request_text="GET https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id HTTP/1.1\n",
+            response_text='HTTP/1.1 401 Unauthorized\n\n{"error":"invalid_client"}',
+        )
+
+    monkeypatch.setattr(diagnostic, "probe_authorization_variant", probe_once)
+
+    exit_code = diagnostic.main(
+        [
+            "--env-file",
+            str(env_path),
+            "--alternate-callback",
+            "https://api.example.com/api/providers/schwab/connect/callback",
+            "--probe",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert probed_labels == ["current-effective"]
+    assert output.startswith("----- REQUEST -----")
+    assert output.count("----- REQUEST -----") == 1
+    assert "----- RESPONSE -----" in output
+    assert output.count("----- RESPONSE -----") == 1
+    assert "Effective Schwab config" not in output
+    assert "Authorization URL variants" not in output
+    assert "minimal-effective" not in output
+    assert "Raw probe JSON" not in output
+    assert "Summary:" not in output
 
 
 def test_callback_inspection_checks_code_and_state_without_exchanging_tokens():

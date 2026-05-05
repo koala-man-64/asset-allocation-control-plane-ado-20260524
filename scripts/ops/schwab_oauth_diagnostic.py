@@ -3,14 +3,13 @@
 The script mirrors the env-file loading order used by broker_balances_smoke.py,
 prints the effective Schwab OAuth settings without exposing the client secret,
 generates the current repo authorization URL beside the PDF-minimal URL, and
-can optionally probe Schwab without following redirects so operators can keep
-correlation IDs from failed responses.
+can optionally probe the effective repo request without following redirects.
+Probe mode prints only one full HTTP request and one full HTTP response.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -195,51 +194,6 @@ def _request_from_http_error(exc: httpx.HTTPError) -> httpx.Request | None:
         return exc.request
     except RuntimeError:
         return None
-
-
-def _parse_json_text(value: str) -> Any | None:
-    text = str(value or "").strip()
-    if not text or text == "<empty>":
-        return None
-    try:
-        return json.loads(text)
-    except Exception:
-        return None
-
-
-def _format_body_for_display(value: str) -> str:
-    parsed = _parse_json_text(value)
-    if parsed is not None:
-        return json.dumps(parsed, indent=2, sort_keys=True)
-    return str(value or "<empty>")
-
-
-def _body_for_json(value: str) -> Any:
-    parsed = _parse_json_text(value)
-    if parsed is not None:
-        return parsed
-    text = str(value or "").strip()
-    if not text or text == "<empty>":
-        return None
-    return text
-
-
-def _print_body(label: str, value: str) -> None:
-    formatted = _format_body_for_display(value)
-    lines = formatted.splitlines() or ["<empty>"]
-    if len(lines) == 1:
-        print(f"  {label}: {lines[0]}")
-        return
-    print(f"  {label}:")
-    for line in lines:
-        print(f"    {line}")
-
-
-def _probe_result_for_json(result: ProbeResult) -> dict[str, Any]:
-    payload = dict(result.__dict__)
-    payload["request_body"] = _body_for_json(result.request_body)
-    payload["response_body"] = _body_for_json(result.response_body)
-    return payload
 
 
 def load_effective_env(paths: Sequence[Path], *, base_env: Mapping[str, str] | None = None) -> EnvSnapshot:
@@ -463,22 +417,6 @@ def probe_authorization_variant(
     )
 
 
-def summarize_probe_results(results: Sequence[ProbeResult]) -> str:
-    accepted = [result.label for result in results if "accepted" in result.classification]
-    invalid_client = [
-        result.label
-        for result in results
-        if result.status_code in {401, 403} and result.error == "invalid_client"
-    ]
-    if accepted:
-        return f"At least one variant reached Schwab login/redirect path: {', '.join(accepted)}."
-    if invalid_client and len(invalid_client) == len(results):
-        return "Every probed variant returned invalid_client; prioritize Schwab app/client/product approval checks."
-    if invalid_client:
-        return "Only some variants returned invalid_client; compare accepted variants by callback URL and request shape."
-    return "No decisive OAuth classification; preserve request IDs and inspect Schwab response details."
-
-
 def _selected_env_paths(args: argparse.Namespace) -> tuple[Path, ...]:
     if args.env_file is None:
         return DEFAULT_ENV_PATHS
@@ -509,7 +447,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--probe",
         action="store_true",
-        help="Send GET requests without following redirects and print status, error, and Schwab correlation IDs.",
+        help="Send one GET without following redirects and print only the full request and full response.",
     )
     parser.add_argument(
         "--timeout-seconds",
@@ -564,36 +502,11 @@ def _print_callback_inspection(inspection: CallbackInspection) -> None:
     print()
 
 
-def _print_probe_results(results: Sequence[ProbeResult]) -> None:
-    print("Probe results:")
-    for result in results:
-        print(f"[{result.label}]")
-        if result.request_text or result.response_text:
-            print("  full_http_exchange:")
-            print("    ----- REQUEST -----")
-            for line in (result.request_text or "<request unavailable>").splitlines():
-                print(f"    {line}")
-            print("    ----- RESPONSE -----")
-            for line in (result.response_text or "<response unavailable>").splitlines():
-                print(f"    {line}")
-        if result.network_error:
-            print(f"  network_error: {result.network_error}")
-        else:
-            print(f"  status: {result.status_code}")
-            print(f"  content_type: {result.content_type or '<missing>'}")
-            print(f"  location: {result.location or '<missing>'}")
-            _print_body("request_body", result.request_body)
-            _print_body("response_body", result.response_body)
-            print(f"  error: {result.error or '<missing>'}")
-            print(f"  error_description: {result.error_description or '<missing>'}")
-            print(f"  {SCHWAB_CLIENT_CORRELATION_HEADER}: {result.schwab_client_correlid or '<missing>'}")
-            print(f"  {SCHWAB_REQUEST_ID_HEADER}: {result.request_id or '<missing>'}")
-        print(f"  classification: {result.classification}")
-    print()
-    print(f"Summary: {summarize_probe_results(results)}")
-    print()
-    print("Raw probe JSON:")
-    print(json.dumps([_probe_result_for_json(result) for result in results], indent=2, sort_keys=True))
+def _print_probe_exchange(result: ProbeResult) -> None:
+    print("----- REQUEST -----")
+    print(result.request_text or "<request unavailable>")
+    print("----- RESPONSE -----")
+    print(result.response_text or "<response unavailable>")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -604,8 +517,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not snapshot.loaded_paths:
         print("No env files were found. Pass --env-file explicitly.", file=sys.stderr)
         return 1
-
-    _print_snapshot(snapshot)
 
     client_id = _strip_or_none(snapshot.values.get("SCHWAB_CLIENT_ID"))
     callback_url = _strip_or_none(snapshot.values.get("SCHWAB_APP_CALLBACK_URL"))
@@ -623,20 +534,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         callback_candidates=callback_candidates,
         state=args.state,
     )
+
+    if args.probe:
+        _print_probe_exchange(probe_authorization_variant(variants[0], timeout_seconds=args.timeout_seconds))
+        return 0
+
+    _print_snapshot(snapshot)
     _print_variants(variants)
 
     if args.callback_url:
         _print_callback_inspection(inspect_callback_url(args.callback_url, expected_state=args.state))
 
-    if not args.probe:
-        print("No live Schwab requests sent. Re-run with --probe to capture HTTP status and correlation IDs.")
-        return 0
-
-    results = [
-        probe_authorization_variant(variant, timeout_seconds=args.timeout_seconds)
-        for variant in variants
-    ]
-    _print_probe_results(results)
+    print("No live Schwab requests sent. Re-run with --probe to capture one full HTTP request and response.")
     return 0
 
 
