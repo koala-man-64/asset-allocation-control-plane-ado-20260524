@@ -165,13 +165,13 @@ def test_entra_oidc_provisioner_defines_safe_trade_desk_and_account_policy_roles
     text = _provisioner_text()
     expected_operator_tiers = {
         "AssetAllocation.TradeDesk.Read": "Baseline",
-        "AssetAllocation.TradeDesk.Preview": "None",
-        "AssetAllocation.TradeDesk.Place": "None",
-        "AssetAllocation.TradeDesk.Cancel": "None",
-        "AssetAllocation.TradeDesk.Live": "None",
+        "AssetAllocation.TradeDesk.Preview": "Admin",
+        "AssetAllocation.TradeDesk.Place": "Destructive",
+        "AssetAllocation.TradeDesk.Cancel": "Destructive",
+        "AssetAllocation.TradeDesk.Live": "Destructive",
         "AssetAllocation.AccountPolicy.Read": "Baseline",
-        "AssetAllocation.AccountPolicy.Write": "None",
-        "AssetAllocation.TradeConfirmation.Release": "None",
+        "AssetAllocation.AccountPolicy.Write": "Admin",
+        "AssetAllocation.TradeConfirmation.Release": "Destructive",
     }
 
     access_line = _role_definition_line(text, "AssetAllocation.Access")
@@ -229,6 +229,18 @@ def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
         "AssetAllocation.DataDiscovery.Read": "Baseline",
         "AssetAllocation.DataDiscovery.Write": "Admin",
         "AssetAllocation.Quiver.Read": "Baseline",
+        "AssetAllocation.TradeDesk.Read": "Baseline",
+        "AssetAllocation.TradeDesk.Preview": "Admin",
+        "AssetAllocation.TradeDesk.Place": "Destructive",
+        "AssetAllocation.TradeDesk.Cancel": "Destructive",
+        "AssetAllocation.TradeDesk.Live": "Destructive",
+        "AssetAllocation.AccountPolicy.Read": "Baseline",
+        "AssetAllocation.AccountPolicy.Write": "Admin",
+        "AssetAllocation.TradeConfirmation.Release": "Destructive",
+        "AssetAllocation.ETrade.Trade": "Destructive",
+        "AssetAllocation.Schwab.Trade": "Destructive",
+        "AssetAllocation.Alpaca.Trade": "Destructive",
+        "AssetAllocation.Kalshi.Trade": "Destructive",
     }
 
     for role_value, expected_tier in expected_operator_tiers.items():
@@ -236,6 +248,16 @@ def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
         assert f'OperatorGrantTier = "{expected_tier}"' in line, (
             f"{role_value} has the wrong operator grant tier"
         )
+
+    role_lines = re.findall(
+        r'^\s*\[pscustomobject\]@\{[^\n]*Value = "AssetAllocation\.[^"]+"[^\n]*$',
+        text,
+        flags=re.MULTILINE,
+    )
+    assert role_lines
+    assert all('OperatorGrantTier = "None"' not in line for line in role_lines), (
+        "defined Asset Allocation app roles must be assignable through an explicit operator tier"
+    )
 
     assert "[switch]$GrantOperatorAdminRoles" in text, (
         "admin operator roles must require an explicit provisioning switch"

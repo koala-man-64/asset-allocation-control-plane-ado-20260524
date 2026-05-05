@@ -541,17 +541,17 @@ function Get-AssetAllocationAppRoleDefinitions {
     [pscustomobject]@{ Value = "AssetAllocation.DataDiscovery.Write";  Description = "Modify data discovery metadata and assignments.";                   OperatorGrantTier = "Admin" },
     [pscustomobject]@{ Value = "AssetAllocation.Quiver.Read";          Description = "Read Quiver Quant data via the Asset Allocation API.";              OperatorGrantTier = "Baseline" },
     [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Read";       Description = "Read trade desk and broker account operations data.";                OperatorGrantTier = "Baseline" },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Preview";    Description = "Preview trade desk orders without placing them.";                   OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Place";      Description = "Place trade desk orders.";                                          OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Cancel";     Description = "Cancel trade desk orders.";                                         OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Live";       Description = "Operate live trade desk execution paths.";                          OperatorGrantTier = "None" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Preview";    Description = "Preview trade desk orders without placing them.";                   OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Place";      Description = "Place trade desk orders.";                                          OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Cancel";     Description = "Cancel trade desk orders.";                                         OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeDesk.Live";       Description = "Operate live trade desk execution paths.";                          OperatorGrantTier = "Destructive" },
     [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Read";   Description = "Read broker account policy and allocation configuration.";          OperatorGrantTier = "Baseline" },
-    [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Write";  Description = "Modify broker account policy and allocation configuration.";        OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.TradeConfirmation.Release"; Description = "Release trade confirmations after policy validation.";       OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.ETrade.Trade";         Description = "Place trades against the E*TRADE broker integration.";              OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.Schwab.Trade";         Description = "Place trades against the Charles Schwab broker integration.";       OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.Alpaca.Trade";         Description = "Place trades against the Alpaca broker integration.";               OperatorGrantTier = "None" },
-    [pscustomobject]@{ Value = "AssetAllocation.Kalshi.Trade";         Description = "Place trades against the Kalshi event-contract integration.";       OperatorGrantTier = "None" }
+    [pscustomobject]@{ Value = "AssetAllocation.AccountPolicy.Write";  Description = "Modify broker account policy and allocation configuration.";        OperatorGrantTier = "Admin" },
+    [pscustomobject]@{ Value = "AssetAllocation.TradeConfirmation.Release"; Description = "Release trade confirmations after policy validation.";       OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.ETrade.Trade";         Description = "Place trades against the E*TRADE broker integration.";              OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.Schwab.Trade";         Description = "Place trades against the Charles Schwab broker integration.";       OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.Alpaca.Trade";         Description = "Place trades against the Alpaca broker integration.";               OperatorGrantTier = "Destructive" },
+    [pscustomobject]@{ Value = "AssetAllocation.Kalshi.Trade";         Description = "Place trades against the Kalshi event-contract integration.";       OperatorGrantTier = "Destructive" }
   )
 }
 
