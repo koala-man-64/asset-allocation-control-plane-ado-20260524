@@ -144,6 +144,45 @@ async def test_broker_account_onboarding_endpoint_maps_service_conflicts(monkeyp
     assert "already enabled" in response.json()["detail"]
 
 
+@pytest.mark.asyncio
+async def test_kalshi_onboarding_candidates_route_accepts_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    observed: dict[str, str] = {}
+
+    def list_candidates(self, *, provider, environment, actor, granted_roles):
+        observed["provider"] = provider
+        observed["environment"] = environment
+        return BrokerAccountOnboardingCandidateListResponse(
+            candidates=[
+                BrokerAccountOnboardingCandidate(
+                    candidateId="kalshi:live:123",
+                    provider=provider,
+                    environment=environment,
+                    suggestedAccountId="kalshi-live-subaccount-0",
+                    displayName="Kalshi Live Subaccount 0",
+                    accountNumberMasked="GEN-0001",
+                    baseCurrency="USD",
+                    allowedExecutionPostures=["monitor_only"],
+                    canOnboard=True,
+                )
+            ],
+            generatedAt=_now(),
+        )
+
+    monkeypatch.setattr(BrokerAccountOnboardingService, "list_candidates", list_candidates)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get(
+            "/api/broker-accounts/onboarding/candidates",
+            params={"provider": "kalshi", "environment": "live"},
+        )
+
+    assert response.status_code == 200
+    assert observed == {"provider": "kalshi", "environment": "live"}
+    assert response.json()["candidates"][0]["suggestedAccountId"] == "kalshi-live-subaccount-0"
+
+
 def test_broker_account_onboarding_openapi_includes_static_routes_before_account_route() -> None:
     schema = create_app().openapi()
     paths = list(schema["paths"])

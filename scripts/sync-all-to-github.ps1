@@ -206,6 +206,7 @@ foreach ($requiredKey in @(
     "AZURE_SUBSCRIPTION_ID",
     "RESOURCE_GROUP",
     "ACR_NAME",
+    "ACR_LOGIN_SERVER",
     "AZURE_STORAGE_ACCOUNT_NAME",
     "API_OIDC_ISSUER",
     "API_OIDC_AUDIENCE",

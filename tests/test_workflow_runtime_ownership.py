@@ -1,12 +1,83 @@
 from __future__ import annotations
 
+import argparse
+import json
 from pathlib import Path
 import tomllib
+
+import pytest
 import yaml
+
+from scripts.workflows.validate_latest_release_image import validate
 
 
 def repo_root() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def _write_release_validator_inputs(tmp_path: Path) -> tuple[Path, Path]:
+    release_sha = "a" * 40
+    digest = "sha256:" + "b" * 64
+    manifest_path = tmp_path / "release-manifest.json"
+    metadata_path = tmp_path / "acr-metadata.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "repo": "owner/repo",
+                "git_sha": release_sha,
+                "artifact_kind": "container-image",
+                "artifact_ref": f"registry.azurecr.io/asset-allocation-api:{release_sha}",
+                "image_digest": f"registry.azurecr.io/asset-allocation-api@{digest}",
+                "contracts_version": "3.17.0",
+                "runtime_common_version": "2.8.0",
+                "control_plane_version": "1.6.0",
+                "version_matrix": {
+                    "contracts": "3.17.0",
+                    "runtime_common": "2.8.0",
+                    "control_plane": "1.6.0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    metadata_path.write_text(
+        json.dumps({"digest": digest, "tags": [release_sha]}),
+        encoding="utf-8",
+    )
+    return manifest_path, metadata_path
+
+
+def _validator_args(tmp_path: Path, **overrides: str) -> argparse.Namespace:
+    manifest_path, metadata_path = _write_release_validator_inputs(tmp_path)
+    args = {
+        "manifest": manifest_path,
+        "acr_metadata": metadata_path,
+        "github_repository": "owner/repo",
+        "acr_login_server": "registry.azurecr.io",
+        "image_repository": "asset-allocation-api",
+        "latest_release_run_id": "123",
+        "latest_release_sha": "a" * 40,
+        "event_name": "repository_dispatch",
+        "dispatch_image_digest": "registry.azurecr.io/asset-allocation-api@sha256:" + "b" * 64,
+        "dispatch_contracts_version": "3.17.0",
+        "dispatch_reason": "release dispatch",
+        "manual_reason": "",
+        "selected_image_digest": "",
+        "allow_rollback": False,
+    }
+    args.update(overrides)
+    return argparse.Namespace(**args)
+
+
+def test_latest_release_image_validator_rejects_stale_dispatch_digest(tmp_path: Path) -> None:
+    stale_digest = "registry.azurecr.io/asset-allocation-api@sha256:" + "c" * 64
+    with pytest.raises(SystemExit, match="Stale deploy_runtime digest rejected"):
+        validate(_validator_args(tmp_path, dispatch_image_digest=stale_digest))
+
+
+def test_latest_release_image_validator_rejects_contract_version_mismatch(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="contracts_version does not match"):
+        validate(_validator_args(tmp_path, dispatch_contracts_version="3.16.0"))
 
 
 def test_control_plane_has_only_current_runtime_workflows() -> None:
@@ -56,6 +127,8 @@ def _has_supported_manifest(target_dir: Path, ecosystem: str) -> bool:
         return any((target_dir / candidate).exists() for candidate in candidates)
     if ecosystem == "npm":
         return (target_dir / "package.json").exists()
+    if ecosystem == "docker":
+        return any(target_dir.glob("Dockerfile*"))
     raise AssertionError(f"Unsupported dependabot ecosystem in repo test: {ecosystem}")
 
 
@@ -133,30 +206,59 @@ def test_release_workflow_runs_preflight_before_export_and_build() -> None:
     assert "-Scenario Release" in text
 
 
-def test_release_workflow_dispatches_control_plane_prod_before_jobs() -> None:
+def test_release_workflow_dispatches_control_plane_prod_and_defers_jobs() -> None:
     text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "- name: Validate release source branch" in text
     assert "- name: Dispatch released API image to control-plane prod deploy" in text
     assert 'gh api "repos/${GITHUB_REPOSITORY}/dispatches" \\' in text
     assert '"event_type": "deploy_runtime",' in text
     assert '"image_digest": "${IMAGE_DIGEST}"' in text
+    assert '"release_run_id": "${GITHUB_RUN_ID}"' in text
+    assert '"control_plane_sha": "${GITHUB_SHA}"' in text
     assert '"contracts_version": "${{ steps.shared.outputs.contracts_version }}"' in text
+    assert '"rollback": "false"' in text
     assert '"reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"' in text
-    assert text.index("- name: Dispatch released API image to control-plane prod deploy") < text.index(
-        "- name: Dispatch control-plane release to jobs"
-    )
+    assert '"release_git_sha": "${GITHUB_SHA}"' not in text
+    assert "- name: Dispatch control-plane release to jobs" not in text
     assert 'echo "- Downstream dispatch: \\`deploy_runtime\\` to control-plane prod deploy"' in text
-    assert 'echo "- Downstream dispatch: \\`control_plane_released\\` to jobs"' in text
+    assert 'echo "- Jobs dispatch: deferred to \\`deploy-prod.yml\\` after prod verification succeeds"' in text
 
 
-def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> None:
+def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
-    assert "workflow_dispatch:\n  repository_dispatch:" in text
-    assert 'trigger_source="repository_dispatch deploy_runtime"' in text
-    assert ': "${image_digest:?repository_dispatch client_payload.image_digest is required}"' in text
-    assert "az acr repository show-manifests" in text
-    assert '--repository "${RELEASE_IMAGE_REPOSITORY}"' in text
-    assert 'image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"' in text
-    assert "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." in text
+    assert "workflow_dispatch:\n    inputs:" in text
+    assert "release_run_id:" in text
+    assert "rollback:" in text
+    assert "rollback_image_digest:" in text
+    assert "rollback_control_plane_sha:" in text
+    assert "rollback_reason:" in text
+    assert ': "${DISPATCH_IMAGE_DIGEST:?repository_dispatch client_payload.image_digest is required}"' in text
+    assert ': "${DISPATCH_CONTRACTS_VERSION:?repository_dispatch client_payload.contracts_version is required}"' in text
+    assert ': "${DISPATCH_RELEASE_RUN_ID:?repository_dispatch client_payload.release_run_id is required}"' in text
+    assert ': "${DISPATCH_CONTROL_PLANE_SHA:?repository_dispatch client_payload.control_plane_sha is required}"' in text
+    assert ': "${DISPATCH_REASON:?repository_dispatch client_payload.reason is required}"' in text
+    assert ': "${MANUAL_RELEASE_RUN_ID:?workflow_dispatch release_run_id is required for a normal deploy}"' in text
+    assert ': "${MANUAL_ROLLBACK_IMAGE_DIGEST:?workflow_dispatch rollback_image_digest is required when rollback=true}"' in text
+    assert ': "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA:?workflow_dispatch rollback_control_plane_sha is required when rollback=true}"' in text
+    assert ': "${MANUAL_ROLLBACK_REASON:?workflow_dispatch rollback_reason is required when rollback=true}"' in text
+    assert "DISPATCH_RELEASE_GIT_SHA" not in text
+    assert "python scripts/workflows/resolve_release_image_digest.py" in text
+    assert "--artifact control-plane-release" in text
+    assert '--image-repository "${RELEASE_IMAGE_REPOSITORY}"' in text
+    assert '--run-id "${DISPATCH_RELEASE_RUN_ID}"' in text
+    assert '--expected-digest "${DISPATCH_IMAGE_DIGEST}"' in text
+    assert '--expected-git-sha "${DISPATCH_CONTROL_PLANE_SHA}"' in text
+    assert '--run-id "${MANUAL_RELEASE_RUN_ID}"' in text
+    assert '--expected-digest "${MANUAL_ROLLBACK_IMAGE_DIGEST}"' in text
+    assert '--expected-git-sha "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA}"' in text
+    assert "--allow-rollback --max-age-days 14" in text
+    assert "az acr repository show-manifests" not in text
+    assert "-f per_page=1" not in text
+    assert "az acr show" not in text
+    assert "steps.azure.outputs.acr_login_server" not in text
+    assert "ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}" in text
+    assert ': "${ACR_LOGIN_SERVER:?GitHub variable ACR_LOGIN_SERVER is required.}"' in text
+    assert 'expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"' in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
     assert "ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}" in text
@@ -188,13 +290,40 @@ def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> Non
     assert 'if [ "${API_DEPLOY_MANIFEST}" = "deploy/app_api.yaml" ]; then' in text
     assert "az containerapp job start \\" in text
     assert "az containerapp job execution show \\" in text
+    assert "az containerapp revision show \\" in text
+    assert "az containerapp revision list \\" in text
+    assert "properties.latestRevisionName" in text
+    assert "properties.latestReadyRevisionName" in text
     assert 'verification_mode="internal-smoke-job"' in text
+    assert 'test "${actual_image}" = "${{ steps.inputs.outputs.image_digest }}"' in text
+    assert "echo \"actual_image=${actual_image}\"" in text
+    assert "- name: Dispatch verified control-plane release to jobs" in text
+    assert "control_plane_released" in text
+    assert "Release SHA" in text
+    assert "Selected image" in text
+    assert "Deployed image" in text
+    assert "guarded rollback" in text
     assert "/api/v1/openapi.json" not in text
+
+
+def test_container_workflows_prevent_stale_build_inputs() -> None:
+    workflow_dir = repo_root() / ".github" / "workflows"
+    workflow_texts = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(workflow_dir.glob("*.yml"))
+    )
+    dockerfile = (repo_root() / "Dockerfile.asset_allocation_api").read_text(encoding="utf-8")
+
+    assert ":latest" not in workflow_texts
+    assert "az acr repository show-manifests" not in workflow_texts
+    assert "docker build --pull" in workflow_texts
+    assert "python scripts/workflows/validate_pinned_image_digests.py" in workflow_texts
+    assert "FROM python:3.14-slim-bookworm@sha256:" in dockerfile
 
 
 def test_deploy_workflow_exports_subscription_id_for_manifest_rendering() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
     assert "AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}" in text
+    assert "ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}" in text
     assert "CONTAINER_APPS_ENVIRONMENT_ID: ${{ steps.azure.outputs.environment_id }}" in text
     assert "ACR_PULL_IDENTITY_CLIENT_ID: ${{ steps.azure.outputs.identity_client_id }}" in text
     assert "API_RUNTIME_IDENTITY_NAME: ${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}" in text
@@ -294,6 +423,8 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
 def test_release_workflow_smoke_tests_built_image_before_push() -> None:
     text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "DOCKER_BUILDKIT=1 docker build" in text
+    assert "--pull" in text
+    assert "--no-cache" in text
     assert 'python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"' in text
     assert text.index('python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"') < text.index(
         'docker push "${image_ref}"'

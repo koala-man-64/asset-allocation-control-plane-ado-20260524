@@ -371,6 +371,28 @@ def test_permission_validator_supports_release_scenario() -> None:
     assert 'Add-Result -Name "Deploy SP has AcrPush"' in text, (
         "Release validation must verify ACR push access for the release service principal"
     )
+    assert 'Add-Result -Name "Deploy SP has ACR Reader"' in text, (
+        "Release validation must verify ACR Reader access while workflows still use az acr show/login"
+    )
+
+
+def test_shared_provisioner_grants_release_acr_rbac_to_github_oidc_principal() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert "function Ensure-GitHubActionsAcrReleaseRbac" in text, (
+        "Shared Azure provisioning must centralize release ACR RBAC for the GitHub OIDC service principal"
+    )
+    assert '-RoleName "AcrPush"' in text, (
+        "Shared Azure provisioning must grant AcrPush on the ACR for release image push"
+    )
+    assert "function Test-WorkflowsRequireAcrReader" in text, (
+        "Shared Azure provisioning must only grant Reader while workflows still need az acr show/login"
+    )
+    assert '-RoleName "Reader"' in text, (
+        "Shared Azure provisioning must be able to grant ACR-scoped Reader when workflow commands require it"
+    )
 
 
 def test_permission_validator_checks_api_log_analytics_reader_access() -> None:
@@ -464,8 +486,17 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     assert '"containerapp", "job", "create"' in text, (
         "Shared Azure provisioning must create the in-environment smoke job"
     )
-    assert "busybox:1.36" in text, (
-        "Shared Azure provisioning must use a lightweight diagnostic image for the network smoke job"
+    assert 'networkSmokeDigest = "sha256:' in text and 'docker.io/library/busybox@$networkSmokeDigest' in text, (
+        "Shared Azure provisioning must pin the network smoke job diagnostic image by immutable digest"
+    )
+    assert "az acr import" in text, (
+        "Shared Azure provisioning should mirror the pinned smoke image into ACR when identity bootstrap allows it"
+    )
+    assert "--registry-identity" in text, (
+        "Shared Azure provisioning should configure the smoke job to pull the mirrored image through managed identity"
+    )
+    assert "busybox:1.36" not in text, (
+        "Shared Azure provisioning must not use mutable diagnostic image tags"
     )
     assert "Ensure parallel VNet Container Apps environment exists: ${VnetContainerAppsEnvironmentName}?" in text, (
         "Shared Azure provisioning must prompt for the parallel VNet runtime separately from the legacy public environment"

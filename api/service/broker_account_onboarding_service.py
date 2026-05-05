@@ -34,11 +34,11 @@ from api.service.settings import TradeDeskSettings
 from core.broker_account_configuration_repository import BrokerAccountConfigurationRepository
 from core.trade_desk_repository import TradeDeskRepository, utc_now
 
-Provider = Literal["alpaca", "etrade", "schwab"]
+Provider = Literal["alpaca", "etrade", "schwab", "kalshi"]
 Environment = Literal["paper", "sandbox", "live"]
 Posture = Literal["monitor_only", "paper", "sandbox", "live"]
 
-_PROVIDERS = {"alpaca", "etrade", "schwab"}
+_PROVIDERS = {"alpaca", "etrade", "schwab", "kalshi"}
 _ENVIRONMENTS = {"paper", "sandbox", "live"}
 _POSTURES: tuple[Posture, Posture, Posture, Posture] = ("monitor_only", "paper", "sandbox", "live")
 
@@ -160,6 +160,11 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
 
 
+def _generated_account_number(seed: str) -> str:
+    value = int(hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8], 16) % 9_999 + 1
+    return f"GEN-{value:04d}"
+
+
 def _summarize_error(exc: Exception) -> str:
     detail = str(exc).strip() or type(exc).__name__
     status_code = getattr(exc, "status_code", None)
@@ -183,6 +188,7 @@ class BrokerAccountOnboardingService:
         alpaca_gateway: Any | None = None,
         etrade_gateway: Any | None = None,
         schwab_gateway: Any | None = None,
+        kalshi_gateway: Any | None = None,
     ) -> None:
         self._trade_repo = trade_repo
         self._configuration_repo = configuration_repo
@@ -193,6 +199,7 @@ class BrokerAccountOnboardingService:
         self._alpaca_gateway = alpaca_gateway
         self._etrade_gateway = etrade_gateway
         self._schwab_gateway = schwab_gateway
+        self._kalshi_gateway = kalshi_gateway
 
     def list_candidates(
         self,
@@ -291,7 +298,7 @@ class BrokerAccountOnboardingService:
             account=account,
             detail=detail,
             provider_account_key=candidate.providerAccountKey,
-            live_trading_allowed=payload.executionPosture == "live",
+            live_trading_allowed=account.environment == "live",
             kill_switch_active=False,
         )
         audit = self._save_onboarding_audit(
@@ -346,8 +353,12 @@ class BrokerAccountOnboardingService:
             rows = self._discover_alpaca(environment=environment, actor=actor)
         elif provider == "etrade":
             rows = self._discover_etrade(environment=environment, actor=actor)
-        else:
+        elif provider == "schwab":
             rows = self._discover_schwab(environment=environment, actor=actor)
+        elif provider == "kalshi":
+            rows = self._discover_kalshi(environment=environment, actor=actor)
+        else:
+            raise BrokerAccountOnboardingError(400, f"Unsupported provider '{provider}'.")
         return [
             self._decorate_candidate(
                 provider=provider,
@@ -373,19 +384,20 @@ class BrokerAccountOnboardingService:
         payload = self._alpaca_gateway.get_account(environment=environment, subject=actor or "account-onboarding")
         account_number = _first_present(payload, "accountNumber", "account_number", "accountId", "id")
         provider_key = str(account_number or f"alpaca:{environment}").strip()
+        generated_number = _generated_account_number(f"alpaca:{environment}:{provider_key}")
         display_name = f"Alpaca {environment.title()}"
         return [
             {
                 "providerAccountKey": provider_key,
                 "suggestedAccountId": f"alpaca-{environment}",
                 "displayName": display_name,
-                "accountNumberMasked": _mask_account(account_number),
+                "accountNumberMasked": generated_number,
                 "baseCurrency": str(_first_present(payload, "currency", "baseCurrency") or "USD").upper(),
                 "providerKeyRequired": False,
                 "metadata": {
                     "provider": "alpaca",
                     "environment": environment,
-                    "accountNumberMasked": _mask_account(account_number),
+                    "accountNumberMasked": generated_number,
                     "status": str(_first_present(payload, "status") or ""),
                 },
             }
@@ -412,23 +424,22 @@ class BrokerAccountOnboardingService:
         for index, account in enumerate(accounts, start=1):
             provider_key = str(_first_present(account, "accountIdKey", "accountKey") or "").strip() or None
             account_number = _first_present(account, "accountId", "accountNumber")
-            display = str(
-                _first_present(account, "accountName", "accountDesc", "accountType")
-                or f"E*TRADE {_mask_account(account_number) or f'Account {index}'}"
-            ).strip()
+            environment_label = "Sandbox" if environment == "sandbox" else "Live"
+            display = f"E*TRADE {environment_label} Account {index}"
             key_for_id = provider_key or str(account_number or display or index)
+            generated_number = _generated_account_number(f"etrade:{environment}:{key_for_id}")
             rows.append(
                 {
                     "providerAccountKey": provider_key,
                     "suggestedAccountId": f"etrade-{environment}-{_hash(key_for_id)}",
                     "displayName": display[:128],
-                    "accountNumberMasked": _mask_account(account_number),
+                    "accountNumberMasked": generated_number,
                     "baseCurrency": "USD",
                     "providerKeyRequired": True,
                     "metadata": {
                         "provider": "etrade",
                         "environment": environment,
-                        "accountNumberMasked": _mask_account(account_number),
+                        "accountNumberMasked": generated_number,
                         "accountType": str(_first_present(account, "accountType") or ""),
                     },
                 }
@@ -455,22 +466,51 @@ class BrokerAccountOnboardingService:
             provider_key = str(_first_present(mapping, "hashValue") or "").strip() or None
             account_number = _first_present(mapping, "accountNumber")
             key_for_id = provider_key or str(account_number or index)
+            generated_number = _generated_account_number(f"schwab:{environment}:{key_for_id}")
             rows.append(
                 {
                     "providerAccountKey": provider_key,
                     "suggestedAccountId": f"schwab-live-{_hash(key_for_id)}",
-                    "displayName": f"Schwab {_mask_account(account_number) or f'Account {index}'}",
-                    "accountNumberMasked": _mask_account(account_number),
+                    "displayName": f"Schwab Live Account {index}",
+                    "accountNumberMasked": generated_number,
                     "baseCurrency": "USD",
                     "providerKeyRequired": True,
                     "metadata": {
                         "provider": "schwab",
                         "environment": environment,
-                        "accountNumberMasked": _mask_account(account_number),
+                        "accountNumberMasked": generated_number,
                     },
                 }
             )
         return rows
+
+    def _discover_kalshi(self, *, environment: Environment, actor: str | None) -> list[dict[str, Any]]:
+        if environment != "live":
+            raise BrokerAccountOnboardingError(400, "Kalshi account operations v1 supports the live environment.")
+        if self._kalshi_gateway is None:
+            raise BrokerAccountOnboardingError(503, "Kalshi gateway is not initialized.")
+
+        self._kalshi_gateway.get_balance(
+            environment="live",
+            subaccount=0,
+            subject=actor or "account-onboarding",
+        )
+        return [
+            {
+                "providerAccountKey": "0",
+                "suggestedAccountId": "kalshi-live-subaccount-0",
+                "displayName": "Kalshi Live Subaccount 0",
+                "accountNumberMasked": "GEN-0001",
+                "baseCurrency": "USD",
+                "providerKeyRequired": False,
+                "metadata": {
+                    "provider": "kalshi",
+                    "environment": environment,
+                    "subaccount": 0,
+                    "accountNumberMasked": "GEN-0001",
+                },
+            }
+        ]
 
     def _decorate_candidate(
         self,
@@ -487,6 +527,7 @@ class BrokerAccountOnboardingService:
         provider_key_required: bool,
     ) -> DiscoveredOnboardingCandidate:
         allowed_postures, blocked_reasons = self._execution_postures(
+            provider=provider,
             environment=environment,
             account_id=suggested_account_id,
             granted_roles=granted_roles,
@@ -542,12 +583,20 @@ class BrokerAccountOnboardingService:
     def _execution_postures(
         self,
         *,
+        provider: Provider,
         environment: Environment,
         account_id: str,
         granted_roles: list[str],
     ) -> tuple[list[Posture], dict[str, str]]:
         allowed: list[Posture] = ["monitor_only"]
         blocked: dict[str, str] = {}
+
+        if provider == "kalshi":
+            return allowed, {
+                "paper": "Kalshi account operations v1 is live balance visibility only.",
+                "sandbox": "Kalshi account operations v1 is live balance visibility only.",
+                "live": "Kalshi account operations v1 does not support trade execution.",
+            }
 
         if environment == "paper" and self._settings.paper_execution_enabled:
             allowed.append("paper")
@@ -600,23 +649,28 @@ class BrokerAccountOnboardingService:
         posture: Posture,
     ) -> TradeAccountSummary:
         now = utc_now()
-        can_trade = posture in {"paper", "sandbox", "live"}
+        can_trade = candidate.provider != "kalshi" and posture in {"paper", "sandbox", "live"}
+        kalshi_read_only = candidate.provider == "kalshi"
         capabilities = TradeCapabilityFlags(
             canReadAccount=True,
-            canReadPositions=True,
-            canReadOrders=True,
-            canReadHistory=True,
+            canReadPositions=not kalshi_read_only,
+            canReadOrders=not kalshi_read_only,
+            canReadHistory=not kalshi_read_only,
             canPreview=can_trade,
-            canSubmitPaper=posture == "paper",
-            canSubmitSandbox=posture == "sandbox",
-            canSubmitLive=posture == "live",
+            canSubmitPaper=can_trade and posture == "paper",
+            canSubmitSandbox=can_trade and posture == "sandbox",
+            canSubmitLive=can_trade and posture == "live",
             canCancel=can_trade,
-            supportsMarketOrders=True,
-            supportsLimitOrders=True,
-            supportsEquities=True,
-            supportsEtfs=True,
+            supportsMarketOrders=not kalshi_read_only,
+            supportsLimitOrders=not kalshi_read_only,
+            supportsEquities=not kalshi_read_only,
+            supportsEtfs=not kalshi_read_only,
             readOnly=not can_trade,
-            unsupportedReason="Account is monitor-only." if not can_trade else None,
+            unsupportedReason=(
+                "Kalshi account operations v1 supports balance visibility only."
+                if kalshi_read_only
+                else "Account is monitor-only." if not can_trade else None
+            ),
         )
         return TradeAccountSummary(
             accountId=candidate.suggestedAccountId,
@@ -702,7 +756,7 @@ class BrokerAccountOnboardingService:
     def _normalize_provider(provider: str) -> Provider:
         normalized = str(provider or "").strip().lower()
         if normalized not in _PROVIDERS:
-            raise BrokerAccountOnboardingError(400, "provider must be one of alpaca, etrade, or schwab.")
+            raise BrokerAccountOnboardingError(400, "provider must be one of alpaca, etrade, schwab, or kalshi.")
         return normalized  # type: ignore[return-value]
 
     @staticmethod

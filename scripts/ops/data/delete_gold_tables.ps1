@@ -57,7 +57,8 @@ function Invoke-Psql {
     }
 
     if ($UseDockerPsql) {
-        $cmd = @("run", "--rm", "postgres:16-alpine", "psql")
+        $postgresPsqlImage = "postgres:16-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50"
+        $cmd = @("run", "--rm", $postgresPsqlImage, "psql")
         $cmd += $Dsn
         $cmd += $extraArgs
         $cmd += @("-c", $Sql)

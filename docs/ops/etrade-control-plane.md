@@ -45,6 +45,14 @@ E*TRADE does not self-serve callback registration. Per the official developer gu
 - your consumer key
 - the callback URL you want associated with that key
 
+Production API origin:
+
+- `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`
+
+Register this exact callback URL for both sandbox and live keys unless a separate approved E*TRADE app requires a different key-specific URL:
+
+- `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/etrade/connect/callback`
+
 Official references:
 
 - [Developer Guides](https://developer.etrade.com/getting-started/developer-guides)
@@ -54,6 +62,8 @@ Official references:
 Per the E*TRADE request-token doc, the control-plane always requests the token with `oauth_callback=oob`. Callback registration is handled on the E*TRADE side against the consumer key, not by sending the callback URL in the request-token call.
 
 Use separate sandbox and live keys. The same callback path can be used for both because the control-plane matches callbacks by the pending request token.
+
+Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
 ## Auth Flow
 

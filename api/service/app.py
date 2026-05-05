@@ -341,6 +341,7 @@ def create_app() -> FastAPI:
                 alpaca_gateway=app.state.alpaca_gateway,
                 etrade_gateway=app.state.etrade_gateway,
                 schwab_gateway=app.state.schwab_gateway,
+                kalshi_gateway=app.state.kalshi_gateway,
             )
             broker_account_refresh_stop_event = asyncio.Event()
             broker_account_refresh_task = asyncio.create_task(

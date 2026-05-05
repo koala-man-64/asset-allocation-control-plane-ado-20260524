@@ -3,11 +3,34 @@ run-name: Control Plane Deploy Prod / ${{ github.event_name }} / ${{ github.ref_
 
 on:
   workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Successful Control Plane Release run ID for a normal prod deploy.
+        required: false
+        type: string
+      rollback:
+        description: Deploy an older verified release digest through the guarded rollback path.
+        required: false
+        default: false
+        type: boolean
+      rollback_image_digest:
+        description: Fully-qualified rollback image digest.
+        required: false
+        type: string
+      rollback_control_plane_sha:
+        description: Control-plane source SHA that produced the rollback digest.
+        required: false
+        type: string
+      rollback_reason:
+        description: Required reason for a guarded rollback.
+        required: false
+        type: string
   repository_dispatch:
     types:
       - deploy_runtime
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -24,10 +47,19 @@ jobs:
     env:
       DISPATCH_IMAGE_DIGEST: ${{ github.event.client_payload.image_digest }}
       DISPATCH_CONTRACTS_VERSION: ${{ github.event.client_payload.contracts_version }}
+      DISPATCH_CONTROL_PLANE_SHA: ${{ github.event.client_payload.control_plane_sha }}
+      DISPATCH_RELEASE_RUN_ID: ${{ github.event.client_payload.release_run_id }}
+      DISPATCH_ROLLBACK: ${{ github.event.client_payload.rollback }}
       DISPATCH_REASON: ${{ github.event.client_payload.reason }}
+      MANUAL_RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+      MANUAL_ROLLBACK: ${{ inputs.rollback }}
+      MANUAL_ROLLBACK_IMAGE_DIGEST: ${{ inputs.rollback_image_digest }}
+      MANUAL_ROLLBACK_CONTROL_PLANE_SHA: ${{ inputs.rollback_control_plane_sha }}
+      MANUAL_ROLLBACK_REASON: ${{ inputs.rollback_reason }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
       ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
       RELEASE_IMAGE_REPOSITORY: asset-allocation-api
       ACR_PULL_IDENTITY_NAME: ${{ vars.ACR_PULL_IDENTITY_NAME || 'asset-allocation-acr-pull-mi' }}
       API_RUNTIME_IDENTITY_NAME: ${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}
@@ -185,6 +217,8 @@ jobs:
       ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL: ${{ vars.ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL }}
       ALPACA_LIVE_API_KEY_ID_KEY_VAULT_URL: ${{ vars.ALPACA_LIVE_API_KEY_ID_KEY_VAULT_URL }}
       ALPACA_LIVE_SECRET_KEY_KEY_VAULT_URL: ${{ vars.ALPACA_LIVE_SECRET_KEY_KEY_VAULT_URL }}
+      KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL: ${{ vars.KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL }}
+      KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL: ${{ vars.KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL }}
       ETRADE_SANDBOX_CONSUMER_KEY_KEY_VAULT_URL: ${{ vars.ETRADE_SANDBOX_CONSUMER_KEY_KEY_VAULT_URL }}
       ETRADE_SANDBOX_CONSUMER_SECRET_KEY_VAULT_URL: ${{ vars.ETRADE_SANDBOX_CONSUMER_SECRET_KEY_VAULT_URL }}
       ETRADE_LIVE_CONSUMER_KEY_KEY_VAULT_URL: ${{ vars.ETRADE_LIVE_CONSUMER_KEY_KEY_VAULT_URL }}
@@ -214,7 +248,6 @@ jobs:
           identity_client_id="$(az identity show --name "${ACR_PULL_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
           runtime_identity_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
           runtime_identity_client_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
-          acr_login_server="$(az acr show --name "${ACR_NAME}" --resource-group "${RESOURCE_GROUP}" --query loginServer -o tsv)"
           env_id="/subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.App/managedEnvironments/${CONTAINER_APPS_ENVIRONMENT_NAME}"
           azure_openai_endpoint="${AZURE_OPENAI_ENDPOINT}"
           if [ "${AI_RELAY_PROVIDER}" = "azure_openai" ] && [ -z "${azure_openai_endpoint}" ]; then
@@ -235,7 +268,6 @@ jobs:
             echo "identity_client_id=${identity_client_id}"
             echo "api_runtime_identity_id=${runtime_identity_id}"
             echo "api_runtime_identity_client_id=${runtime_identity_client_id}"
-            echo "acr_login_server=${acr_login_server}"
             echo "environment_id=${env_id}"
             echo "azure_openai_endpoint=${azure_openai_endpoint}"
             echo "previous_image=${previous_image}"
@@ -244,54 +276,162 @@ jobs:
       - name: Resolve rollout source and image
         id: inputs
         env:
-          ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          image_digest=""
+          : "${ACR_LOGIN_SERVER:?GitHub variable ACR_LOGIN_SERVER is required.}"
+          release_dir="${RUNNER_TEMP}/control-plane-release"
+          metadata_path="${RUNNER_TEMP}/control-plane-release-acr-metadata.json"
+          rm -rf "${release_dir}"
+          mkdir -p "${release_dir}"
           contracts_version=""
           reason=""
-          trigger_source="${GITHUB_EVENT_NAME}"
 
-          if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
-            image_digest="${DISPATCH_IMAGE_DIGEST}"
-            contracts_version="${DISPATCH_CONTRACTS_VERSION}"
-            reason="${DISPATCH_REASON}"
-            trigger_source="repository_dispatch deploy_runtime"
+          read_step_output() {
+            awk -F= -v key="$1" '$1 == key { print substr($0, length($1) + 2) }' "$GITHUB_OUTPUT" | tail -n 1
+          }
 
-            : "${image_digest:?repository_dispatch client_payload.image_digest is required}"
-          else
-            manifest_digest="$(
-              az acr repository show-manifests \
-                --name "${ACR_NAME}" \
-                --repository "${RELEASE_IMAGE_REPOSITORY}" \
-                --orderby time_desc \
-                --top 1 \
-                --query "[0].digest" \
-                -o tsv \
-                2> /dev/null || true
-            )"
-            if [ -z "${manifest_digest}" ] || [ "${manifest_digest}" = "None" ]; then
-              echo "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." >&2
+          is_true() {
+            case "${1:-}" in
+              true|True|TRUE|1|yes|YES)
+                return 0
+                ;;
+              *)
+                return 1
+                ;;
+            esac
+          }
+
+          validate_digest_ref() {
+            local label="$1"
+            local image_ref="$2"
+            local expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"
+            local digest
+            case "${image_ref}" in
+              "${expected_prefix}"*)
+                digest="${image_ref#"${expected_prefix}"}"
+                ;;
+              *)
+                echo "${label} must point to ${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:<64 hex>." >&2
+                exit 1
+                ;;
+            esac
+            if ! [[ "${digest}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "${label} is not a valid sha256 digest reference: ${image_ref}" >&2
               exit 1
             fi
+          }
 
-            image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"
-            reason="workflow_dispatch latest release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
-            trigger_source="workflow_dispatch latest release"
+          resolver_args=(
+            python scripts/workflows/resolve_release_image_digest.py
+            --repo "${GITHUB_REPOSITORY}"
+            --branch main
+            --workflow release.yml
+            --artifact control-plane-release
+            --image-repository "${RELEASE_IMAGE_REPOSITORY}"
+            --github-output "$GITHUB_OUTPUT"
+          )
+
+          if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
+            contracts_version="${DISPATCH_CONTRACTS_VERSION}"
+            reason="${DISPATCH_REASON}"
+
+            : "${DISPATCH_IMAGE_DIGEST:?repository_dispatch client_payload.image_digest is required}"
+            : "${DISPATCH_CONTRACTS_VERSION:?repository_dispatch client_payload.contracts_version is required}"
+            : "${DISPATCH_RELEASE_RUN_ID:?repository_dispatch client_payload.release_run_id is required}"
+            : "${DISPATCH_CONTROL_PLANE_SHA:?repository_dispatch client_payload.control_plane_sha is required}"
+            : "${DISPATCH_REASON:?repository_dispatch client_payload.reason is required}"
+            validate_digest_ref "repository_dispatch client_payload.image_digest" "${DISPATCH_IMAGE_DIGEST}"
+            resolver_args+=(
+              --run-id "${DISPATCH_RELEASE_RUN_ID}"
+              --expected-digest "${DISPATCH_IMAGE_DIGEST}"
+              --expected-git-sha "${DISPATCH_CONTROL_PLANE_SHA}"
+            )
+            if is_true "${DISPATCH_ROLLBACK}"; then
+              resolver_args+=(--allow-rollback --max-age-days 14)
+            fi
+          else
+            if [ "${GITHUB_REF_NAME}" != "main" ]; then
+              echo "workflow_dispatch prod deploys must be run from main." >&2
+              exit 1
+            fi
+            if is_true "${MANUAL_ROLLBACK}"; then
+              : "${MANUAL_ROLLBACK_IMAGE_DIGEST:?workflow_dispatch rollback_image_digest is required when rollback=true}"
+              : "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA:?workflow_dispatch rollback_control_plane_sha is required when rollback=true}"
+              : "${MANUAL_ROLLBACK_REASON:?workflow_dispatch rollback_reason is required when rollback=true}"
+              validate_digest_ref "workflow_dispatch rollback_image_digest" "${MANUAL_ROLLBACK_IMAGE_DIGEST}"
+              reason="${MANUAL_ROLLBACK_REASON}"
+              resolver_args+=(
+                --expected-digest "${MANUAL_ROLLBACK_IMAGE_DIGEST}"
+                --expected-git-sha "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA}"
+                --allow-rollback --max-age-days 14
+              )
+            else
+              : "${MANUAL_RELEASE_RUN_ID:?workflow_dispatch release_run_id is required for a normal deploy}"
+              resolver_args+=(--run-id "${MANUAL_RELEASE_RUN_ID}")
+              reason="workflow_dispatch release run ${MANUAL_RELEASE_RUN_ID} by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            fi
           fi
 
-          {
-            echo "image_digest=${image_digest}"
-            echo "contracts_version=${contracts_version}"
-            echo "reason=${reason}"
-            echo "trigger_source=${trigger_source}"
-          } >> "$GITHUB_OUTPUT"
+          "${resolver_args[@]}"
+
+          image_digest="$(read_step_output image_digest)"
+          selected_release_run_id="$(read_step_output release_run_id)"
+          control_plane_sha="$(read_step_output control_plane_sha)"
+          image_source="$(read_step_output image_source)"
+          if [ -z "${image_digest}" ] || [ -z "${selected_release_run_id}" ] || [ -z "${control_plane_sha}" ]; then
+            echo "Release resolver did not emit image_digest, release_run_id, and control_plane_sha outputs." >&2
+            exit 1
+          fi
+          validate_digest_ref "Resolved image" "${image_digest}"
+
+          echo "Resolving deploy image from ${image_source}." >&2
+          gh run download "${selected_release_run_id}" \
+            --name control-plane-release \
+            --dir "${release_dir}"
+
+          manifest_path="${release_dir}/artifacts/release-manifest.json"
+          if [ ! -s "${manifest_path}" ]; then
+            echo "Release artifact from run ${selected_release_run_id} did not contain artifacts/release-manifest.json." >&2
+            exit 1
+          fi
+
+          digest_value="$(
+            python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["image_digest"].split("@", 1)[1])' \
+              "${manifest_path}"
+          )"
+          az acr manifest show-metadata \
+            --registry "${ACR_NAME}" \
+            --name "${RELEASE_IMAGE_REPOSITORY}@${digest_value}" \
+            --only-show-errors \
+            --output json > "${metadata_path}"
+
+          validator_args=(
+            python scripts/workflows/validate_latest_release_image.py
+            --manifest "${manifest_path}"
+            --acr-metadata "${metadata_path}"
+            --github-repository "${GITHUB_REPOSITORY}"
+            --acr-login-server "${ACR_LOGIN_SERVER}"
+            --image-repository "${RELEASE_IMAGE_REPOSITORY}"
+            --latest-release-run-id "${selected_release_run_id}"
+            --latest-release-sha "${control_plane_sha}"
+            --event-name "${GITHUB_EVENT_NAME}"
+            --dispatch-image-digest "${DISPATCH_IMAGE_DIGEST}"
+            --dispatch-contracts-version "${contracts_version}"
+            --dispatch-reason "${reason}"
+            --manual-reason "${reason}"
+          )
+          if [ "${image_source}" = "guarded-rollback" ]; then
+            validator_args+=(--allow-rollback)
+          fi
+          "${validator_args[@]}" >> "$GITHUB_OUTPUT"
 
       - name: Render control-plane manifest
         env:
           API_IMAGE: ${{ steps.inputs.outputs.image_digest }}
-          ACR_LOGIN_SERVER: ${{ steps.azure.outputs.acr_login_server }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
           ACR_PULL_IDENTITY_RESOURCE_ID: ${{ steps.azure.outputs.identity_id }}
           ACR_PULL_IDENTITY_CLIENT_ID: ${{ steps.azure.outputs.identity_client_id }}
           API_RUNTIME_IDENTITY_RESOURCE_ID: ${{ steps.azure.outputs.api_runtime_identity_id }}
@@ -317,6 +457,62 @@ jobs:
           python scripts/automation/render_control_plane_manifest.py \
             --template "${API_DEPLOY_MANIFEST}" \
             --output rendered-control-plane.yaml
+
+      - name: Reconfirm selected release image before apply
+        env:
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          SELECTED_IMAGE_DIGEST: ${{ steps.inputs.outputs.image_digest }}
+          SELECTED_RELEASE_RUN_ID: ${{ steps.inputs.outputs.release_run_id }}
+          SELECTED_CONTROL_PLANE_SHA: ${{ steps.inputs.outputs.control_plane_sha }}
+          SELECTED_IMAGE_SOURCE: ${{ steps.inputs.outputs.image_source }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          reconfirm_output="${RUNNER_TEMP}/control-plane-release-reconfirm.outputs"
+          metadata_path="${RUNNER_TEMP}/control-plane-release-pre-apply-acr-metadata.json"
+          rm -f "${reconfirm_output}" "${metadata_path}"
+
+          resolver_args=(
+            python scripts/workflows/resolve_release_image_digest.py
+            --repo "${GITHUB_REPOSITORY}"
+            --branch main
+            --workflow release.yml
+            --artifact control-plane-release
+            --image-repository "${RELEASE_IMAGE_REPOSITORY}"
+            --run-id "${SELECTED_RELEASE_RUN_ID}"
+            --expected-digest "${SELECTED_IMAGE_DIGEST}"
+            --expected-git-sha "${SELECTED_CONTROL_PLANE_SHA}"
+            --github-output "${reconfirm_output}"
+          )
+          if [ "${SELECTED_IMAGE_SOURCE}" = "guarded-rollback" ]; then
+            resolver_args+=(--allow-rollback --max-age-days 14)
+          fi
+          "${resolver_args[@]}"
+
+          digest_value="${SELECTED_IMAGE_DIGEST#*@}"
+          az acr manifest show-metadata \
+            --registry "${ACR_NAME}" \
+            --name "${RELEASE_IMAGE_REPOSITORY}@${digest_value}" \
+            --only-show-errors \
+            --output json > "${metadata_path}"
+
+          python - "${metadata_path}" "${digest_value}" "${SELECTED_CONTROL_PLANE_SHA}" <<'PY'
+          import json
+          import sys
+
+          metadata = json.load(open(sys.argv[1], encoding="utf-8"))
+          expected_digest = sys.argv[2]
+          expected_sha = sys.argv[3]
+          if metadata.get("digest") != expected_digest:
+              raise SystemExit(
+                  f"ACR metadata digest mismatch before apply: expected {expected_digest}, got {metadata.get('digest')}"
+              )
+          tags = {str(tag) for tag in metadata.get("tags") or []}
+          if expected_sha not in tags:
+              raise SystemExit(f"ACR manifest {expected_digest} is not tagged with release SHA {expected_sha}")
+          PY
 
       - name: Apply control-plane app manifest
         env:
@@ -386,8 +582,50 @@ jobs:
             printf '%s\n' "${csrf_token}"
           }
 
+          expected_image="${{ steps.inputs.outputs.image_digest }}"
           fqdn="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.configuration.ingress.fqdn' -o tsv 2>/dev/null || true)"
-          actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.template.containers[0].image' -o tsv)"
+          latest_revision=""
+          ready_revision=""
+          ready_image=""
+          actual_image=""
+
+          for attempt in $(seq 1 36); do
+            latest_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.latestRevisionName' -o tsv --only-show-errors 2>/dev/null || true)"
+            ready_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.latestReadyRevisionName' -o tsv --only-show-errors 2>/dev/null || true)"
+            actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query 'properties.template.containers[0].image' -o tsv --only-show-errors 2>/dev/null || true)"
+            if [ -n "${latest_revision}" ] && [ "${latest_revision}" = "${ready_revision}" ]; then
+              ready_image="$(az containerapp revision show \
+                --name "${API_APP_NAME}" \
+                --resource-group "${RESOURCE_GROUP}" \
+                --revision "${ready_revision}" \
+                --query 'properties.template.containers[0].image' \
+                -o tsv \
+                --only-show-errors 2>/dev/null || true)"
+              if [ "${ready_image}" = "${expected_image}" ]; then
+                actual_image="${ready_image}"
+                break
+              fi
+              echo "Ready revision ${ready_revision} image is ${ready_image:-unknown}; expected ${expected_image}. Retrying..." >&2
+            else
+              echo "Container app revision readiness after attempt ${attempt}: latest=${latest_revision:-unknown}, ready=${ready_revision:-unknown}. Retrying..." >&2
+            fi
+            sleep 10
+          done
+
+          if [ "${latest_revision}" != "${ready_revision}" ] || [ "${ready_image}" != "${expected_image}" ]; then
+            echo "Container app did not serve the expected digest before verification." >&2
+            echo "Expected image: ${expected_image}" >&2
+            echo "Latest revision: ${latest_revision:-unknown}" >&2
+            echo "Ready revision: ${ready_revision:-unknown}" >&2
+            echo "Ready image: ${ready_image:-unknown}" >&2
+            az containerapp revision list \
+              --name "${API_APP_NAME}" \
+              --resource-group "${RESOURCE_GROUP}" \
+              --all \
+              -o json >&2 || true
+            exit 1
+          fi
+
           test "${actual_image}" = "${{ steps.inputs.outputs.image_digest }}"
           verification_mode="public-ingress"
           verification_target="https://${fqdn}"
@@ -548,7 +786,46 @@ jobs:
             echo "fqdn=${fqdn}"
             echo "verification_mode=${verification_mode}"
             echo "verification_target=${verification_target}"
+            echo "actual_image=${actual_image}"
+            echo "latest_revision=${latest_revision}"
+            echo "ready_revision=${ready_revision}"
+            echo "ready_image=${ready_image}"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub App token for jobs dispatch
+        if: ${{ steps.inputs.outputs.image_source != 'guarded-rollback' }}
+        id: jobs-app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.DISPATCH_APP_ID }}
+          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Dispatch verified control-plane release to jobs
+        if: ${{ steps.inputs.outputs.image_source != 'guarded-rollback' }}
+        env:
+          GH_TOKEN: ${{ steps.jobs-app-token.outputs.token }}
+          IMAGE_DIGEST: ${{ steps.inputs.outputs.image_digest }}
+          JOBS_REPOSITORY: ${{ vars.JOBS_REPOSITORY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jobs_repo="${JOBS_REPOSITORY:-${GITHUB_REPOSITORY_OWNER}/asset-allocation-jobs}"
+          gh api "repos/${jobs_repo}/dispatches" \
+            --method POST \
+            --input - <<EOF
+          {
+            "event_type": "control_plane_released",
+            "client_payload": {
+              "control_plane_sha": "${{ steps.inputs.outputs.control_plane_sha }}",
+              "control_plane_version": "${{ steps.inputs.outputs.control_plane_version }}",
+              "image_digest": "${IMAGE_DIGEST}",
+              "contracts_version": "${{ steps.inputs.outputs.contracts_version }}",
+              "runtime_common_version": "${{ steps.inputs.outputs.runtime_common_version }}",
+              "release_run_id": "${{ steps.inputs.outputs.release_run_id }}"
+            }
+          }
+          EOF
 
       - name: Write deployment summary
         shell: bash
@@ -557,9 +834,18 @@ jobs:
             echo "## Control-plane deploy"
             echo ""
             echo "- Trigger: \`${{ steps.inputs.outputs.trigger_source }}\`"
+            if [ "${{ steps.inputs.outputs.image_source }}" = "guarded-rollback" ]; then
+              echo "- Mode: \`guarded rollback\`"
+            else
+              echo "- Mode: \`normal release deploy\`"
+            fi
             echo "- Target app: \`${API_APP_NAME}\`"
             echo "- Manifest: \`${API_DEPLOY_MANIFEST}\`"
-            echo "- Image: \`${{ steps.inputs.outputs.image_digest }}\`"
+            echo "- Release SHA: \`${{ steps.inputs.outputs.control_plane_sha }}\`"
+            echo "- Release run: \`${{ steps.inputs.outputs.release_run_id }}\`"
+            echo "- Selected image: \`${{ steps.inputs.outputs.image_digest }}\`"
+            echo "- Deployed image: \`${{ steps.verify.outputs.actual_image }}\`"
+            echo "- Ready revision: \`${{ steps.verify.outputs.ready_revision }}\`"
             if [ -n "${{ steps.inputs.outputs.contracts_version }}" ]; then
               echo "- Contracts version: \`${{ steps.inputs.outputs.contracts_version }}\`"
             fi
@@ -569,6 +855,11 @@ jobs:
             echo "- Verification: \`${{ steps.verify.outputs.verification_mode }}\`"
             echo "- Verification target: \`${{ steps.verify.outputs.verification_target }}\`"
             echo "- Previous image: \`${{ steps.azure.outputs.previous_image || 'none' }}\`"
-            echo "- Rollback: dispatch \`deploy_runtime\` with a known-good image digest"
+            if [ "${{ steps.inputs.outputs.image_source }}" = "guarded-rollback" ]; then
+              echo "- Jobs dispatch: skipped for guarded rollback"
+            else
+              echo "- Jobs dispatch: \`control_plane_released\` sent after prod verification"
+            fi
+            echo "- Image policy: normal deploys require an explicit release manifest run; rollbacks require explicit digest, source SHA, reason, and prod approval"
             echo "- Reason: \`${{ steps.inputs.outputs.reason }}\`"
           } >> "${GITHUB_STEP_SUMMARY}"

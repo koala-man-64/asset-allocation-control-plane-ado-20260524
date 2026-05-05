@@ -24,6 +24,7 @@ from asset_allocation_contracts.trade_desk import (
 
 from api.service.alpaca_gateway import AlpacaGateway
 from api.service.etrade_gateway import ETradeGateway
+from api.service.kalshi_gateway import KalshiGateway
 from api.service.schwab_gateway import SchwabGateway
 from api.service.settings import BrokerAccountStatusRefreshSettings
 from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository, utc_now
@@ -248,12 +249,14 @@ class BrokerAccountStatusRefreshService:
         alpaca_gateway: AlpacaGateway | None = None,
         etrade_gateway: ETradeGateway | None = None,
         schwab_gateway: SchwabGateway | None = None,
+        kalshi_gateway: KalshiGateway | None = None,
     ) -> None:
         self._trade_repo = trade_repo
         self._settings = settings
         self._alpaca_gateway = alpaca_gateway
         self._etrade_gateway = etrade_gateway
         self._schwab_gateway = schwab_gateway
+        self._kalshi_gateway = kalshi_gateway
 
     def refresh_due_accounts(self, *, force: bool = False, trigger: RefreshTrigger = "scheduled") -> list[BrokerAccountRefreshOutcome]:
         outcomes: list[BrokerAccountRefreshOutcome] = []
@@ -290,8 +293,16 @@ class BrokerAccountStatusRefreshService:
                     outcome = self._refresh_alpaca(record, checked_at=started_at)
                 elif account.provider == "etrade":
                     outcome = self._refresh_etrade(record, checked_at=started_at)
-                else:
+                elif account.provider == "schwab":
                     outcome = self._refresh_schwab(record, checked_at=started_at)
+                elif account.provider == "kalshi":
+                    outcome = self._refresh_kalshi(record, checked_at=started_at)
+                else:
+                    outcome = self._save_unreadable_account(
+                        record,
+                        checked_at=started_at,
+                        message=f"Unsupported broker provider '{account.provider}'.",
+                    )
             except Exception as exc:
                 message = _summarize_error(exc)
                 logger.warning(
@@ -543,6 +554,64 @@ class BrokerAccountStatusRefreshService:
             refreshed=True,
         )
 
+    def _refresh_kalshi(
+        self,
+        record: TradeAccountRecord,
+        *,
+        checked_at: datetime,
+    ) -> BrokerAccountRefreshOutcome:
+        if record.account.environment != "live":
+            return self._save_unreadable_account(
+                record,
+                checked_at=checked_at,
+                message="Kalshi account operations v1 supports the live environment.",
+            )
+        if self._kalshi_gateway is None:
+            return self._save_unreadable_account(
+                record,
+                checked_at=checked_at,
+                message="Kalshi gateway is not initialized.",
+            )
+
+        provider_key = str(record.providerAccountKey or "0").strip() or "0"
+        try:
+            subaccount = int(provider_key)
+        except ValueError:
+            return self._save_unreadable_account(
+                record,
+                checked_at=checked_at,
+                message="Configured Kalshi account has an invalid provider_account_key.",
+            )
+        if subaccount < 0:
+            return self._save_unreadable_account(
+                record,
+                checked_at=checked_at,
+                message="Configured Kalshi account has an invalid provider_account_key.",
+            )
+
+        balance = self._kalshi_gateway.get_balance(
+            environment="live",
+            subaccount=subaccount,
+            subject="broker-account-refresh",
+        )
+        cash = self._kalshi_money(balance, "balance")
+        equity = self._kalshi_money(balance, "portfolioValue", "portfolio_value", "balance")
+        updated = self._connected_kalshi_account(
+            record.account,
+            checked_at=checked_at,
+            cash=cash,
+            buying_power=cash,
+            equity=equity,
+        )
+        detail = record.detail.model_copy(update={"account": updated})
+        self._trade_repo.save_account_snapshot(account=updated, detail=detail)
+        return BrokerAccountRefreshOutcome(
+            account=updated,
+            status="completed",
+            message="Kalshi account balance refreshed.",
+            refreshed=True,
+        )
+
     def _connected_account(
         self,
         account: TradeAccountSummary,
@@ -595,6 +664,59 @@ class BrokerAccountStatusRefreshService:
                     positionsAsOf=checked_at,
                     ordersAsOf=checked_at,
                     maxAgeSeconds=self._settings.stale_after_seconds,
+                ),
+            }
+        )
+
+    def _connected_kalshi_account(
+        self,
+        account: TradeAccountSummary,
+        *,
+        checked_at: datetime,
+        cash: float | None,
+        buying_power: float | None,
+        equity: float | None,
+    ) -> TradeAccountSummary:
+        readiness = "ready" if account.readiness != "blocked" else account.readiness
+        capabilities = account.capabilities.model_copy(
+            update={
+                "canReadAccount": True,
+                "canReadPositions": False,
+                "canReadOrders": False,
+                "canReadHistory": False,
+                "canPreview": False,
+                "canSubmitPaper": False,
+                "canSubmitSandbox": False,
+                "canSubmitLive": False,
+                "canCancel": False,
+                "supportsMarketOrders": False,
+                "supportsLimitOrders": False,
+                "supportsEquities": False,
+                "supportsEtfs": False,
+                "readOnly": True,
+                "unsupportedReason": "Kalshi account operations v1 supports balance visibility only.",
+            }
+        )
+        return account.model_copy(
+            update={
+                "baseCurrency": "USD",
+                "readiness": readiness,
+                "readinessReason": None if readiness == "ready" else account.readinessReason,
+                "capabilities": capabilities,
+                "cash": cash if cash is not None else account.cash,
+                "buyingPower": buying_power if buying_power is not None else account.buyingPower,
+                "equity": equity if equity is not None else account.equity,
+                "openOrderCount": 0,
+                "positionCount": 0,
+                "lastSyncedAt": checked_at,
+                "snapshotAsOf": checked_at,
+                "freshness": TradeDataFreshness(
+                    balancesState="fresh",
+                    positionsState="unknown",
+                    ordersState="unknown",
+                    balancesAsOf=checked_at,
+                    maxAgeSeconds=self._settings.stale_after_seconds,
+                    staleReason="Kalshi account operations v1 normalizes balances only.",
                 ),
             }
         )
@@ -810,6 +932,11 @@ class BrokerAccountStatusRefreshService:
             _as_mapping(account_payload.get("initialBalances")),
         ]
         return self._first_numeric_from_views(views, *keys)
+
+    @staticmethod
+    def _kalshi_money(payload: Any, *keys: str) -> float | None:
+        cents = _to_float(_first_present(payload, *keys))
+        return cents / 100.0 if cents is not None else None
 
     @staticmethod
     def _first_numeric_from_views(views: list[Mapping[str, Any]], *keys: str) -> float | None:

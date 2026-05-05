@@ -41,8 +41,8 @@ Use only these workflow entry points:
 
 - Use `release.yml` to fail fast on missing GitHub release configuration, unpublished shared-package versions, or missing Azure release RBAC before it exports contracts or builds the image.
 - Use `release.yml` to build one immutable API image digest and export `api/contracts/control-plane.openapi.json` plus `api/contracts/ui-runtime-config.schema.json`.
-- Use `deploy-prod.yml` manual runs to auto-resolve the latest released `asset-allocation-api` image from ACR and verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path.
-- Use `deploy_runtime` repository dispatch when automation or rollback needs to supply an explicit image digest.
+- Use `deploy-prod.yml` manual runs with a successful `release.yml` run ID for normal prod deploys, then verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path only after ACA serves the expected digest.
+- Use `deploy_runtime` repository dispatch only for automation that supplies the exact release manifest digest, release run ID, current control-plane SHA, contracts version, and reason; stale normal deploys are rejected before apply.
 
 ## Shared Azure Foundation To Provision Once
 
@@ -84,6 +84,7 @@ Those scripts currently provision or expect:
 - resource group `AssetAllocationRG`
 - storage account `assetallocstorage001`
 - ACR `assetallocationacr`
+- ACR login server `assetallocationacr.azurecr.io`
 - ACR pull identity `asset-allocation-acr-pull-mi`
 - Log Analytics workspace `asset-allocation-law`
 - Container Apps environment `asset-allocation-env`
@@ -119,6 +120,7 @@ GitHub variables:
 - `AZURE_LOCATION`
 - `AZURE_OPENAI_ACCOUNT_NAME`
 - `ACR_NAME`
+- `ACR_LOGIN_SERVER`
 - `ACR_PULL_IDENTITY_NAME`
 - `AI_RELAY_ENABLED`
 - `AI_RELAY_PROVIDER`
@@ -143,6 +145,8 @@ GitHub variables:
 - `KALSHI_TRADING_REQUIRED_ROLES`
 - `KALSHI_DEMO_BASE_URL`
 - `KALSHI_LIVE_BASE_URL`
+- `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL`
+- `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL`
 - `SERVICE_ACCOUNT_NAME`
 - `LOG_ANALYTICS_WORKSPACE_NAME`
 - `AZURE_STORAGE_ACCOUNT_NAME`
@@ -153,23 +157,25 @@ GitHub variables:
 
 1. Publish the contracts repo first and pin the version consumed here.
 2. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`.
-3. If the AI relay should be enabled, set `AI_RELAY_ENABLED=true`, `AI_RELAY_PROVIDER=azure_openai`, `AZURE_OPENAI_ACCOUNT_NAME=asset-allocation-openai`, and `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`. Use `AI_RELAY_PROVIDER=openai` and fill `AI_RELAY_API_KEY` manually only for the legacy direct OpenAI path.
-4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true` and `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`. Keep AI relay enabled and provider-configured first.
-5. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
-6. Validate release prerequisites when preparing to ship:
+3. If the AI relay should be enabled, fill in `AI_RELAY_API_KEY` manually in `.env.web`, set `AI_RELAY_ENABLED=true`, and keep `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`.
+4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true` and `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`. Keep AI relay enabled and keyed first.
+5. For broker callback configuration, use production API origin `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`; register E*TRADE callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/etrade/connect/callback` and Schwab callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/schwab/connect/callback`.
+6. For broker credential migration, treat the downloaded credential file as source-only material for GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+7. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
+8. Validate release prerequisites when preparing to ship:
    - `powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate\validate_azure_permissions.ps1 -Scenario Release`
-7. Export contract artifacts:
+9. Export contract artifacts:
    - `python scripts/automation/export_contract_artifacts.py`
    - `python scripts/automation/run_quality_gate.py contract-artifacts`
-8. Run the repo test gates:
+10. Run the repo test gates:
    - `python -m pytest tests/test_env_contract.py tests/test_workflow_runtime_ownership.py tests/test_azure_provisioning_scripts.py -q`
    - `python -m pytest tests/api/test_ai_gateway_service.py tests/api/test_ai_chat_stream.py tests/api/test_config_js_contract.py tests/api/test_internal_endpoints.py tests/api/test_swagger_docs.py -q`
-9. Build the API image from `Dockerfile.asset_allocation_api`.
-10. Deploy a single control-plane Container App:
+11. Build the API image from `Dockerfile.asset_allocation_api`.
+12. Deploy a single control-plane Container App:
    - use `deploy/app_api.yaml` for the standard private-ingress deployment
    - treat `deploy/app_api_public.yaml` as break-glass only
-   - use a manual `deploy-prod.yml` run to deploy the latest released ACR image
-10. Verify:
+   - use a manual `deploy-prod.yml` run with a successful `release.yml` run ID to deploy that release manifest digest
+13. Verify:
    - `/healthz`
    - `/readyz` returns `{"status":"ready"}`
    - `/config.js`
@@ -183,10 +189,10 @@ GitHub variables:
    - `/api/ai/chat/stream` returns `503` for an authorized token when AI relay is still disabled or missing required provider configuration
    - if Kalshi is enabled, `/api/providers/kalshi/markets?environment=demo&limit=1` returns `200` for an authorized operator token and `/api/providers/kalshi/orders?environment=demo&limit=1` returns `503` when demo credentials are intentionally absent
 
-## Rollback
+## Emergency Rollback
 
-- Capture the previous `asset-allocation-api` image digest before every deployment.
-- Roll back by dispatching `deploy_runtime` to `.github/workflows/deploy-prod.yml` with that previous digest in `client_payload.image_digest`.
+- `deploy-prod.yml` rejects older image digests on the normal deploy path.
+- For emergency rollback, run `deploy-prod.yml` with `rollback=true`, `rollback_image_digest`, `rollback_control_plane_sha`, and `rollback_reason`; the existing protected `prod` environment approval remains the human gate and the workflow still verifies the ACA ready revision before smoke tests.
 - If shared substrate changes caused the regression, rerun `.github/workflows/infra-shared-prod.yml` with the last known-good configuration inputs.
 
 ## Troubleshoot
@@ -200,8 +206,9 @@ GitHub variables:
   - unpublished or unreachable `asset-allocation-contracts` or `asset-allocation-runtime-common` versions
   - missing Azure release RBAC reported by `validate_azure_permissions.ps1 -Scenario Release`
 - If `release.yml` fails to build the image after preflight passes, verify the private package index settings and pinned shared package versions resolve before Docker builds from the shared workspace root.
-- If a manual `deploy-prod.yml` run fails before apply because no image can be resolved, verify ACR contains at least one released `asset-allocation-api` manifest.
-- If `deploy-prod.yml` fails before apply, verify `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `ACR_NAME`, `CONTAINER_APPS_ENVIRONMENT_NAME`, and `ACR_PULL_IDENTITY_NAME`.
+- If a manual `deploy-prod.yml` run fails before apply because no image can be resolved, verify the supplied `release_run_id` still has the `control-plane-release` artifact and that ACR contains the manifest digest recorded in `artifacts/release-manifest.json`.
+- If `deploy-prod.yml` fails before apply, verify `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `ACR_NAME`, `ACR_LOGIN_SERVER`, `CONTAINER_APPS_ENVIRONMENT_NAME`, and `ACR_PULL_IDENTITY_NAME`.
+- If digest validation rejects an otherwise valid release image, confirm GitHub variable `ACR_LOGIN_SERVER` is `assetallocationacr.azurecr.io` or rerun `.\scripts\setup-env.ps1` and `.\scripts\sync-all-to-github.ps1`.
 - If `deploy-prod.yml` fails verification, inspect the deployed FQDN, `/healthz`, `/readyz`, `/config.js`, and `/openapi.json` before retrying. Check `/api/auth/session` separately when auth behavior is also suspect. If token minting fails, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` after confirming `AZURE_CLIENT_ID` points at the GitHub Actions Azure app registration. If Azure returns `AADSTS70011` and the failing scope includes quotes, reset `API_OIDC_AUDIENCE` in GitHub Variables to the bare app id or rerun `.\scripts\sync-all-to-github.ps1` to resync it from `.env.web`.
 - If browser sign-out lands on a blank or broken page, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` and confirm the UI app registration now has `web.logoutUrl` set to `https://<ui-origin>/auth/logout-complete`.
 - If `infra-shared-prod.yml` fails, regenerate `.env.web` with `scripts/setup-env.ps1`, sync it with `scripts/sync-all-to-github.ps1`, and verify the `prod` environment still has the required approvals and secrets.

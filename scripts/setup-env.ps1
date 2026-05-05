@@ -1239,6 +1239,25 @@ function Resolve-DiscoveredValue {
             $selected = Select-PreferredItem -Items (Get-AcrRegistries) -Preferred $configuredName -Contains @("asset", "acr") -AllowSingleItemFallback
             if ($selected) { return (New-Resolution -Key $Key -Value ([string]$selected.name) -Source "azure") }
         }
+        "ACR_LOGIN_SERVER" {
+            $configuredName = Get-ConfiguredValue -Keys @("ACR_NAME") -Fallback "assetallocationacr"
+            $selected = Select-PreferredItem -Items (Get-AcrRegistries) -Preferred $configuredName -Contains @("asset", "acr") -AllowSingleItemFallback
+            if ($selected) {
+                $loginServer = Get-ObjectStringProperty -Object $selected -PropertyName "loginServer"
+                if ([string]::IsNullOrWhiteSpace($loginServer)) {
+                    $selectedName = Get-ObjectStringProperty -Object $selected -PropertyName "name"
+                    if (-not [string]::IsNullOrWhiteSpace($selectedName)) {
+                        $loginServer = "$selectedName.azurecr.io"
+                    }
+                }
+                if (-not [string]::IsNullOrWhiteSpace($loginServer)) {
+                    return (New-Resolution -Key $Key -Value $loginServer -Source "azure")
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($configuredName)) {
+                return (New-Resolution -Key $Key -Value "$configuredName.azurecr.io" -Source "default")
+            }
+        }
         "ACR_PULL_IDENTITY_NAME" {
             $app = Get-ContainerApp -AppName (Get-ApiContainerAppName)
             $configuredName = Get-ConfiguredValue -Keys @("ACR_PULL_IDENTITY_NAME") -Fallback "asset-allocation-acr-pull-mi"

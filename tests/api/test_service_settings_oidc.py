@@ -511,6 +511,15 @@ def test_schwab_placeholder_callback_url_falls_back_to_derived_url(monkeypatch: 
     assert settings.get_provider_callback_url("schwab") == "https://api.example.com/api/providers/schwab/connect/callback"
 
 
+def test_schwab_callback_url_override_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
+    monkeypatch.setenv("SCHWAB_APP_CALLBACK_URL", "https://override.example.com/schwab/callback")
+
+    settings = ServiceSettings.from_env()
+
+    assert settings.get_provider_callback_url("schwab") == "https://override.example.com/schwab/callback"
+
+
 def test_notification_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
     monkeypatch.setenv("NOTIFICATIONS_READ_REQUIRED_ROLES", "AssetAllocation.Notifications.Read,AssetAllocation.Admin")

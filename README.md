@@ -8,7 +8,7 @@ Runtime-owned control-plane repository for:
 Local development installs versioned shared packages rather than sibling repos:
 
 ```powershell
-python -m pip install asset-allocation-contracts==3.17.0
+python -m pip install asset-allocation-contracts==3.19.0
 python -m pip install asset-allocation-runtime-common==3.6.0 --no-deps
 python -m pytest tests/api tests/monitoring -q
 ```
@@ -58,12 +58,12 @@ Canonical workflows live under `.github/workflows/`.
 
 - `ci.yml` is the required validation path for PRs and `main`.
 - `security.yml` runs scheduled or manual dependency audits and uploads SARIF for runtime dependency findings.
-- `release.yml` builds the API image, exports contract artifacts, writes `release-manifest.json`, and dispatches `control_plane_released` to jobs.
-- `deploy-prod.yml` is the only runtime deploy path for `asset-allocation-api`; manual runs auto-resolve the latest released ACR image, while `deploy_runtime` repository dispatch remains the explicit-digest path for automation and rollback.
+- `release.yml` builds the API image, exports contract artifacts, writes `release-manifest.json`, and dispatches the manifest digest to prod deploy.
+- `deploy-prod.yml` is the only runtime deploy path for `asset-allocation-api`; normal deploys require a release run ID, guarded rollbacks require an explicit digest, source SHA, and reason, and `control_plane_released` is sent to jobs only after prod verification succeeds.
 - `infra-shared-prod.yml` is the only workflow allowed to mutate shared Azure runtime substrate.
 - `scripts/setup-env.ps1` builds repo-local `.env.web` using contract defaults and existing values.
 - `scripts/sync-all-to-github.ps1` syncs the `.env.web` surface into repo vars and secrets.
-- `DEPLOYMENT_SETUP.md` is the canonical deploy, operate, and rollback runbook.
+- `DEPLOYMENT_SETUP.md` is the canonical deploy and operate runbook.
 
 ## Backtesting Operations
 

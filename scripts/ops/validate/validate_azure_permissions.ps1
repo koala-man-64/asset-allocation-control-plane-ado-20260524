@@ -192,6 +192,26 @@ function Has-RoleAtScope {
   return $false
 }
 
+function Test-WorkflowsRequireAcrReader {
+  $workflowDir = Join-Path (Resolve-RepoRoot) ".github\workflows"
+  if (-not (Test-Path $workflowDir)) {
+    return $false
+  }
+
+  $workflowPaths = @(
+    Get-ChildItem -Path $workflowDir -File |
+      Where-Object { $_.Extension -in @(".yml", ".yaml") } |
+      Select-Object -ExpandProperty FullName
+  )
+  if ($workflowPaths.Count -eq 0) {
+    return $false
+  }
+
+  $match = Select-String -Path $workflowPaths -Pattern "az acr show", "az acr login" -SimpleMatch |
+    Select-Object -First 1
+  return $null -ne $match
+}
+
 function Add-GraphProbeResult {
   param(
     [Parameter(Mandatory = $true)][string]$Name,
@@ -399,6 +419,11 @@ if ($Scenario -eq "Release") {
     $assignments = Get-RoleAssignments -PrincipalId $releaseAzureSpObjectId
     $hasAcrPush = Has-RoleAtScope -Assignments $assignments -RoleNames @("AcrPush", "Owner", "Contributor") -Scope $releaseAcrId
     Add-Result -Name "Deploy SP has AcrPush" -Ok $hasAcrPush -Details "clientId=$AzureClientId" -Remediation "Grant AcrPush on $AcrName to the release service principal."
+
+    if (Test-WorkflowsRequireAcrReader) {
+      $hasAcrReader = Has-RoleAtScope -Assignments $assignments -RoleNames @("Reader", "Owner", "Contributor") -Scope $releaseAcrId
+      Add-Result -Name "Deploy SP has ACR Reader" -Ok $hasAcrReader -Details "clientId=$AzureClientId" -Remediation "Grant Reader on $AcrName to the release service principal while workflows use az acr show or az acr login."
+    }
   }
 
   Write-Results
