@@ -46,6 +46,12 @@ Register this exact Schwab app callback URL:
 
 Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
+Schwab's Trader API production authorize URL template is:
+
+- `https://api.schwabapi.com/v1/oauth/authorize?client_id={CONSUMER_KEY}&redirect_uri={APP_CALLBACK_URL}`
+
+Do not add `response_type` or `state` to Schwab's authorize URL. The control plane still creates a local pending state and returns it from `connect/start`; that local state is for manual completion and ambiguity checks, not for Schwab's authorize request.
+
 ## Auth Flow
 
 Browser callback flow:
@@ -53,7 +59,7 @@ Browser callback flow:
 1. `POST /api/providers/schwab/connect/start`
 2. Open the returned `authorize_url`
 3. Approve the app on Schwab
-4. Schwab redirects to `GET /api/providers/schwab/connect/callback?code=...&state=...`
+4. Schwab redirects to `GET /api/providers/schwab/connect/callback?code=...`
 5. Verify with `GET /api/providers/schwab/session`
 
 Manual code fallback:
@@ -63,7 +69,7 @@ Manual code fallback:
 3. Copy the returned OAuth code from the callback URL
 4. `POST /api/providers/schwab/connect/complete` with `{"code":"...","state":"..."}`
 
-The callback and complete routes reject missing, expired, or mismatched OAuth state. Tokens are retrieved only through this code path, kept in process memory, and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. Subsequent calls refresh the access token from the in-memory refresh token when Schwab provides one.
+The browser callback accepts Schwab's no-state redirect only when exactly one local authorization request is pending; if multiple connects are pending, use manual completion with the `state` returned by `connect/start`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are retrieved only through this code path, kept in process memory, and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. Subsequent calls refresh the access token from the in-memory refresh token when Schwab provides one.
 
 ## Account And Trading Routes
 

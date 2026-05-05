@@ -36,31 +36,29 @@ def test_load_effective_env_matches_broker_smoke_file_order(tmp_path):
     )
 
 
-def test_build_authorization_variants_compares_repo_and_pdf_shapes():
+def test_build_authorization_variants_use_schwab_template_for_each_callback():
     variants = diagnostic.build_authorization_variants(
         client_id="client-id",
         effective_callback_url="https://127.0.0.1",
         callback_candidates=["https://api.example.com/api/providers/schwab/connect/callback"],
-        state="opaque-state",
     )
 
     assert [variant.label for variant in variants] == [
         "current-effective",
-        "minimal-effective",
         "current-alternate-1",
-        "minimal-alternate-1",
     ]
+    assert [variant.request_shape for variant in variants] == ["schwab-template", "schwab-template"]
     assert variants[0].url == (
-        "https://api.schwabapi.com/v1/oauth/authorize"
-        "?response_type=code&client_id=client-id&redirect_uri=https%3A%2F%2F127.0.0.1&state=opaque-state"
-    )
-    assert variants[1].url == (
         "https://api.schwabapi.com/v1/oauth/authorize"
         "?client_id=client-id&redirect_uri=https%3A%2F%2F127.0.0.1"
     )
-    assert variants[2].callback_url == "https://api.example.com/api/providers/schwab/connect/callback"
-    assert "response_type=code" in variants[2].url
-    assert "response_type=code" not in variants[3].url
+    assert variants[1].url == (
+        "https://api.schwabapi.com/v1/oauth/authorize"
+        "?client_id=client-id&redirect_uri=https%3A%2F%2Fapi.example.com%2Fapi%2Fproviders%2Fschwab%2Fconnect%2Fcallback"
+    )
+    assert variants[1].callback_url == "https://api.example.com/api/providers/schwab/connect/callback"
+    assert all("response_type=code" not in variant.url for variant in variants)
+    assert all("state=" not in variant.url for variant in variants)
 
 
 def test_snapshot_output_does_not_reveal_client_secret(capsys, tmp_path):
@@ -84,8 +82,8 @@ def test_snapshot_output_does_not_reveal_client_secret(capsys, tmp_path):
 
 def test_probe_authorization_variant_preserves_schwab_correlation_headers():
     variant = diagnostic.AuthorizationVariant(
-        label="minimal-effective",
-        request_shape="pdf-minimal",
+        label="current-effective",
+        request_shape="schwab-template",
         callback_url="https://127.0.0.1",
         url="https://api.schwabapi.com/v1/oauth/authorize?client_id=client-id&redirect_uri=https%3A%2F%2F127.0.0.1",
         diagnostic_purpose="test",
@@ -133,7 +131,7 @@ def test_probe_authorization_variant_preserves_schwab_correlation_headers():
 
 def test_probe_exchange_output_contains_only_full_request_and_response(capsys):
     result = diagnostic.ProbeResult(
-        label="minimal-effective",
+        label="current-effective",
         status_code=401,
         location="",
         content_type="application/json",
@@ -224,7 +222,7 @@ def test_probe_main_prints_one_effective_request_response_only(capsys, monkeypat
     assert output.count("----- RESPONSE -----") == 1
     assert "Effective Schwab config" not in output
     assert "Authorization URL variants" not in output
-    assert "minimal-effective" not in output
+    assert "current-alternate-1" not in output
     assert "Raw probe JSON" not in output
     assert "Summary:" not in output
 

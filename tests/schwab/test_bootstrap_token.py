@@ -48,7 +48,7 @@ def test_bootstrap_tokens_from_callback_keeps_tokens_out_of_env_file(tmp_path):
     expected_basic = base64.b64encode(b"client-id:client-secret").decode("ascii")
     assert result.authorization_url == (
         "https://api.schwabapi.com/v1/oauth/authorize"
-        "?response_type=code&client_id=client-id&redirect_uri=https%3A%2F%2F127.0.0.1&state=opaque-state"
+        "?client_id=client-id&redirect_uri=https%3A%2F%2F127.0.0.1"
     )
     assert captured["url"] == "https://api.schwabapi.com/v1/oauth/token"
     assert captured["authorization"] == f"Basic {expected_basic}"
