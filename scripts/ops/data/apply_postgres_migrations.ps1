@@ -85,6 +85,75 @@ function Assert-CommandExists {
     }
 }
 
+function Invoke-NativeCommandCapture {
+    param(
+        [Parameter(Mandatory = $true)][string]$Command,
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [string]$InputPath = ""
+    )
+
+    $stdoutPath = [System.IO.Path]::GetTempFileName()
+    $stderrPath = [System.IO.Path]::GetTempFileName()
+    $previousErrorActionPreference = $ErrorActionPreference
+
+    try {
+        if ((-not [string]::IsNullOrWhiteSpace($InputPath)) -and (-not (Test-Path -LiteralPath $InputPath))) {
+            throw "Native command input file not found: $InputPath"
+        }
+
+        # Windows PowerShell turns native stderr into ErrorRecords. Capture it
+        # explicitly and let the native exit code decide success or failure.
+        $ErrorActionPreference = "Continue"
+        if ([string]::IsNullOrWhiteSpace($InputPath)) {
+            & $Command @Arguments 1> $stdoutPath 2> $stderrPath
+        }
+        else {
+            Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 -ErrorAction Stop | & $Command @Arguments 1> $stdoutPath 2> $stderrPath
+        }
+        $exitCode = $LASTEXITCODE
+
+        $stdout = @()
+        if ((Get-Item -LiteralPath $stdoutPath).Length -gt 0) {
+            $stdout = @(Get-Content -LiteralPath $stdoutPath -Encoding UTF8)
+        }
+
+        $stderr = @()
+        if ((Get-Item -LiteralPath $stderrPath).Length -gt 0) {
+            $stderr = @(Get-Content -LiteralPath $stderrPath -Encoding UTF8)
+        }
+
+        return [pscustomobject]@{
+            ExitCode = $exitCode
+            Stdout   = $stdout
+            Stderr   = $stderr
+        }
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Format-NativeCommandOutput {
+    param([Parameter(Mandatory = $true)]$Result)
+
+    $lines = @()
+    $lines += @($Result.Stderr | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $lines += @($Result.Stdout | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    return ($lines -join [Environment]::NewLine)
+}
+
+function Write-NativeCommandOutput {
+    param([Parameter(Mandatory = $true)]$Result)
+
+    foreach ($line in @($Result.Stdout)) {
+        Write-Host $line
+    }
+    foreach ($line in @($Result.Stderr)) {
+        Write-Host $line
+    }
+}
+
 function Invoke-PsqlQuery {
     param(
         [Parameter(Mandatory = $true)][string]$Sql
@@ -98,19 +167,20 @@ function Invoke-PsqlQuery {
         $dockerArgs += "-At"
         $dockerArgs += "-c"
         $dockerArgs += $Sql
-        $output = & docker @dockerArgs 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw "psql failed for query with exit code $LASTEXITCODE. $($output -join [Environment]::NewLine)"
+        $result = Invoke-NativeCommandCapture -Command "docker" -Arguments $dockerArgs
+        if ($result.ExitCode -ne 0) {
+            throw "psql failed for query with exit code $($result.ExitCode). $(Format-NativeCommandOutput -Result $result)"
         }
-        return @($output)
+        return @($result.Stdout)
     }
 
     Assert-CommandExists -Name "psql"
-    $output = & psql $Dsn -v ON_ERROR_STOP=1 -At -c $Sql 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "psql failed for query with exit code $LASTEXITCODE. $($output -join [Environment]::NewLine)"
+    $psqlArgs = @($Dsn, "-v", "ON_ERROR_STOP=1", "-At", "-c", $Sql)
+    $result = Invoke-NativeCommandCapture -Command "psql" -Arguments $psqlArgs
+    if ($result.ExitCode -ne 0) {
+        throw "psql failed for query with exit code $($result.ExitCode). $(Format-NativeCommandOutput -Result $result)"
     }
-    return @($output)
+    return @($result.Stdout)
 }
 
 function Invoke-PsqlCommand {
@@ -134,19 +204,21 @@ function Invoke-PsqlFile {
         $dockerArgs += "ON_ERROR_STOP=1"
         $dockerArgs += "-f"
         $dockerArgs += "-"
-        $cmd = $dockerArgs
-        Get-Content -Path $dockerStdinPath -Raw -Encoding UTF8 | & docker @cmd
-        if ($LASTEXITCODE -ne 0) {
-            throw "psql failed for migration $Path with exit code $LASTEXITCODE."
+        $result = Invoke-NativeCommandCapture -Command "docker" -Arguments $dockerArgs -InputPath $dockerStdinPath
+        if ($result.ExitCode -ne 0) {
+            throw "psql failed for migration $Path with exit code $($result.ExitCode). $(Format-NativeCommandOutput -Result $result)"
         }
+        Write-NativeCommandOutput -Result $result
         return
     }
 
     Assert-CommandExists -Name "psql"
-    & psql $Dsn -v ON_ERROR_STOP=1 -f $Path
-    if ($LASTEXITCODE -ne 0) {
-        throw "psql failed for migration $Path with exit code $LASTEXITCODE."
+    $psqlArgs = @($Dsn, "-v", "ON_ERROR_STOP=1", "-f", $Path)
+    $result = Invoke-NativeCommandCapture -Command "psql" -Arguments $psqlArgs
+    if ($result.ExitCode -ne 0) {
+        throw "psql failed for migration $Path with exit code $($result.ExitCode). $(Format-NativeCommandOutput -Result $result)"
     }
+    Write-NativeCommandOutput -Result $result
 }
 
 function Resolve-MigrationSelector {
