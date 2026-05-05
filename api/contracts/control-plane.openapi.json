@@ -3879,7 +3879,8 @@
             "enum": [
               "alpaca",
               "schwab",
-              "etrade"
+              "etrade",
+              "kalshi"
             ],
             "title": "Provider",
             "type": "string"
@@ -4010,7 +4011,8 @@
             "enum": [
               "alpaca",
               "schwab",
-              "etrade"
+              "etrade",
+              "kalshi"
             ],
             "title": "Provider",
             "type": "string"
@@ -4174,7 +4176,8 @@
             "enum": [
               "alpaca",
               "schwab",
-              "etrade"
+              "etrade",
+              "kalshi"
             ],
             "title": "Broker",
             "type": "string"
@@ -19613,7 +19616,8 @@
             "enum": [
               "alpaca",
               "etrade",
-              "schwab"
+              "schwab",
+              "kalshi"
             ],
             "title": "Provider",
             "type": "string"
@@ -20311,7 +20315,8 @@
             "enum": [
               "alpaca",
               "etrade",
-              "schwab"
+              "schwab",
+              "kalshi"
             ],
             "title": "Provider",
             "type": "string"
@@ -20673,7 +20678,8 @@
             "enum": [
               "alpaca",
               "etrade",
-              "schwab"
+              "schwab",
+              "kalshi"
             ],
             "title": "Provider",
             "type": "string"
@@ -21577,7 +21583,8 @@
             "enum": [
               "alpaca",
               "etrade",
-              "schwab"
+              "schwab",
+              "kalshi"
             ],
             "title": "Provider",
             "type": "string"
@@ -24289,7 +24296,7 @@
             "name": "provider",
             "required": true,
             "schema": {
-              "pattern": "^(alpaca|etrade|schwab)$",
+              "pattern": "^(alpaca|etrade|schwab|kalshi)$",
               "title": "Provider",
               "type": "string"
             }
