@@ -202,6 +202,26 @@ function Test-AcrUsesAbacRepositoryPermissions {
   return $RoleAssignmentMode.Trim().ToLowerInvariant().Contains("abac")
 }
 
+function Get-AcrRoleAssignmentMode {
+  param(
+    [Parameter(Mandatory = $true)][string]$RegistryName,
+    [Parameter(Mandatory = $true)][string]$ResourceGroupName
+  )
+
+  try {
+    $mode = (az acr show --name $RegistryName --resource-group $ResourceGroupName --query roleAssignmentMode -o tsv --only-show-errors 2>$null) -replace "`r", ""
+  }
+  catch {
+    return ""
+  }
+
+  if (-not [string]::IsNullOrWhiteSpace($mode)) {
+    Add-Result -Name "ACR role assignment mode" -Ok $true -Details $mode -Remediation ""
+  }
+
+  return $mode
+}
+
 function Get-AcrRepositoryRoleName {
   param(
     [Parameter(Mandatory = $true)][ValidateSet("Pull", "Push")][string]$Access,
@@ -436,10 +456,7 @@ if ($Scenario -eq "Release") {
     $releaseAcrId = (az acr show --name $AcrName --resource-group $ResourceGroup --query id -o tsv --only-show-errors) -replace "`r", ""
     if ([string]::IsNullOrWhiteSpace($releaseAcrId)) { throw "ACR not found" }
     Add-Result -Name "ACR exists" -Ok $true -Details "$AcrName ($releaseAcrId)" -Remediation ""
-    $releaseAcrRoleAssignmentMode = (az acr show --name $AcrName --resource-group $ResourceGroup --query roleAssignmentMode -o tsv --only-show-errors) -replace "`r", ""
-    if (-not [string]::IsNullOrWhiteSpace($releaseAcrRoleAssignmentMode)) {
-      Add-Result -Name "ACR role assignment mode" -Ok $true -Details $releaseAcrRoleAssignmentMode -Remediation ""
-    }
+    $releaseAcrRoleAssignmentMode = Get-AcrRoleAssignmentMode -RegistryName $AcrName -ResourceGroupName $ResourceGroup
   }
   catch {
     Add-Result -Name "ACR exists" -Ok $false -Details "ACR '$AcrName' not found in RG '$ResourceGroup'." -Remediation "Provision the ACR or update -AcrName/-ResourceGroup."
@@ -486,10 +503,12 @@ if ($Scenario -eq "Release") {
 $rgId = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroup"
 
 $acrId = ""
+$acrRoleAssignmentMode = ""
 try {
   $acrId = (az acr show --name $AcrName --resource-group $ResourceGroup --query id -o tsv --only-show-errors) -replace "`r", ""
   if ([string]::IsNullOrWhiteSpace($acrId)) { throw "ACR not found" }
   Add-Result -Name "ACR exists" -Ok $true -Details "$AcrName ($acrId)" -Remediation ""
+  $acrRoleAssignmentMode = Get-AcrRoleAssignmentMode -RegistryName $AcrName -ResourceGroupName $ResourceGroup
 }
 catch {
   Add-Result -Name "ACR exists" -Ok $false -Details "ACR '$AcrName' not found in RG '$ResourceGroup'." -Remediation "Provision the ACR or update -AcrName/-ResourceGroup."

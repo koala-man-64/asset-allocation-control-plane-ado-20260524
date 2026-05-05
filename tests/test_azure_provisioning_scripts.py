@@ -382,6 +382,22 @@ def test_permission_validator_supports_release_scenario() -> None:
     )
 
 
+def test_permission_validator_initializes_standard_acr_role_assignment_mode() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "validate" / "validate_azure_permissions.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    standard_path = text[text.index('$rgId = "'): text.index('$apiRuntimeIdentityId = ""')]
+
+    assert '$acrRoleAssignmentMode = ""' in standard_path, (
+        "Standard Azure permission validation must initialize ACR role-assignment mode under StrictMode"
+    )
+    assert (
+        "$acrRoleAssignmentMode = Get-AcrRoleAssignmentMode -RegistryName $AcrName -ResourceGroupName $ResourceGroup"
+        in standard_path
+    ), "Standard Azure permission validation must resolve ACR role-assignment mode before role checks"
+
+
 def test_shared_provisioner_grants_release_acr_rbac_to_github_oidc_principal() -> None:
     repo_root = _repo_root()
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"
