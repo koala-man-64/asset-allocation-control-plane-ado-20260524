@@ -368,8 +368,14 @@ def test_permission_validator_supports_release_scenario() -> None:
     assert 'Add-Result -Name "Resource group exists"' in text, (
         "Release validation must verify resource-group visibility"
     )
-    assert 'Add-Result -Name "Deploy SP has AcrPush"' in text, (
+    assert 'Add-Result -Name "ACR role assignment mode"' in text, (
+        "Release validation must report the registry permission mode before selecting ACR roles"
+    )
+    assert 'Add-Result -Name "Deploy SP has ACR push role"' in text, (
         "Release validation must verify ACR push access for the release service principal"
+    )
+    assert "Get-AcrRepositoryRoleSatisfiers" in text, (
+        "Release validation must accept the correct role family for legacy RBAC and ABAC-enabled ACRs"
     )
     assert 'Add-Result -Name "Deploy SP has ACR Reader"' in text, (
         "Release validation must verify ACR Reader access while workflows still use az acr show/login"
@@ -384,8 +390,20 @@ def test_shared_provisioner_grants_release_acr_rbac_to_github_oidc_principal() -
     assert "function Ensure-GitHubActionsAcrReleaseRbac" in text, (
         "Shared Azure provisioning must centralize release ACR RBAC for the GitHub OIDC service principal"
     )
-    assert '-RoleName "AcrPush"' in text, (
-        "Shared Azure provisioning must grant AcrPush on the ACR for release image push"
+    assert "function Get-AcrRepositoryRoleName" in text, (
+        "Shared Azure provisioning must choose the ACR push role from the registry permission mode"
+    )
+    assert 'if ($Access -eq "Push") { return "Container Registry Repository Writer" }' in text, (
+        "Shared Azure provisioning must grant the ABAC repository writer role for release image push"
+    )
+    assert 'if ($Access -eq "Push") { return "AcrPush" }' in text, (
+        "Shared Azure provisioning must keep AcrPush for legacy RBAC registries"
+    )
+    assert "-AcrRoleAssignmentMode $acrRoleAssignmentMode" in text, (
+        "Shared Azure provisioning must pass the registry permission mode into release ACR RBAC"
+    )
+    assert "-RoleName $pushRoleName" in text, (
+        "Shared Azure provisioning must grant the selected push role on the ACR"
     )
     assert "function Test-WorkflowsRequireAcrReader" in text, (
         "Shared Azure provisioning must only grant Reader while workflows still need az acr show/login"

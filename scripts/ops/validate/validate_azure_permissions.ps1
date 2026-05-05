@@ -192,6 +192,52 @@ function Has-RoleAtScope {
   return $false
 }
 
+function Test-AcrUsesAbacRepositoryPermissions {
+  param([AllowNull()][string]$RoleAssignmentMode)
+
+  if ([string]::IsNullOrWhiteSpace($RoleAssignmentMode)) {
+    return $false
+  }
+
+  return $RoleAssignmentMode.Trim().ToLowerInvariant().Contains("abac")
+}
+
+function Get-AcrRepositoryRoleName {
+  param(
+    [Parameter(Mandatory = $true)][ValidateSet("Pull", "Push")][string]$Access,
+    [AllowNull()][string]$RoleAssignmentMode
+  )
+
+  if (Test-AcrUsesAbacRepositoryPermissions -RoleAssignmentMode $RoleAssignmentMode) {
+    if ($Access -eq "Push") { return "Container Registry Repository Writer" }
+    return "Container Registry Repository Reader"
+  }
+
+  if ($Access -eq "Push") { return "AcrPush" }
+  return "AcrPull"
+}
+
+function Get-AcrRepositoryRoleSatisfiers {
+  param(
+    [Parameter(Mandatory = $true)][ValidateSet("Pull", "Push")][string]$Access,
+    [AllowNull()][string]$RoleAssignmentMode
+  )
+
+  if (Test-AcrUsesAbacRepositoryPermissions -RoleAssignmentMode $RoleAssignmentMode) {
+    if ($Access -eq "Push") {
+      return @("Container Registry Repository Writer", "Container Registry Repository Contributor")
+    }
+    return @(
+      "Container Registry Repository Reader",
+      "Container Registry Repository Writer",
+      "Container Registry Repository Contributor"
+    )
+  }
+
+  if ($Access -eq "Push") { return @("AcrPush", "Owner", "Contributor") }
+  return @("AcrPull", "AcrPush", "Owner", "Contributor")
+}
+
 function Test-WorkflowsRequireAcrReader {
   $workflowDir = Join-Path (Resolve-RepoRoot) ".github\workflows"
   if (-not (Test-Path $workflowDir)) {
@@ -385,10 +431,15 @@ if ($Scenario -eq "Release") {
   }
 
   $releaseAcrId = ""
+  $releaseAcrRoleAssignmentMode = ""
   try {
     $releaseAcrId = (az acr show --name $AcrName --resource-group $ResourceGroup --query id -o tsv --only-show-errors) -replace "`r", ""
     if ([string]::IsNullOrWhiteSpace($releaseAcrId)) { throw "ACR not found" }
     Add-Result -Name "ACR exists" -Ok $true -Details "$AcrName ($releaseAcrId)" -Remediation ""
+    $releaseAcrRoleAssignmentMode = (az acr show --name $AcrName --resource-group $ResourceGroup --query roleAssignmentMode -o tsv --only-show-errors) -replace "`r", ""
+    if (-not [string]::IsNullOrWhiteSpace($releaseAcrRoleAssignmentMode)) {
+      Add-Result -Name "ACR role assignment mode" -Ok $true -Details $releaseAcrRoleAssignmentMode -Remediation ""
+    }
   }
   catch {
     Add-Result -Name "ACR exists" -Ok $false -Details "ACR '$AcrName' not found in RG '$ResourceGroup'." -Remediation "Provision the ACR or update -AcrName/-ResourceGroup."
@@ -417,8 +468,10 @@ if ($Scenario -eq "Release") {
 
   if (-not [string]::IsNullOrWhiteSpace($releaseAzureSpObjectId) -and -not [string]::IsNullOrWhiteSpace($releaseAcrId)) {
     $assignments = Get-RoleAssignments -PrincipalId $releaseAzureSpObjectId
-    $hasAcrPush = Has-RoleAtScope -Assignments $assignments -RoleNames @("AcrPush", "Owner", "Contributor") -Scope $releaseAcrId
-    Add-Result -Name "Deploy SP has AcrPush" -Ok $hasAcrPush -Details "clientId=$AzureClientId" -Remediation "Grant AcrPush on $AcrName to the release service principal."
+    $pushRoleName = Get-AcrRepositoryRoleName -Access "Push" -RoleAssignmentMode $releaseAcrRoleAssignmentMode
+    $pushSatisfiers = Get-AcrRepositoryRoleSatisfiers -Access "Push" -RoleAssignmentMode $releaseAcrRoleAssignmentMode
+    $hasAcrPush = Has-RoleAtScope -Assignments $assignments -RoleNames $pushSatisfiers -Scope $releaseAcrId
+    Add-Result -Name "Deploy SP has ACR push role" -Ok $hasAcrPush -Details "clientId=$AzureClientId requiredRole=$pushRoleName" -Remediation "Grant $pushRoleName on $AcrName to the release service principal."
 
     if (Test-WorkflowsRequireAcrReader) {
       $hasAcrReader = Has-RoleAtScope -Assignments $assignments -RoleNames @("Reader", "Owner", "Contributor") -Scope $releaseAcrId
@@ -478,8 +531,10 @@ catch {
 
 if (-not [string]::IsNullOrWhiteSpace($acrPullPrincipalId) -and -not [string]::IsNullOrWhiteSpace($acrId)) {
   $assignments = Get-RoleAssignments -PrincipalId $acrPullPrincipalId
-  $hasAcrPull = Has-RoleAtScope -Assignments $assignments -RoleNames @("AcrPull", "AcrPush", "Owner", "Contributor") -Scope $acrId
-  Add-Result -Name "ACR pull identity has AcrPull" -Ok $hasAcrPull -Details "principalId=$acrPullPrincipalId" -Remediation "Grant AcrPull on $AcrName to $AcrPullIdentityName."
+  $pullRoleName = Get-AcrRepositoryRoleName -Access "Pull" -RoleAssignmentMode $acrRoleAssignmentMode
+  $pullSatisfiers = Get-AcrRepositoryRoleSatisfiers -Access "Pull" -RoleAssignmentMode $acrRoleAssignmentMode
+  $hasAcrPull = Has-RoleAtScope -Assignments $assignments -RoleNames $pullSatisfiers -Scope $acrId
+  Add-Result -Name "ACR pull identity has ACR pull role" -Ok $hasAcrPull -Details "principalId=$acrPullPrincipalId requiredRole=$pullRoleName" -Remediation "Grant $pullRoleName on $AcrName to $AcrPullIdentityName."
 
   $hasContributor = Has-RoleAtScope -Assignments $assignments -RoleNames @("Contributor", "Owner") -Scope $rgId
   Add-Result -Name "ACR pull identity is not RG Contributor" -Ok (-not $hasContributor) -Details "principalId=$acrPullPrincipalId" -Remediation "Remove RG Contributor/Owner from $AcrPullIdentityName; runtime/job-control identities own control-plane operations." -Severity "Warning"
@@ -541,8 +596,10 @@ if (-not [string]::IsNullOrWhiteSpace($azureSpObjectId)) {
   Add-Result -Name "Deploy SP has RG Contributor" -Ok $hasContributor -Details "clientId=$AzureClientId" -Remediation "Grant Contributor on $ResourceGroup to the deployment service principal."
 
   if (-not [string]::IsNullOrWhiteSpace($acrId)) {
-    $hasAcrPush = Has-RoleAtScope -Assignments $assignments -RoleNames @("AcrPush", "Owner", "Contributor") -Scope $acrId
-    Add-Result -Name "Deploy SP has AcrPush" -Ok $hasAcrPush -Details "clientId=$AzureClientId" -Remediation "Grant AcrPush on $AcrName to the deployment service principal."
+    $pushRoleName = Get-AcrRepositoryRoleName -Access "Push" -RoleAssignmentMode $acrRoleAssignmentMode
+    $pushSatisfiers = Get-AcrRepositoryRoleSatisfiers -Access "Push" -RoleAssignmentMode $acrRoleAssignmentMode
+    $hasAcrPush = Has-RoleAtScope -Assignments $assignments -RoleNames $pushSatisfiers -Scope $acrId
+    Add-Result -Name "Deploy SP has ACR push role" -Ok $hasAcrPush -Details "clientId=$AzureClientId requiredRole=$pushRoleName" -Remediation "Grant $pushRoleName on $AcrName to the deployment service principal."
   }
 
   if (-not [string]::IsNullOrWhiteSpace($identityId)) {

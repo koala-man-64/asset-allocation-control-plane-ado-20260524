@@ -388,11 +388,37 @@ function Test-WorkflowsRequireAcrReader {
   return $null -ne $match
 }
 
+function Test-AcrUsesAbacRepositoryPermissions {
+  param([AllowNull()][string]$RoleAssignmentMode)
+
+  if ([string]::IsNullOrWhiteSpace($RoleAssignmentMode)) {
+    return $false
+  }
+
+  return $RoleAssignmentMode.Trim().ToLowerInvariant().Contains("abac")
+}
+
+function Get-AcrRepositoryRoleName {
+  param(
+    [Parameter(Mandatory = $true)][ValidateSet("Pull", "Push")][string]$Access,
+    [AllowNull()][string]$RoleAssignmentMode
+  )
+
+  if (Test-AcrUsesAbacRepositoryPermissions -RoleAssignmentMode $RoleAssignmentMode) {
+    if ($Access -eq "Push") { return "Container Registry Repository Writer" }
+    return "Container Registry Repository Reader"
+  }
+
+  if ($Access -eq "Push") { return "AcrPush" }
+  return "AcrPull"
+}
+
 function Ensure-GitHubActionsAcrReleaseRbac {
   param(
     [string]$AzureClientIdValue,
     [string]$AcrNameValue,
-    [string]$AcrScope
+    [string]$AcrScope,
+    [string]$AcrRoleAssignmentMode = ""
   )
 
   if ([string]::IsNullOrWhiteSpace($AzureClientIdValue) -or [string]::IsNullOrWhiteSpace($AcrScope)) {
@@ -415,16 +441,17 @@ function Ensure-GitHubActionsAcrReleaseRbac {
 
   Write-Host ""
   Write-Host "Ensuring GitHub Actions principal can push release images to ACR..." -ForegroundColor Cyan
+  $pushRoleName = Get-AcrRepositoryRoleName -Access "Push" -RoleAssignmentMode $AcrRoleAssignmentMode
 
   $acrPushCreated = Ensure-RoleAssignment `
     -PrincipalId $script:githubSpObjectId `
-    -RoleName "AcrPush" `
+    -RoleName $pushRoleName `
     -Scope $AcrScope
   if ($acrPushCreated) {
-    Write-Host "  AcrPush granted to $AzureClientIdValue on $AcrNameValue."
+    Write-Host "  $pushRoleName granted to $AzureClientIdValue on $AcrNameValue."
   }
   else {
-    Write-Host "  AcrPush already assigned to $AzureClientIdValue on $AcrNameValue."
+    Write-Host "  $pushRoleName already assigned to $AzureClientIdValue on $AcrNameValue."
   }
 
   if (Test-WorkflowsRequireAcrReader) {
@@ -1682,6 +1709,7 @@ function Set-ApiStorageAuthMode {
 
 $acrLoginServer = ""
 $acrId = ""
+$acrRoleAssignmentMode = ""
 $acrPullIdentityId = ""
 $acrPullIdentityClientId = ""
 $acrPullIdentityPrincipalId = ""
@@ -1971,12 +1999,19 @@ if ($doAcr) {
 
   $acrLoginServer = az acr show --name $AcrName --resource-group $ResourceGroup --query loginServer -o tsv
   $acrId = az acr show --name $AcrName --resource-group $ResourceGroup --query id -o tsv --only-show-errors
+  try {
+    $acrRoleAssignmentMode = (az acr show --name $AcrName --resource-group $ResourceGroup --query roleAssignmentMode -o tsv --only-show-errors 2>$null) -replace "`r", ""
+  }
+  catch {
+    $acrRoleAssignmentMode = ""
+  }
 }
 
 Ensure-GitHubActionsAcrReleaseRbac `
   -AzureClientIdValue $AzureClientId `
   -AcrNameValue $AcrName `
-  -AcrScope $acrId
+  -AcrScope $acrId `
+  -AcrRoleAssignmentMode $acrRoleAssignmentMode
 
 $doLogAnalytics = Get-YesNo "Ensure Log Analytics workspace exists: ${LogAnalyticsWorkspaceName}?" $true
 if ($doLogAnalytics) {
@@ -2205,15 +2240,16 @@ if ($doManagedIdentity) {
   $jobControlIdentityPrincipalId = $jobControlIdentity.principalId
 
   if ($doAcr) {
-    $doAcrPullRole = Get-YesNo "Assign AcrPull role to identity on ACR?" $true
+    $acrPullRoleName = Get-AcrRepositoryRoleName -Access "Pull" -RoleAssignmentMode $acrRoleAssignmentMode
+    $doAcrPullRole = Get-YesNo "Assign $acrPullRoleName role to identity on ACR?" $true
     if ($doAcrPullRole) {
-      Write-Host "Ensuring AcrPull role assignment exists for identity on ACR..."
+      Write-Host "Ensuring $acrPullRoleName role assignment exists for identity on ACR..."
       $acrPullExisting = "0"
       try {
         $acrPullExisting = az role assignment list `
           --assignee-object-id $acrPullIdentityPrincipalId `
           --scope $acrId `
-          --query "[?roleDefinitionName=='AcrPull'] | length(@)" -o tsv --only-show-errors 2>$null
+          --query "[?roleDefinitionName=='$acrPullRoleName'] | length(@)" -o tsv --only-show-errors 2>$null
         if (-not $acrPullExisting) { $acrPullExisting = "0" }
       }
       catch {
@@ -2224,18 +2260,18 @@ if ($doManagedIdentity) {
         az role assignment create `
           --assignee-object-id $acrPullIdentityPrincipalId `
           --assignee-principal-type ServicePrincipal `
-          --role "AcrPull" `
+          --role $acrPullRoleName `
           --scope $acrId `
           --only-show-errors 1>$null
-        Write-Host "  AcrPull granted to $AcrPullIdentityName ($acrPullIdentityPrincipalId)"
+        Write-Host "  $acrPullRoleName granted to $AcrPullIdentityName ($acrPullIdentityPrincipalId)"
       }
       else {
-        Write-Host "  AcrPull already present for $AcrPullIdentityName ($acrPullIdentityPrincipalId)"
+        Write-Host "  $acrPullRoleName already present for $AcrPullIdentityName ($acrPullIdentityPrincipalId)"
       }
     }
   }
   else {
-    Write-Host "Skipping AcrPull role assignment (ACR not provisioned)."
+    Write-Host "Skipping ACR pull role assignment (ACR not provisioned)."
   }
 }
 
@@ -2349,7 +2385,8 @@ else {
 function Ensure-AcrPullRoleAssignment {
   param(
     [Parameter(Mandatory = $true)][string]$PrincipalId,
-    [Parameter(Mandatory = $true)][string]$Scope
+    [Parameter(Mandatory = $true)][string]$Scope,
+    [Parameter(Mandatory = $true)][string]$RoleName
   )
 
   if (-not $PrincipalId -or $PrincipalId -eq "None") {
@@ -2361,7 +2398,7 @@ function Ensure-AcrPullRoleAssignment {
     $existing = az role assignment list `
       --assignee $PrincipalId `
       --scope $Scope `
-      --query "[?roleDefinitionName=='AcrPull'] | length(@)" -o tsv --only-show-errors 2>$null
+      --query "[?roleDefinitionName=='$RoleName'] | length(@)" -o tsv --only-show-errors 2>$null
     if (-not $existing) { $existing = "0" }
   }
   catch {
@@ -2372,7 +2409,7 @@ function Ensure-AcrPullRoleAssignment {
     return $false
   }
 
-  az role assignment create --assignee $PrincipalId --role "AcrPull" --scope $Scope --only-show-errors 1>$null
+  az role assignment create --assignee $PrincipalId --role $RoleName --scope $Scope --only-show-errors 1>$null
   return $true
 }
 
@@ -2389,7 +2426,8 @@ if ($GrantAcrPullToAcaResources) {
   }
   else {
     Write-Host ""
-    Write-Host "Granting AcrPull on ACR to existing Container Apps + Jobs (best-effort)..."
+    $acrPullRoleName = Get-AcrRepositoryRoleName -Access "Pull" -RoleAssignmentMode $acrRoleAssignmentMode
+    Write-Host "Granting $acrPullRoleName on ACR to existing Container Apps + Jobs (best-effort)..."
     Write-Host "  ACR: $AcrName"
     Write-Host "  Scope: $acrId"
 
@@ -2408,9 +2446,9 @@ if ($GrantAcrPullToAcaResources) {
       try {
         $principalId = az containerapp show --name $name --resource-group $ResourceGroup --query identity.principalId -o tsv --only-show-errors
         if (-not [string]::IsNullOrWhiteSpace($principalId)) {
-          if (Ensure-AcrPullRoleAssignment -PrincipalId $principalId -Scope $acrId) {
+          if (Ensure-AcrPullRoleAssignment -PrincipalId $principalId -Scope $acrId -RoleName $acrPullRoleName) {
             $acrPullAssignmentsCreated += 1
-            Write-Host "  AcrPull granted (app): $name"
+            Write-Host "  $acrPullRoleName granted (app): $name"
           }
           else {
             $acrPullAssignmentsSkipped += 1
@@ -2418,7 +2456,7 @@ if ($GrantAcrPullToAcaResources) {
         }
       }
       catch {
-        Write-Warning "Failed to grant AcrPull (app '$name'): $($_.Exception.Message)"
+        Write-Warning "Failed to grant $acrPullRoleName (app '$name'): $($_.Exception.Message)"
       }
     }
 
@@ -2434,9 +2472,9 @@ if ($GrantAcrPullToAcaResources) {
       try {
         $principalId = az containerapp job show --name $name --resource-group $ResourceGroup --query identity.principalId -o tsv --only-show-errors
         if (-not [string]::IsNullOrWhiteSpace($principalId)) {
-          if (Ensure-AcrPullRoleAssignment -PrincipalId $principalId -Scope $acrId) {
+          if (Ensure-AcrPullRoleAssignment -PrincipalId $principalId -Scope $acrId -RoleName $acrPullRoleName) {
             $acrPullAssignmentsCreated += 1
-            Write-Host "  AcrPull granted (job): $name"
+            Write-Host "  $acrPullRoleName granted (job): $name"
           }
           else {
             $acrPullAssignmentsSkipped += 1
@@ -2444,11 +2482,11 @@ if ($GrantAcrPullToAcaResources) {
         }
       }
       catch {
-        Write-Warning "Failed to grant AcrPull (job '$name'): $($_.Exception.Message)"
+        Write-Warning "Failed to grant $acrPullRoleName (job '$name'): $($_.Exception.Message)"
       }
     }
 
-    Write-Host "AcrPull role assignment summary: created=$acrPullAssignmentsCreated skipped=$acrPullAssignmentsSkipped"
+    Write-Host "$acrPullRoleName role assignment summary: created=$acrPullAssignmentsCreated skipped=$acrPullAssignmentsSkipped"
   }
 }
 else {
