@@ -123,17 +123,39 @@ class FakeSchwabGateway:
         return {"configured": True, "connected": False}
 
 
+class ExplodingSchwabGateway:
+    def get_session_state(self) -> dict[str, Any]:
+        raise AssertionError("Kalshi refresh must not fall through to Schwab.")
+
+
+class FakeKalshiGateway:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def get_balance(self, *, environment: str, subaccount: int, subject: str | None) -> dict[str, Any]:
+        self.calls.append(
+            {
+                "environment": environment,
+                "subaccount": subaccount,
+                "subject": subject,
+            }
+        )
+        return {"balance": 123_45, "portfolio_value": 234_56, "updated_ts": 1_700_000_000}
+
+
 def _service(
     repo: FakeRepo,
     *,
     alpaca_gateway: FakeAlpacaGateway | None = None,
     schwab_gateway: FakeSchwabGateway | None = None,
+    kalshi_gateway: FakeKalshiGateway | None = None,
 ) -> BrokerAccountStatusRefreshService:
     return BrokerAccountStatusRefreshService(
         repo,  # type: ignore[arg-type]
         BrokerAccountStatusRefreshSettings(batch_size=10),
         alpaca_gateway=alpaca_gateway,  # type: ignore[arg-type]
         schwab_gateway=schwab_gateway,  # type: ignore[arg-type]
+        kalshi_gateway=kalshi_gateway,  # type: ignore[arg-type]
     )
 
 
@@ -172,6 +194,48 @@ def test_oauth_missing_session_is_saved_as_reconnect_required() -> None:
     saved_account = repo.saved[0]["account"]
     assert saved_account.capabilities.canReadAccount is False
     assert "Reconnect required" in str(saved_account.readinessReason)
+
+
+def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() -> None:
+    account = _account(
+        "kalshi-live-subaccount-0",
+        provider="kalshi",
+        environment="live",
+        can_read=False,
+    )
+    repo = FakeRepo([_record(account, provider_key="0")])
+    gateway = FakeKalshiGateway()
+    service = _service(
+        repo,
+        kalshi_gateway=gateway,
+        schwab_gateway=ExplodingSchwabGateway(),  # type: ignore[arg-type]
+    )
+
+    outcome = service.refresh_account("kalshi-live-subaccount-0")
+
+    assert outcome.status == "completed"
+    assert gateway.calls == [
+        {
+            "environment": "live",
+            "subaccount": 0,
+            "subject": "broker-account-refresh",
+        }
+    ]
+    saved = repo.saved[0]
+    assert "positions" not in saved
+    assert "orders" not in saved
+    saved_account = saved["account"]
+    assert saved_account.provider == "kalshi"
+    assert saved_account.readiness == "ready"
+    assert saved_account.cash == 123.45
+    assert saved_account.buyingPower == 123.45
+    assert saved_account.equity == 234.56
+    assert saved_account.freshness.balancesState == "fresh"
+    assert saved_account.freshness.positionsState == "unknown"
+    assert saved_account.freshness.ordersState == "unknown"
+    assert saved_account.capabilities.canReadAccount is True
+    assert saved_account.capabilities.canPreview is False
+    assert saved_account.capabilities.supportsEquities is False
 
 
 def test_refresh_lock_reports_in_progress_without_provider_call() -> None:

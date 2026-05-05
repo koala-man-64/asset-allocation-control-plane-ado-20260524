@@ -366,3 +366,41 @@ def test_renderer_converts_configured_secrets_to_key_vault_refs(tmp_path: Path) 
     assert secrets["backtest-pg-dsn"]["keyVaultUrl"] == key_vault_url
     assert secrets["backtest-pg-dsn"]["identity"] == runtime_identity
     assert "value" not in secrets["backtest-pg-dsn"]
+
+
+def test_renderer_converts_kalshi_secrets_to_key_vault_refs(tmp_path: Path) -> None:
+    template = _repo_root() / "deploy" / "app_api.yaml"
+    output = tmp_path / "rendered.yaml"
+    api_key_url = "https://kv.vault.azure.net/secrets/kalshi-api-key-id/version"
+    private_key_url = "https://kv.vault.azure.net/secrets/kalshi-private-key-pem/version"
+    runtime_identity = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/api-runtime"
+
+    result = _run_renderer(
+        template=template,
+        output=output,
+        extra_env=_template_env(
+            template,
+            overrides={
+                "AI_RELAY_ENABLED": "false",
+                "AI_RELAY_API_KEY": "",
+                "KALSHI_LIVE_API_KEY_ID": "",
+                "KALSHI_LIVE_PRIVATE_KEY_PEM": "",
+                "KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL": api_key_url,
+                "KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL": private_key_url,
+                "API_RUNTIME_IDENTITY_RESOURCE_ID": runtime_identity,
+            },
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr
+    doc = yaml.safe_load(output.read_text(encoding="utf-8"))
+    secrets = {
+        entry["name"]: entry
+        for entry in doc["properties"]["configuration"]["secrets"]
+    }
+    assert secrets["kalshi-live-api-key-id"]["keyVaultUrl"] == api_key_url
+    assert secrets["kalshi-live-api-key-id"]["identity"] == runtime_identity
+    assert "value" not in secrets["kalshi-live-api-key-id"]
+    assert secrets["kalshi-live-private-key-pem"]["keyVaultUrl"] == private_key_url
+    assert secrets["kalshi-live-private-key-pem"]["identity"] == runtime_identity
+    assert "value" not in secrets["kalshi-live-private-key-pem"]

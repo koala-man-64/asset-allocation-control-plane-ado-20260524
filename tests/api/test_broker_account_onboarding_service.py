@@ -28,6 +28,8 @@ class FakeTradeRepo:
     def __init__(self, states: dict[str, TradeAccountSeedState] | None = None) -> None:
         self.states = states or {}
         self.saved_account: TradeAccountSummary | None = None
+        self.saved_provider_account_key: str | None = None
+        self.saved_live_trading_allowed: bool | None = None
 
     def get_account_seed_state(self, account_id: str) -> TradeAccountSeedState | None:
         return self.states.get(account_id)
@@ -37,6 +39,8 @@ class FakeTradeRepo:
         created = current is None
         reenabled = current is not None and not current.enabled
         self.saved_account = account
+        self.saved_provider_account_key = provider_account_key
+        self.saved_live_trading_allowed = live_trading_allowed
         self.states[account.accountId] = TradeAccountSeedState(
             accountId=account.accountId,
             enabled=True,
@@ -141,12 +145,28 @@ class FakeETradeGateway:
         return self.payload
 
 
+class FakeKalshiGateway:
+    def __init__(self) -> None:
+        self.balance_calls: list[dict[str, Any]] = []
+
+    def get_balance(self, *, environment: str, subaccount: int, subject: str | None):
+        self.balance_calls.append(
+            {
+                "environment": environment,
+                "subaccount": subaccount,
+                "subject": subject,
+            }
+        )
+        return {"balance": 123_45, "portfolio_value": 234_56, "updated_ts": 1_700_000_000}
+
+
 def _service(
     *,
     repo: FakeTradeRepo | None = None,
     settings: TradeDeskSettings | None = None,
     alpaca_gateway: FakeAlpacaGateway | None = None,
     etrade_gateway: FakeETradeGateway | None = None,
+    kalshi_gateway: FakeKalshiGateway | None = None,
     refresh_service: FakeRefreshService | None = None,
 ) -> BrokerAccountOnboardingService:
     trade_repo = repo or FakeTradeRepo()
@@ -160,6 +180,7 @@ def _service(
         refresh_service=refresh_service or FakeRefreshService(),  # type: ignore[arg-type]
         alpaca_gateway=alpaca_gateway,
         etrade_gateway=etrade_gateway,
+        kalshi_gateway=kalshi_gateway,
     )
 
 
@@ -179,9 +200,99 @@ def test_alpaca_discovery_returns_onboardable_paper_candidate_with_posture() -> 
     assert response.discoveryStatus == "completed"
     candidate = response.candidates[0]
     assert candidate.suggestedAccountId == "alpaca-paper"
-    assert candidate.accountNumberMasked == "***6789"
+    assert candidate.accountNumberMasked is not None
+    assert candidate.accountNumberMasked.startswith("GEN-")
     assert candidate.canOnboard is True
     assert candidate.allowedExecutionPostures == ["monitor_only", "paper"]
+
+
+def test_kalshi_live_discovery_returns_configured_subaccount_with_generated_identity() -> None:
+    gateway = FakeKalshiGateway()
+    service = _service(kalshi_gateway=gateway)
+
+    response = service.list_candidates(
+        provider="kalshi",
+        environment="live",
+        actor="desk@example.com",
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "completed"
+    assert gateway.balance_calls == [
+        {
+            "environment": "live",
+            "subaccount": 0,
+            "subject": "desk@example.com",
+        }
+    ]
+    candidate = response.candidates[0]
+    assert candidate.suggestedAccountId == "kalshi-live-subaccount-0"
+    assert candidate.displayName == "Kalshi Live Subaccount 0"
+    assert candidate.accountNumberMasked == "GEN-0001"
+    assert candidate.canOnboard is True
+    assert candidate.allowedExecutionPostures == ["monitor_only"]
+    assert "does not support trade execution" in candidate.blockedExecutionPostureReasons["live"]
+
+
+def test_kalshi_discovery_rejects_non_live_environment() -> None:
+    service = _service(kalshi_gateway=FakeKalshiGateway())
+
+    response = service.list_candidates(
+        provider="kalshi",
+        environment="paper",
+        actor=None,
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "failed"
+    assert response.message is not None
+    assert "live environment" in response.message
+
+
+def test_onboard_kalshi_live_seeds_ready_row_without_fake_fresh_balances() -> None:
+    repo = FakeTradeRepo()
+    service = _service(repo=repo, kalshi_gateway=FakeKalshiGateway())
+    candidate = service.list_candidates(
+        provider="kalshi",
+        environment="live",
+        actor=None,
+        granted_roles=[],
+    ).candidates[0]
+
+    response = service.onboard_account(
+        BrokerAccountOnboardingRequest(
+            candidateId=candidate.candidateId,
+            provider="kalshi",
+            environment="live",
+            displayName="Kalshi Live Subaccount 0",
+            readiness="ready",
+            executionPosture="monitor_only",
+            initialRefresh=False,
+            reason="Seed Kalshi account operations visibility.",
+        ),
+        actor="desk@example.com",
+        request_id="request-1",
+        granted_roles=[],
+    )
+
+    assert response.created is True
+    assert repo.saved_provider_account_key == "0"
+    assert repo.saved_live_trading_allowed is True
+    assert repo.saved_account is not None
+    assert repo.saved_account.provider == "kalshi"
+    assert repo.saved_account.readiness == "ready"
+    assert repo.saved_account.capabilities.canReadAccount is True
+    assert repo.saved_account.capabilities.canReadPositions is False
+    assert repo.saved_account.capabilities.canPreview is False
+    assert repo.saved_account.capabilities.canSubmitLive is False
+    assert repo.saved_account.capabilities.supportsEquities is False
+    assert repo.saved_account.capabilities.readOnly is True
+    assert repo.saved_account.cash == 0
+    assert repo.saved_account.buyingPower == 0
+    assert repo.saved_account.equity == 0
+    assert repo.saved_account.freshness.balancesState == "unknown"
+    assert repo.saved_account.freshness.positionsState == "unknown"
+    assert repo.saved_account.freshness.ordersState == "unknown"
 
 
 def test_existing_enabled_account_is_not_onboardable() -> None:

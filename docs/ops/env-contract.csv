@@ -203,6 +203,8 @@ ALPACA_PAPER_API_KEY_ID_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional
 ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Alpaca paper secret key Container App secret.
 ALPACA_LIVE_API_KEY_ID_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Alpaca live API key id Container App secret.
 ALPACA_LIVE_SECRET_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Alpaca live secret key Container App secret.
+KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Kalshi live API key id Container App secret.
+KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Kalshi live private key PEM Container App secret.
 ETRADE_SANDBOX_CONSUMER_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the E*TRADE sandbox consumer key Container App secret.
 ETRADE_SANDBOX_CONSUMER_SECRET_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the E*TRADE sandbox consumer secret Container App secret.
 ETRADE_LIVE_CONSUMER_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the E*TRADE live consumer key Container App secret.

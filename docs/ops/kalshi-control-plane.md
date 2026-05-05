@@ -36,6 +36,10 @@ Optional controls:
 
 Store the private keys as PEM text. Escaped `\n` sequences are accepted and normalized back to real newlines before the key is loaded.
 
+For Container App deployment, `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL` and `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL` can point the existing `kalshi-live-api-key-id` and `kalshi-live-private-key-pem` Container App secrets at Azure Key Vault instead of passing literal secret values through GitHub Actions.
+
+Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+
 ## Auth Model
 
 Kalshi does not use OAuth for these routes. The API signs each authenticated request with RSA-PSS using:

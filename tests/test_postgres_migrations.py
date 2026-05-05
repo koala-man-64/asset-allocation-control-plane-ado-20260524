@@ -599,3 +599,26 @@ def test_strategy_publication_reconcile_migration_creates_durable_signal_table()
     assert "FOR UPDATE SKIP LOCKED" not in text
     assert "uq_core_runs_canonical_target_fingerprint_active" in text
     assert "GRANT SELECT, INSERT, UPDATE ON TABLE core.strategy_publication_reconcile_signals" in text
+
+
+def test_trade_account_kalshi_seed_support_migration_widens_provider_checks_and_adds_key_guard() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0049_trade_account_kalshi_seed_support.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE" not in text
+    assert "DROP TABLE" not in text
+    assert "trade_accounts_provider_check" in text
+    assert "trade_orders_provider_check" in text
+    assert "trade_desk_audit_events_provider_check" in text
+    assert "CHECK (provider IN ('alpaca', 'etrade', 'schwab', 'kalshi'))" in text
+    assert "uq_trade_accounts_provider_environment_key" in text
+    assert "ON core.trade_accounts (provider, environment, provider_account_key)" in text
+    assert "WHERE provider_account_key IS NOT NULL" in text

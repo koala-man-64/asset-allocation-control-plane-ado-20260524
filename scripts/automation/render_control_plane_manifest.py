@@ -48,6 +48,8 @@ _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "alpaca-paper-secret-key": "ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL",
     "alpaca-live-api-key-id": "ALPACA_LIVE_API_KEY_ID_KEY_VAULT_URL",
     "alpaca-live-secret-key": "ALPACA_LIVE_SECRET_KEY_KEY_VAULT_URL",
+    "kalshi-live-api-key-id": "KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL",
+    "kalshi-live-private-key-pem": "KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL",
     "etrade-sandbox-consumer-key": "ETRADE_SANDBOX_CONSUMER_KEY_KEY_VAULT_URL",
     "etrade-sandbox-consumer-secret": "ETRADE_SANDBOX_CONSUMER_SECRET_KEY_VAULT_URL",
     "etrade-live-consumer-key": "ETRADE_LIVE_CONSUMER_KEY_KEY_VAULT_URL",

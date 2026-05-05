@@ -34,6 +34,18 @@ Optional controls:
 - `SCHWAB_TRADING_REQUIRED_ROLES`
 - `SCHWAB_TRADING_ENABLED=true` only when preview, place, replace, and cancel should be allowed
 
+## Callback Registration
+
+Production API origin:
+
+- `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`
+
+Register this exact Schwab app callback URL:
+
+- `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/schwab/connect/callback`
+
+Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+
 ## Auth Flow
 
 Browser callback flow:

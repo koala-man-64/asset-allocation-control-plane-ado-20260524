@@ -78,6 +78,7 @@ def _operations_service(request: Request) -> BrokerAccountOperationsService:
         alpaca_gateway=getattr(request.app.state, "alpaca_gateway", None),
         etrade_gateway=getattr(request.app.state, "etrade_gateway", None),
         schwab_gateway=getattr(request.app.state, "schwab_gateway", None),
+        kalshi_gateway=getattr(request.app.state, "kalshi_gateway", None),
     )
     return BrokerAccountOperationsService(
         trade_repo,
@@ -112,6 +113,7 @@ def _onboarding_service(request: Request) -> BrokerAccountOnboardingService:
         alpaca_gateway=getattr(request.app.state, "alpaca_gateway", None),
         etrade_gateway=getattr(request.app.state, "etrade_gateway", None),
         schwab_gateway=getattr(request.app.state, "schwab_gateway", None),
+        kalshi_gateway=getattr(request.app.state, "kalshi_gateway", None),
     )
     operations_service = BrokerAccountOperationsService(
         trade_repo,
@@ -129,6 +131,7 @@ def _onboarding_service(request: Request) -> BrokerAccountOnboardingService:
         alpaca_gateway=getattr(request.app.state, "alpaca_gateway", None),
         etrade_gateway=getattr(request.app.state, "etrade_gateway", None),
         schwab_gateway=getattr(request.app.state, "schwab_gateway", None),
+        kalshi_gateway=getattr(request.app.state, "kalshi_gateway", None),
     )
 
 
@@ -196,7 +199,7 @@ async def list_broker_accounts(
 async def list_broker_account_onboarding_candidates(
     request: Request,
     response: Response,
-    provider: str = Query(..., pattern="^(alpaca|etrade|schwab)$"),
+    provider: str = Query(..., pattern="^(alpaca|etrade|schwab|kalshi)$"),
     environment: str = Query(..., pattern="^(paper|sandbox|live)$"),
     auth_context: AuthContext = Depends(require_account_policy_write_access),
 ) -> BrokerAccountOnboardingCandidateListResponse:

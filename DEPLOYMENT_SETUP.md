@@ -132,6 +132,8 @@ GitHub variables:
 - `KALSHI_TRADING_REQUIRED_ROLES`
 - `KALSHI_DEMO_BASE_URL`
 - `KALSHI_LIVE_BASE_URL`
+- `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL`
+- `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL`
 - `SERVICE_ACCOUNT_NAME`
 - `LOG_ANALYTICS_WORKSPACE_NAME`
 - `AZURE_STORAGE_ACCOUNT_NAME`
@@ -144,21 +146,23 @@ GitHub variables:
 2. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`.
 3. If the AI relay should be enabled, fill in `AI_RELAY_API_KEY` manually in `.env.web`, set `AI_RELAY_ENABLED=true`, and keep `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`.
 4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true` and `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`. Keep AI relay enabled and keyed first.
-5. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
-6. Validate release prerequisites when preparing to ship:
+5. For broker callback configuration, use production API origin `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`; register E*TRADE callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/etrade/connect/callback` and Schwab callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/schwab/connect/callback`.
+6. For broker credential migration, treat the downloaded credential file as source-only material for GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+7. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-github.ps1`.
+8. Validate release prerequisites when preparing to ship:
    - `powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate\validate_azure_permissions.ps1 -Scenario Release`
-7. Export contract artifacts:
+9. Export contract artifacts:
    - `python scripts/automation/export_contract_artifacts.py`
    - `python scripts/automation/run_quality_gate.py contract-artifacts`
-8. Run the repo test gates:
+10. Run the repo test gates:
    - `python -m pytest tests/test_env_contract.py tests/test_workflow_runtime_ownership.py tests/test_azure_provisioning_scripts.py -q`
    - `python -m pytest tests/api/test_ai_gateway_service.py tests/api/test_ai_chat_stream.py tests/api/test_config_js_contract.py tests/api/test_internal_endpoints.py tests/api/test_swagger_docs.py -q`
-9. Build the API image from `Dockerfile.asset_allocation_api`.
-10. Deploy a single control-plane Container App:
+11. Build the API image from `Dockerfile.asset_allocation_api`.
+12. Deploy a single control-plane Container App:
    - use `deploy/app_api.yaml` for the standard private-ingress deployment
    - treat `deploy/app_api_public.yaml` as break-glass only
    - use a manual `deploy-prod.yml` run with a successful `release.yml` run ID to deploy that release manifest digest
-10. Verify:
+13. Verify:
    - `/healthz`
    - `/readyz` returns `{"status":"ready"}`
    - `/config.js`
