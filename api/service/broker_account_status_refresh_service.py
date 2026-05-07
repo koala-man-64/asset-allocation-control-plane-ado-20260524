@@ -28,6 +28,7 @@ from api.service.kalshi_gateway import KalshiGateway
 from api.service.schwab_gateway import SchwabGateway
 from api.service.settings import BrokerAccountStatusRefreshSettings
 from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository, utc_now
+from schwab.notify_email import EmailConfigurationError, EmailNotifier
 
 logger = logging.getLogger("asset-allocation.api.broker_account_refresh")
 
@@ -294,7 +295,7 @@ class BrokerAccountStatusRefreshService:
                 elif account.provider == "etrade":
                     outcome = self._refresh_etrade(record, checked_at=started_at)
                 elif account.provider == "schwab":
-                    outcome = self._refresh_schwab(record, checked_at=started_at)
+                    outcome = self._refresh_schwab(record, checked_at=started_at, trigger=trigger)
                 elif account.provider == "kalshi":
                     outcome = self._refresh_kalshi(record, checked_at=started_at)
                 else:
@@ -488,6 +489,7 @@ class BrokerAccountStatusRefreshService:
         record: TradeAccountRecord,
         *,
         checked_at: datetime,
+        trigger: RefreshTrigger,
     ) -> BrokerAccountRefreshOutcome:
         if self._schwab_gateway is None:
             return self._save_unreadable_account(
@@ -504,10 +506,13 @@ class BrokerAccountStatusRefreshService:
                 message="Schwab credentials are not configured.",
             )
         if not session.get("connected"):
+            message = "Schwab OAuth session is not connected. Reconnect required."
+            if trigger == "reconnect":
+                message = self._start_schwab_auth_and_email(source="account_operations_reconnect")
             return self._save_unreadable_account(
                 record,
                 checked_at=checked_at,
-                message="Schwab OAuth session is not connected. Reconnect required.",
+                message=message,
                 reconnect_required=True,
             )
         if not record.providerAccountKey:
@@ -553,6 +558,35 @@ class BrokerAccountStatusRefreshService:
             message="Broker account refreshed.",
             refreshed=True,
         )
+
+    def _start_schwab_auth_and_email(self, *, source: str) -> str:
+        if self._schwab_gateway is None:
+            return "Schwab OAuth session is not connected. Reconnect required."
+        try:
+            pending = self._schwab_gateway.start_connect(subject="account-operations", source=source)
+        except Exception as exc:
+            return f"Schwab OAuth session is not connected. Failed to create authorization link: {_summarize_error(exc)}"
+        try:
+            notifier = EmailNotifier()
+            notifier.send_cloud_auth_link(
+                str(pending["authorize_url"]),
+                expires_at=str(pending.get("state_expires_at") or ""),
+            )
+            self._schwab_gateway.mark_connect_email_sent(
+                state=str(pending["state"]),
+                email_to=getattr(notifier, "to_address", None),
+            )
+        except EmailConfigurationError as exc:
+            return (
+                "Schwab OAuth session is not connected. Authorization link was created, "
+                f"but email is not configured: {_summarize_error(exc)}"
+            )
+        except Exception as exc:
+            return (
+                "Schwab OAuth session is not connected. Authorization link was created, "
+                f"but email delivery failed: {_summarize_error(exc)}"
+            )
+        return "Schwab OAuth session is not connected. A Schwab authorization link was emailed to the operator."
 
     def _refresh_kalshi(
         self,

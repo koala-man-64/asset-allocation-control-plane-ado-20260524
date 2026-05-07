@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import secrets
-import threading
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Callable, Mapping, Optional
@@ -16,6 +15,11 @@ from schwab.errors import (
     SchwabNotFoundError,
     SchwabRateLimitError,
     SchwabServerError,
+)
+from schwab.pending_auth import (
+    DEFAULT_PENDING_AUTH_TTL_SECONDS,
+    SchwabPendingAuthorization,
+    SchwabPendingAuthorizationRepository,
 )
 from schwab.token_store import StoredTokens, TokenStore
 
@@ -39,14 +43,6 @@ class SchwabGatewayAmbiguousWriteError(RuntimeError):
 
 
 @dataclass
-class _PendingAuthState:
-    state: str
-    subject: Optional[str]
-    created_at: datetime
-    expires_at: datetime
-
-
-@dataclass
 class _TokenState:
     access_token: str = ""
     refresh_token: str = ""
@@ -63,6 +59,17 @@ def _isoformat_or_none(value: Optional[datetime]) -> Optional[str]:
     if value is None:
         return None
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _connect_payload(pending: SchwabPendingAuthorization) -> dict[str, Any]:
+    response = {
+        "authorize_url": pending.authorize_url,
+        "state": pending.state,
+        "state_expires_at": _isoformat_or_none(pending.expires_at),
+    }
+    if pending.callback_url:
+        response["callback_url"] = pending.callback_url
+    return response
 
 
 def _strip_or_none(value: object) -> Optional[str]:
@@ -85,13 +92,20 @@ class SchwabGateway:
         client: Optional[SchwabClient] = None,
         token_store: Optional[TokenStore] = None,
         token_store_factory: Optional[Callable[[], TokenStore]] = None,
+        pending_authorizations: SchwabPendingAuthorizationRepository | None = None,
+        pending_auth_ttl_seconds: int | None = None,
     ) -> None:
         self._settings = settings
-        self._lock = threading.RLock()
-        self._pending_auth: dict[str, _PendingAuthState] = {}
         self._client = client or SchwabClient(self._build_config(settings))
         self._token_store = token_store
         self._token_store_factory = token_store_factory or TokenStore
+        self._pending_authorizations = pending_authorizations
+        ttl_seconds = (
+            pending_auth_ttl_seconds
+            if pending_auth_ttl_seconds is not None
+            else getattr(settings, "pending_auth_ttl_seconds", DEFAULT_PENDING_AUTH_TTL_SECONDS)
+        )
+        self._pending_auth_ttl = timedelta(seconds=max(60, int(ttl_seconds)))
 
     @staticmethod
     def _build_config(settings: SchwabSettings) -> SchwabConfig:
@@ -108,8 +122,13 @@ class SchwabGateway:
         except Exception:
             logger.debug("Schwab client close failed during shutdown.", exc_info=True)
 
-    def start_connect(self, *, subject: Optional[str]) -> dict[str, Any]:
+    def start_connect(self, *, subject: Optional[str], source: str = "api_connect_start") -> dict[str, Any]:
         now = _utc_now()
+        pending_authorizations = self._require_pending_authorizations()
+        active = pending_authorizations.get_active(now=now)
+        if active is not None:
+            return _connect_payload(active)
+
         state = secrets.token_urlsafe(24)
         try:
             authorize_url = self._client.build_authorization_url(state=state)
@@ -118,51 +137,38 @@ class SchwabGateway:
         except Exception as exc:
             raise SchwabError(f"Failed to build Schwab authorization URL: {exc}") from exc
 
-        pending = _PendingAuthState(
+        pending = pending_authorizations.create_or_return_active(
             state=state,
             subject=subject,
-            created_at=now,
-            expires_at=now + timedelta(minutes=5),
+            source=source,
+            callback_url=self._settings.callback_url,
+            authorize_url=authorize_url,
+            now=now,
+            ttl=self._pending_auth_ttl,
         )
-        with self._lock:
-            self._purge_expired_locked(now)
-            self._pending_auth[state] = pending
-
-        response = {
-            "authorize_url": authorize_url,
-            "state": state,
-            "state_expires_at": _isoformat_or_none(pending.expires_at),
-        }
-        if self._settings.callback_url:
-            response["callback_url"] = self._settings.callback_url
-        return response
+        return _connect_payload(pending)
 
     def complete_connect(self, *, code: str, state: str, subject: Optional[str]) -> dict[str, Any]:
         pending = self._pending_state(state=state)
         if pending.subject and subject and pending.subject != subject:
             raise SchwabGatewayValidationError("Schwab OAuth state belongs to a different authenticated subject.")
-        return self._finish_connect(code=code, state=state)
+        return self._finish_connect(code=code, pending=pending)
 
     def complete_connect_from_callback(self, *, code: str, state: Optional[str] = None) -> dict[str, Any]:
         pending = self._pending_callback_state(state=state)
-        return self._finish_connect(code=code, state=pending.state)
+        return self._finish_connect(code=code, pending=pending)
 
     def get_session_state(self) -> dict[str, Any]:
         now = _utc_now()
-        with self._lock:
-            self._purge_expired_locked(now)
-            pending_connect = bool(self._pending_auth)
-            pending_connect_expires_at = _isoformat_or_none(
-                min((entry.expires_at for entry in self._pending_auth.values()), default=None)
-            )
+        pending = self._pending_authorizations.get_active(now=now) if self._pending_authorizations else None
         stored = self._load_stored_tokens()
         token_state = self._token_state_from_stored(stored)
         connected = bool(token_state.access_token or token_state.refresh_token)
         return {
             "configured": bool(self._settings.client_id and self._settings.client_secret),
             "connected": connected,
-            "pending_connect": pending_connect,
-            "pending_connect_expires_at": pending_connect_expires_at,
+            "pending_connect": pending is not None,
+            "pending_connect_expires_at": _isoformat_or_none(pending.expires_at if pending else None),
             "has_access_token": bool(token_state.access_token),
             "has_refresh_token": bool(token_state.refresh_token),
             "token_expires_at": _isoformat_or_none(token_state.expires_at),
@@ -171,8 +177,8 @@ class SchwabGateway:
         }
 
     def disconnect(self) -> dict[str, Any]:
-        with self._lock:
-            self._pending_auth.clear()
+        if self._pending_authorizations is not None:
+            self._pending_authorizations.cancel_all(now=_utc_now())
         self._get_token_store().clear()
         return {"disconnected": True}
 
@@ -360,13 +366,21 @@ class SchwabGateway:
             call=lambda access_token: self._client.get_user_preference(access_token=access_token),
         )
 
-    def _finish_connect(self, *, code: str, state: str) -> dict[str, Any]:
+    def mark_connect_email_sent(self, *, state: str, email_to: str | None) -> None:
+        self._require_pending_authorizations().mark_email_sent(
+            state=_nonblank(state, "state"),
+            email_to=_strip_or_none(email_to),
+            now=_utc_now(),
+        )
+
+    def _finish_connect(self, *, code: str, pending: SchwabPendingAuthorization) -> dict[str, Any]:
         authorization_code = _nonblank(code, "code")
         tokens = self._client.exchange_authorization_code(authorization_code)
         now = _utc_now()
         self._get_token_store().save(tokens, obtained_at=now, refresh_token_obtained_at=now)
-        with self._lock:
-            self._pending_auth.pop(state, None)
+        consumed = self._require_pending_authorizations().consume(state=pending.state, now=now)
+        if consumed is None:
+            raise SchwabGatewayValidationError("The callback did not match an active Schwab authorization request.")
         stored = self._load_stored_tokens()
         token_state = self._token_state_from_stored(stored)
         return {
@@ -375,33 +389,24 @@ class SchwabGateway:
             "has_refresh_token": bool(token_state.refresh_token),
         }
 
-    def _pending_state(self, *, state: str) -> _PendingAuthState:
+    def _pending_state(self, *, state: str) -> SchwabPendingAuthorization:
         state_value = _nonblank(state, "state")
         now = _utc_now()
-        with self._lock:
-            self._purge_expired_locked(now)
-            pending = self._pending_auth.get(state_value)
+        pending = self._require_pending_authorizations().get_pending_by_state(state=state_value, now=now)
         if pending is None:
             raise SchwabGatewayValidationError("The callback did not match an active Schwab authorization request.")
         return pending
 
-    def _pending_callback_state(self, *, state: Optional[str]) -> _PendingAuthState:
+    def _pending_callback_state(self, *, state: Optional[str]) -> SchwabPendingAuthorization:
         state_value = _strip_or_none(state)
         if state_value:
             return self._pending_state(state=state_value)
 
         now = _utc_now()
-        with self._lock:
-            self._purge_expired_locked(now)
-            pending_states = list(self._pending_auth.values())
-        if len(pending_states) == 1:
-            return pending_states[0]
-        if not pending_states:
+        pending = self._require_pending_authorizations().get_active(now=now)
+        if pending is None:
             raise SchwabGatewayValidationError("The callback did not match an active Schwab authorization request.")
-        raise SchwabGatewayValidationError(
-            "Schwab callback omitted state while multiple authorization requests are pending. "
-            "Complete the connection manually with the state returned by connect/start."
-        )
+        return pending
 
     def _execute_read(
         self,
@@ -452,8 +457,8 @@ class SchwabGateway:
 
     def _access_token_for_read(self, *, subject: Optional[str]) -> str:
         now = _utc_now()
-        with self._lock:
-            self._purge_expired_locked(now)
+        if self._pending_authorizations is not None:
+            self._pending_authorizations.expire(now=now)
 
         stored = self._load_stored_tokens()
         if stored and stored.access_token and stored.access_expires_at > now:
@@ -488,7 +493,7 @@ class SchwabGateway:
                 locked.save_stored(replace(stored, obtained_at=epoch, expires_in=0))
 
     def _raise_reconnect_required(self, message: str, *, subject: Optional[str]) -> None:
-        connect_payload = self.start_connect(subject=subject)
+        connect_payload = self.start_connect(subject=subject, source="gateway_reconnect")
         payload = {
             "connect_required": True,
             "authorize_url": connect_payload["authorize_url"],
@@ -503,6 +508,11 @@ class SchwabGateway:
         if self._token_store is None:
             self._token_store = self._token_store_factory()
         return self._token_store
+
+    def _require_pending_authorizations(self) -> SchwabPendingAuthorizationRepository:
+        if self._pending_authorizations is None:
+            raise SchwabGatewayValidationError("Schwab pending OAuth store is not configured. Set POSTGRES_DSN.")
+        return self._pending_authorizations
 
     def _load_stored_tokens(self) -> StoredTokens | None:
         return self._get_token_store().load()
@@ -519,11 +529,6 @@ class SchwabGateway:
             connected_at=stored.refresh_token_obtained_at,
             refreshed_at=stored.obtained_at if stored.obtained_at != stored.refresh_token_obtained_at else None,
         )
-
-    def _purge_expired_locked(self, now: datetime) -> None:
-        expired_states = [state for state, pending in self._pending_auth.items() if pending.expires_at <= now]
-        for state in expired_states:
-            self._pending_auth.pop(state, None)
 
     @staticmethod
     def _require_order(order: Mapping[str, Any]) -> dict[str, Any]:

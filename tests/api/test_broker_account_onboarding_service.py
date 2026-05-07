@@ -160,12 +160,42 @@ class FakeKalshiGateway:
         return {"balance": 123_45, "portfolio_value": 234_56, "updated_ts": 1_700_000_000}
 
 
+class FakeSchwabGateway:
+    def __init__(self, *, connected: bool) -> None:
+        self.connected = connected
+        self.started: list[dict[str, str | None]] = []
+        self.email_marks: list[dict[str, str | None]] = []
+
+    def get_session_state(self):
+        return {"configured": True, "connected": self.connected}
+
+    def start_connect(self, *, subject: str | None, source: str):
+        self.started.append({"subject": subject, "source": source})
+        return {
+            "authorize_url": "https://schwab.example/authorize",
+            "state": "state-1",
+            "state_expires_at": "2026-05-07T12:10:00Z",
+        }
+
+    def mark_connect_email_sent(self, *, state: str, email_to: str | None):
+        self.email_marks.append({"state": state, "email_to": email_to})
+
+
+class FakeSchwabNotifier:
+    to_address = "operator@example.com"
+    links: list[dict[str, str | None]] = []
+
+    def send_cloud_auth_link(self, authorize_url: str, *, expires_at: str | None = None) -> None:
+        self.links.append({"authorize_url": authorize_url, "expires_at": expires_at})
+
+
 def _service(
     *,
     repo: FakeTradeRepo | None = None,
     settings: TradeDeskSettings | None = None,
     alpaca_gateway: FakeAlpacaGateway | None = None,
     etrade_gateway: FakeETradeGateway | None = None,
+    schwab_gateway: FakeSchwabGateway | None = None,
     kalshi_gateway: FakeKalshiGateway | None = None,
     refresh_service: FakeRefreshService | None = None,
 ) -> BrokerAccountOnboardingService:
@@ -180,7 +210,9 @@ def _service(
         refresh_service=refresh_service or FakeRefreshService(),  # type: ignore[arg-type]
         alpaca_gateway=alpaca_gateway,
         etrade_gateway=etrade_gateway,
+        schwab_gateway=schwab_gateway,
         kalshi_gateway=kalshi_gateway,
+        schwab_auth_notifier_factory=FakeSchwabNotifier,
     )
 
 
@@ -412,6 +444,31 @@ def test_etrade_discovery_requires_provider_account_key() -> None:
     assert response.candidates[0].state == "unavailable"
     assert response.candidates[0].canOnboard is False
     assert "provider account key" in str(response.candidates[0].stateReason)
+
+
+def test_schwab_discovery_starts_and_emails_auth_when_not_connected() -> None:
+    FakeSchwabNotifier.links = []
+    gateway = FakeSchwabGateway(connected=False)
+    service = _service(schwab_gateway=gateway)
+
+    response = service.list_candidates(
+        provider="schwab",
+        environment="live",
+        actor="desk@example.com",
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "not_connected"
+    assert response.candidates == []
+    assert "emailed" in str(response.message)
+    assert gateway.started == [{"subject": "desk@example.com", "source": "account_operations_onboarding"}]
+    assert gateway.email_marks == [{"state": "state-1", "email_to": "operator@example.com"}]
+    assert FakeSchwabNotifier.links == [
+        {
+            "authorize_url": "https://schwab.example/authorize",
+            "expires_at": "2026-05-07T12:10:00Z",
+        }
+    ]
 
 
 def test_onboard_disabled_account_reenables_and_audits_operator_reason() -> None:

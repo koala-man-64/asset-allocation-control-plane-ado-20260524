@@ -61,7 +61,7 @@ from api.service.notification_delivery import build_notification_delivery_client
 from api.service.openai_responses_gateway import OpenAIResponsesGateway
 from api.service.quiver_gateway import QuiverGateway
 from api.service.realtime_tickets import WebSocketTicketStore
-from api.service.schwab_gateway import SchwabGateway
+from api.service.schwab_runtime import build_schwab_gateway
 from api.service.settings import ServiceSettings
 from core.log_redaction import install_log_redaction, redact_text
 from core.trade_desk_repository import TradeDeskRepository
@@ -77,6 +77,7 @@ _REQUIRED_POSTGRES_READY_TABLES = (
     "core.trade_accounts",
     "core.broker_account_configurations",
     "core.broker_account_configuration_audit",
+    "core.schwab_oauth_pending_authorizations",
 )
 
 
@@ -236,7 +237,7 @@ def create_app() -> FastAPI:
         if not hasattr(app.state, "kalshi_gateway"):
             app.state.kalshi_gateway = KalshiGateway(settings.kalshi)
         if not hasattr(app.state, "schwab_gateway"):
-            app.state.schwab_gateway = SchwabGateway(settings.schwab)
+            app.state.schwab_gateway = build_schwab_gateway(settings)
         if not hasattr(app.state, "ai_relay_gateway"):
             app.state.ai_relay_gateway = OpenAIResponsesGateway(settings.ai_relay)
         if not hasattr(app.state, "notification_delivery_client"):

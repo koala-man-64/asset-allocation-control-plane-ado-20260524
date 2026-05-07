@@ -841,6 +841,7 @@ function Ensure-SchwabTokenRefreshJob {
     [Parameter(Mandatory = $true)][string]$Image,
     [Parameter(Mandatory = $true)][string]$StorageAccountNameValue,
     [string]$StorageConnectionString = "",
+    [string]$PostgresDsn = "",
     [string]$SchwabClientId = "",
     [string]$SchwabClientSecret = "",
     [string]$SchwabCallbackUrl = "",
@@ -850,13 +851,16 @@ function Ensure-SchwabTokenRefreshJob {
     [string]$GmailFromAddress = "rdprokes@gmail.com",
     [string]$SchwabNotifyTo = "rdprokes@gmail.com",
     [string]$SchwabTimeoutSeconds = "30",
+    [string]$SchwabPendingAuthTtlSeconds = "600",
     [string]$AcrLoginServerValue = "",
     [string]$AcrPullIdentityResourceId = "",
-    [string]$JobControlIdentityResourceId = ""
+    [string]$JobControlIdentityResourceId = "",
+    [string]$JobControlIdentityClientId = ""
   )
 
   $requiredValues = @{
-    AZURE_STORAGE_CONNECTION_STRING = $StorageConnectionString
+    AZURE_STORAGE_ACCOUNT_NAME       = $StorageAccountNameValue
+    POSTGRES_DSN                     = $PostgresDsn
     SCHWAB_CLIENT_ID                = $SchwabClientId
     SCHWAB_CLIENT_SECRET            = $SchwabClientSecret
     SCHWAB_APP_CALLBACK_URL         = $SchwabCallbackUrl
@@ -874,18 +878,20 @@ function Ensure-SchwabTokenRefreshJob {
   }
 
   $secretArgs = @(
-    "azure-storage-connection-string=$StorageConnectionString",
+    "backtest-pg-dsn=$PostgresDsn",
     "gmail-app-password=$GmailAppPassword",
     "schwab-client-id=$SchwabClientId",
     "schwab-client-secret=$SchwabClientSecret"
   )
   $jobEnvVars = @(
     "AZURE_STORAGE_ACCOUNT_NAME=$StorageAccountNameValue",
-    "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-connection-string",
+    "AZURE_CLIENT_ID=$JobControlIdentityClientId",
+    "POSTGRES_DSN=secretref:backtest-pg-dsn",
     "SCHWAB_CLIENT_ID=secretref:schwab-client-id",
     "SCHWAB_CLIENT_SECRET=secretref:schwab-client-secret",
     "SCHWAB_APP_CALLBACK_URL=$SchwabCallbackUrl",
     "SCHWAB_TIMEOUT_SECONDS=$SchwabTimeoutSeconds",
+    "SCHWAB_PENDING_AUTH_TTL_SECONDS=$SchwabPendingAuthTtlSeconds",
     "SCHWAB_TOKEN_STORE_CONTAINER=$SchwabTokenStoreContainer",
     "SCHWAB_TOKEN_STORE_BLOB_NAME=$SchwabTokenStoreBlobName",
     "GMAIL_FROM_ADDRESS=$GmailFromAddress",
@@ -2466,13 +2472,20 @@ if ($doManagedIdentity) {
 }
 
 if ($doManagedIdentity) {
-  if ($storageAccountId -and $apiRuntimeIdentityPrincipalId) {
+  $storageDataIdentities = @(
+    @{ Name = $ApiRuntimeIdentityName; PrincipalId = $apiRuntimeIdentityPrincipalId },
+    @{ Name = $JobControlIdentityName; PrincipalId = $jobControlIdentityPrincipalId }
+  )
+  foreach ($identity in $storageDataIdentities) {
+    if (-not $storageAccountId -or [string]::IsNullOrWhiteSpace([string]$identity.PrincipalId)) {
+      continue
+    }
     Write-Host ""
-    Write-Host "Ensuring API runtime identity can access storage data (Storage Blob Data Contributor)..."
+    Write-Host "Ensuring $($identity.Name) can access storage data (Storage Blob Data Contributor)..."
     $storageDataRuntimeExisting = "0"
     try {
       $storageDataRuntimeExisting = az role assignment list `
-        --assignee-object-id $apiRuntimeIdentityPrincipalId `
+        --assignee-object-id ([string]$identity.PrincipalId) `
         --scope $storageAccountId `
         --query "[?roleDefinitionName=='Storage Blob Data Contributor'] | length(@)" -o tsv --only-show-errors 2>$null
       if (-not $storageDataRuntimeExisting) { $storageDataRuntimeExisting = "0" }
@@ -2483,15 +2496,15 @@ if ($doManagedIdentity) {
 
     if ([int]$storageDataRuntimeExisting -eq 0) {
       az role assignment create `
-        --assignee-object-id $apiRuntimeIdentityPrincipalId `
+        --assignee-object-id ([string]$identity.PrincipalId) `
         --assignee-principal-type ServicePrincipal `
         --role "Storage Blob Data Contributor" `
         --scope $storageAccountId `
         --only-show-errors 1>$null
-      Write-Host "  Storage Blob Data Contributor granted to $ApiRuntimeIdentityName on $StorageAccountName."
+      Write-Host "  Storage Blob Data Contributor granted to $($identity.Name) on $StorageAccountName."
     }
     else {
-      Write-Host "  Storage Blob Data Contributor already assigned to $ApiRuntimeIdentityName on $StorageAccountName."
+      Write-Host "  Storage Blob Data Contributor already assigned to $($identity.Name) on $StorageAccountName."
     }
   }
 }
@@ -2512,6 +2525,8 @@ if ($doManagedIdentity) {
     if ([string]::IsNullOrWhiteSpace($schwabNotifyTo)) { $schwabNotifyTo = "rdprokes@gmail.com" }
     $schwabTimeoutSeconds = Get-EnvValue -Key "SCHWAB_TIMEOUT_SECONDS"
     if ([string]::IsNullOrWhiteSpace($schwabTimeoutSeconds)) { $schwabTimeoutSeconds = "30" }
+    $schwabPendingAuthTtlSeconds = Get-EnvValue -Key "SCHWAB_PENDING_AUTH_TTL_SECONDS"
+    if ([string]::IsNullOrWhiteSpace($schwabPendingAuthTtlSeconds)) { $schwabPendingAuthTtlSeconds = "600" }
 
     Ensure-SchwabTokenRefreshJob `
       -ResourceGroupName $ResourceGroup `
@@ -2520,6 +2535,7 @@ if ($doManagedIdentity) {
       -Image $schwabRefreshImage `
       -StorageAccountNameValue $StorageAccountName `
       -StorageConnectionString (Get-EnvValue -Key "AZURE_STORAGE_CONNECTION_STRING") `
+      -PostgresDsn (Get-EnvValue -Key "POSTGRES_DSN") `
       -SchwabClientId (Get-EnvValue -Key "SCHWAB_CLIENT_ID") `
       -SchwabClientSecret (Get-EnvValue -Key "SCHWAB_CLIENT_SECRET") `
       -SchwabCallbackUrl (Get-EnvValue -Key "SCHWAB_APP_CALLBACK_URL") `
@@ -2529,9 +2545,11 @@ if ($doManagedIdentity) {
       -GmailFromAddress $gmailFromAddress `
       -SchwabNotifyTo $schwabNotifyTo `
       -SchwabTimeoutSeconds $schwabTimeoutSeconds `
+      -SchwabPendingAuthTtlSeconds $schwabPendingAuthTtlSeconds `
       -AcrLoginServerValue $acrLoginServer `
       -AcrPullIdentityResourceId $acrPullIdentityId `
-      -JobControlIdentityResourceId $jobControlIdentityId
+      -JobControlIdentityResourceId $jobControlIdentityId `
+      -JobControlIdentityClientId $jobControlIdentityClientId
   }
 }
 

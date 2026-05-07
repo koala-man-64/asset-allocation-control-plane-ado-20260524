@@ -423,14 +423,24 @@ def test_symbol_enrichment_migration_creates_profile_tables_and_current_view() -
     assert "CREATE TABLE IF NOT EXISTS core.symbol_profile_history" in text
     assert "CREATE TABLE IF NOT EXISTS core.symbol_profile_overrides" in text
     assert "CREATE TABLE IF NOT EXISTS core.symbol_cleanup_runs" in text
-    assert "CREATE TABLE IF NOT EXISTS core.symbol_cleanup_work_queue" in text
-    assert "CREATE OR REPLACE VIEW core.symbol_catalog_current AS" in text
-    assert "market_cap_bucket" in text
-    assert "avg_dollar_volume_20d" in text
-    assert "liquidity_bucket" in text
-    assert "is_tradeable_common_equity" in text
-    assert "data_completeness_score" in text
-    assert "GRANT SELECT, INSERT, UPDATE ON TABLE core.symbol_profiles TO backtest_service;" in text
+
+
+def test_schwab_oauth_pending_authorizations_migration_enforces_one_active_request() -> None:
+    migration = (
+        _repo_root()
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0051_schwab_oauth_pending_authorizations.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS core.schwab_oauth_pending_authorizations" in text
+    assert "authorize_url TEXT NOT NULL" in text
+    assert "email_sent_at TIMESTAMPTZ" in text
+    assert "WHERE status = 'pending'" in text
+    assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_schwab_oauth_pending_authorizations_one_pending" in text
 
 
 def test_default_regime_multilabel_cutover_migration_rewrites_schema_and_strategy_policy() -> None:

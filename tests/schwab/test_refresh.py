@@ -60,6 +60,14 @@ class _Notifier:
         self.warnings.append(hours_remaining)
 
 
+class _AuthLinkSender:
+    def __init__(self) -> None:
+        self.sources: list[str] = []
+
+    def send_auth_link(self, *, source: str) -> None:
+        self.sources.append(source)
+
+
 def _oauth(access: str = "access", refresh: str = "refresh") -> SchwabOAuthTokens:
     return SchwabOAuthTokens(
         access_token=access,
@@ -129,11 +137,19 @@ def test_refresh_daemon_expired_refresh_token_returns_reauth_and_warns() -> None
     obtained = now - timedelta(days=8)
     store = _MemoryStore(_stored(obtained_at=obtained, refresh_obtained_at=obtained))
     notifier = _Notifier()
+    auth_link_sender = _AuthLinkSender()
 
-    rc = RefreshDaemon(store, lambda: _Client(_oauth()), notifier, now=lambda: now).run_once()
+    rc = RefreshDaemon(
+        store,
+        lambda: _Client(_oauth()),
+        notifier,
+        auth_link_sender=auth_link_sender,
+        now=lambda: now,
+    ).run_once()
 
     assert rc == 2
     assert notifier.warnings == [0]
+    assert auth_link_sender.sources == ["schwab_token_refresh:refresh_token_expired"]
     assert store.tokens is not None
     assert store.tokens.access_token == "access"
 
@@ -143,11 +159,35 @@ def test_refresh_daemon_auth_failure_returns_reauth_and_warns() -> None:
     obtained = now - timedelta(minutes=31)
     store = _MemoryStore(_stored(obtained_at=obtained, refresh_obtained_at=obtained))
     notifier = _Notifier()
+    auth_link_sender = _AuthLinkSender()
 
-    rc = RefreshDaemon(store, lambda: _Client(SchwabAuthError("expired")), notifier, now=lambda: now).run_once()
+    rc = RefreshDaemon(
+        store,
+        lambda: _Client(SchwabAuthError("expired")),
+        notifier,
+        auth_link_sender=auth_link_sender,
+        now=lambda: now,
+    ).run_once()
 
     assert rc == 2
     assert notifier.warnings == [0]
+    assert auth_link_sender.sources == ["schwab_token_refresh:schwab_auth_rejected_refresh"]
+
+
+def test_refresh_daemon_missing_token_store_sends_auth_link_and_exits_reauth() -> None:
+    now = datetime(2026, 5, 6, 22, 0, tzinfo=UTC)
+    auth_link_sender = _AuthLinkSender()
+
+    rc = RefreshDaemon(
+        _MemoryStore(None),
+        lambda: _Client(_oauth()),
+        _Notifier(),
+        auth_link_sender=auth_link_sender,
+        now=lambda: now,
+    ).run_once()
+
+    assert rc == 2
+    assert auth_link_sender.sources == ["schwab_token_refresh:missing_token_store"]
 
 
 def test_refresh_daemon_network_failure_is_transient_without_save() -> None:

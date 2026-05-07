@@ -13,6 +13,7 @@ from api.service.schwab_gateway import (
 from api.service.settings import SchwabSettings
 from schwab import SchwabHTTPResponse, SchwabOAuthTokens
 from schwab.errors import SchwabAuthError, SchwabError
+from schwab.pending_auth import InMemorySchwabPendingAuthorizationRepository
 from schwab.token_store import StoredTokens
 
 
@@ -147,13 +148,23 @@ def _stored_tokens(access: str = "access-token", refresh: str = "refresh-token")
 
 
 def _gateway_with_tokens(client: _FakeSchwabClient) -> SchwabGateway:
-    return SchwabGateway(_settings(), client=client, token_store=_FakeTokenStore(_stored_tokens()))  # type: ignore[arg-type]
+    return SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=_FakeTokenStore(_stored_tokens()),
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
 
 
 def test_start_and_complete_connect_validates_pending_state() -> None:
     client = _FakeSchwabClient()
     token_store = _FakeTokenStore()
-    gateway = SchwabGateway(_settings(), client=client, token_store=token_store)  # type: ignore[arg-type]
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=token_store,
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
 
     start = gateway.start_connect(subject="user-123")
 
@@ -169,7 +180,12 @@ def test_start_and_complete_connect_validates_pending_state() -> None:
 
 def test_callback_completion_accepts_missing_state_when_single_request_is_pending() -> None:
     client = _FakeSchwabClient()
-    gateway = SchwabGateway(_settings(), client=client, token_store=_FakeTokenStore())  # type: ignore[arg-type]
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=_FakeTokenStore(),
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
     gateway.start_connect(subject="user-123")
 
     complete = gateway.complete_connect_from_callback(code="auth-code")
@@ -179,17 +195,26 @@ def test_callback_completion_accepts_missing_state_when_single_request_is_pendin
     assert gateway.get_session_state()["pending_connect"] is False
 
 
-def test_callback_completion_rejects_missing_state_when_multiple_requests_are_pending() -> None:
-    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient(), token_store=_FakeTokenStore())  # type: ignore[arg-type]
-    gateway.start_connect(subject="user-123")
-    gateway.start_connect(subject="user-456")
+def test_start_connect_reuses_the_single_active_pending_request() -> None:
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=_FakeSchwabClient(),
+        token_store=_FakeTokenStore(),
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
+    first = gateway.start_connect(subject="user-123")
+    second = gateway.start_connect(subject="user-456")
 
-    with pytest.raises(SchwabGatewayValidationError, match="multiple authorization requests are pending"):
-        gateway.complete_connect_from_callback(code="auth-code")
+    assert second["state"] == first["state"]
 
 
 def test_complete_connect_rejects_missing_pending_state() -> None:
-    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient(), token_store=_FakeTokenStore())  # type: ignore[arg-type]
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=_FakeSchwabClient(),
+        token_store=_FakeTokenStore(),
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
 
     with pytest.raises(SchwabGatewayValidationError, match="active Schwab authorization request"):
         gateway.complete_connect(code="auth-code", state="missing-state", subject="user-123")
@@ -256,7 +281,12 @@ def test_place_order_returns_provider_write_metadata() -> None:
 
 def test_missing_session_builds_reconnect_payload() -> None:
     client = _FakeSchwabClient()
-    gateway = SchwabGateway(_settings(), client=client, token_store=_FakeTokenStore())  # type: ignore[arg-type]
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=_FakeTokenStore(),
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
 
     with pytest.raises(SchwabGatewaySessionExpiredError) as exc_info:
         gateway.get_account_numbers(subject="user-123")
@@ -270,7 +300,12 @@ def test_missing_session_builds_reconnect_payload() -> None:
 
 def test_disconnect_clears_shared_token_store() -> None:
     token_store = _FakeTokenStore(_stored_tokens())
-    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient(), token_store=token_store)  # type: ignore[arg-type]
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=_FakeSchwabClient(),
+        token_store=token_store,
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
 
     assert gateway.disconnect() == {"disconnected": True}
     assert token_store.cleared is True
