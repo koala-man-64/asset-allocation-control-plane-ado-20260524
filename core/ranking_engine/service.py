@@ -25,6 +25,7 @@ from core.strategy_repository import StrategyRepository
 from core.universe_repository import UniverseRepository
 
 logger = logging.getLogger(__name__)
+_SCREENER_COMPONENT_COLUMN_PREFIX = "ranking_component__"
 
 
 def preview_strategy_rankings(
@@ -140,6 +141,33 @@ def materialize_strategy_rankings(
         raise
 
 
+def compute_schema_rankings_for_screener(
+    dsn: str,
+    *,
+    ranking_schema: RankingSchemaConfig,
+    as_of_date: date,
+) -> pd.DataFrame:
+    table_specs = universe_service._load_gold_table_specs(dsn)
+    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
+    required_columns = _collect_required_columns(None, ranking_universe, ranking_schema)
+    frames = _load_table_frames(
+        dsn,
+        table_specs=table_specs,
+        required_columns=required_columns,
+        start_date=as_of_date,
+        end_date=as_of_date,
+    )
+    merged = _merge_frames(frames)
+    if merged.empty:
+        return _empty_rankings_dataframe(ranking_schema, include_components=True)
+
+    filtered = merged[_evaluate_universe_mask(merged, ranking_universe.root)].copy()
+    if filtered.empty:
+        return _empty_rankings_dataframe(ranking_schema, include_components=True)
+
+    return _score_rankings_dataframe(filtered, ranking_schema, include_components=True)
+
+
 def _load_strategy(dsn: str, strategy_name: str) -> dict[str, Any]:
     repo = StrategyRepository(dsn)
     strategy = repo.get_strategy(strategy_name)
@@ -213,14 +241,39 @@ def _compute_rankings_dataframe(
     frames = _load_table_frames(dsn, table_specs=table_specs, required_columns=required_columns, start_date=start_date, end_date=end_date)
     merged = _merge_frames(frames)
     if merged.empty:
-        return pd.DataFrame(columns=["date", "symbol", "score", "rank"])
+        return _empty_rankings_dataframe(ranking_schema)
 
     filtered = merged[
-        _evaluate_universe_mask(merged, strategy_universe.root) & _evaluate_universe_mask(merged, ranking_universe.root)
+        _evaluate_universe_mask(merged, strategy_universe.root)
+        & _evaluate_universe_mask(merged, ranking_universe.root)
     ].copy()
     if filtered.empty:
-        return pd.DataFrame(columns=["date", "symbol", "score", "rank"])
+        return _empty_rankings_dataframe(ranking_schema)
 
+    return _score_rankings_dataframe(filtered, ranking_schema)
+
+
+def _empty_rankings_dataframe(
+    ranking_schema: RankingSchemaConfig,
+    *,
+    include_components: bool = False,
+) -> pd.DataFrame:
+    columns = ["date", "symbol", "score", "rank"]
+    if include_components:
+        columns.extend(_ranking_component_column(index) for index, _group in enumerate(ranking_schema.groups))
+    return pd.DataFrame(columns=columns)
+
+
+def _ranking_component_column(index: int) -> str:
+    return f"{_SCREENER_COMPONENT_COLUMN_PREFIX}{index}"
+
+
+def _score_rankings_dataframe(
+    filtered: pd.DataFrame,
+    ranking_schema: RankingSchemaConfig,
+    *,
+    include_components: bool = False,
+) -> pd.DataFrame:
     group_scores: list[tuple[str, float, pd.Series]] = []
     required_factor_columns: list[pd.Series] = []
     for group in ranking_schema.groups:
@@ -233,11 +286,13 @@ def _compute_rankings_dataframe(
         filtered = filtered[required_mask].copy()
         group_scores = [(name, weight, series.loc[filtered.index]) for name, weight, series in group_scores]
         if filtered.empty:
-            return pd.DataFrame(columns=["date", "symbol", "score", "rank"])
+            return _empty_rankings_dataframe(ranking_schema, include_components=include_components)
 
     weighted_total = pd.Series(0.0, index=filtered.index)
     total_weight = 0.0
-    for _name, weight, series in group_scores:
+    for index, (_name, weight, series) in enumerate(group_scores):
+        if include_components:
+            filtered[_ranking_component_column(index)] = series
         weighted_total = weighted_total.add(series * weight, fill_value=0.0)
         total_weight += weight
     if total_weight <= 0:
@@ -246,11 +301,14 @@ def _compute_rankings_dataframe(
     filtered["score"] = _apply_transforms(filtered["score"], filtered["date"], ranking_schema.overallTransforms)
     filtered = filtered.dropna(subset=["score"]).copy()
     if filtered.empty:
-        return pd.DataFrame(columns=["date", "symbol", "score", "rank"])
+        return _empty_rankings_dataframe(ranking_schema, include_components=include_components)
 
     filtered = filtered.sort_values(["date", "score", "symbol"], ascending=[True, False, True]).reset_index(drop=True)
     filtered["rank"] = filtered.groupby("date").cumcount() + 1
-    return filtered[["date", "symbol", "score", "rank"]]
+    columns = ["date", "symbol", "score", "rank"]
+    if include_components:
+        columns.extend(_ranking_component_column(index) for index, _group in enumerate(ranking_schema.groups))
+    return filtered[columns]
 
 
 def _resolve_strategy_universe(dsn: str, strategy_config: StrategyConfig) -> UniverseDefinition:
@@ -276,12 +334,13 @@ def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> 
 
 
 def _collect_required_columns(
-    strategy_universe: UniverseDefinition,
+    strategy_universe: UniverseDefinition | None,
     ranking_universe: UniverseDefinition,
     ranking_schema: RankingSchemaConfig,
 ) -> dict[str, set[str]]:
     required: dict[str, set[str]] = {}
-    _collect_universe_columns(strategy_universe.root, required)
+    if strategy_universe is not None:
+        _collect_universe_columns(strategy_universe.root, required)
     _collect_universe_columns(ranking_universe.root, required)
     for group in ranking_schema.groups:
         for factor in group.factors:

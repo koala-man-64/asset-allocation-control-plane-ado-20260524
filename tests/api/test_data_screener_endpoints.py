@@ -147,6 +147,168 @@ async def test_screener_endpoint_returns_joined_snapshot(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
+async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.delenv("AZURE_CONTAINER_SILVER", raising=False)
+    monkeypatch.delenv("AZURE_CONTAINER_GOLD", raising=False)
+
+    symbols_df = pd.DataFrame(
+        [
+            {"symbol": "AAPL", "name": "Apple", "sector": "Tech", "industry": "Hardware", "country": "US", "is_optionable": True},
+            {"symbol": "MSFT", "name": "Microsoft", "sector": "Tech", "industry": "Software", "country": "US", "is_optionable": True},
+            {"symbol": "ZZZZ", "name": "No Rank Co", "sector": "Other", "industry": "Other", "country": "US", "is_optionable": False},
+        ]
+    )
+    market_df = pd.DataFrame(
+        [
+            {"symbol": "AAPL", "date": datetime(2025, 1, 2), "open": 187.0, "high": 190.0, "low": 185.0, "close": 189.0, "volume": 55_000_000, "return_1d": 0.02, "return_5d": 0.04, "vol_20d": 0.25, "drawdown_1y": -0.1, "atr_14d": 3.2, "gap_atr": 0.5, "sma_50d": 180.0, "sma_200d": 150.0, "trend_50_200": 0.2, "above_sma_50": 1, "bb_width_20d": 0.08, "compression_score": 0.3, "volume_z_20d": 1.1, "volume_pct_rank_252d": 0.9},
+            {"symbol": "MSFT", "date": datetime(2025, 1, 2), "open": 330.0, "high": 334.0, "low": 328.0, "close": 331.0, "volume": 24_000_000, "return_1d": -0.01, "return_5d": 0.01, "vol_20d": 0.18, "drawdown_1y": -0.05, "atr_14d": 2.1, "gap_atr": 0.2, "sma_50d": 330.0, "sma_200d": 310.0, "trend_50_200": 0.06, "above_sma_50": 0, "bb_width_20d": 0.05, "compression_score": 0.7, "volume_z_20d": -0.2, "volume_pct_rank_252d": 0.2},
+        ]
+    )
+
+    ranking_config = {
+        "universeConfigName": "core-us-equities",
+        "groups": [
+            {
+                "name": "Momentum",
+                "weight": 1,
+                "factors": [
+                    {
+                        "name": "return_5d",
+                        "table": "market_data",
+                        "column": "return_5d",
+                        "weight": 1,
+                        "direction": "desc",
+                        "missingValuePolicy": "zero",
+                        "transforms": [],
+                    }
+                ],
+                "transforms": [],
+            },
+            {
+                "name": "Liquidity",
+                "weight": 1,
+                "factors": [
+                    {
+                        "name": "volume_pct_rank_252d",
+                        "table": "market_data",
+                        "column": "volume_pct_rank_252d",
+                        "weight": 1,
+                        "direction": "desc",
+                        "missingValuePolicy": "zero",
+                        "transforms": [],
+                    }
+                ],
+                "transforms": [],
+            },
+        ],
+        "overallTransforms": [],
+    }
+
+    class FakeRankingRepository:
+        def __init__(self, _dsn: str) -> None:
+            pass
+
+        def get_ranking_schema_revision(self, name: str, version: int | None = None) -> Optional[dict[str, Any]]:
+            if name == "quality_momentum" and version == 2:
+                return {"name": name, "version": 2, "description": "", "config": ranking_config}
+            return None
+
+        def get_ranking_schema(self, name: str) -> Optional[dict[str, Any]]:
+            if name == "quality_momentum":
+                return {"name": name, "version": 2, "description": "", "config": ranking_config}
+            return None
+
+    def fake_compute_rankings(_dsn: str, *, ranking_schema: Any, as_of_date: Any) -> pd.DataFrame:
+        assert as_of_date.isoformat() == "2025-01-02"
+        assert [group.name for group in ranking_schema.groups] == ["Momentum", "Liquidity"]
+        return pd.DataFrame(
+            [
+                {"symbol": "MSFT", "rank": 1, "score": 0.91, "ranking_component__0": 0.88, "ranking_component__1": 0.94},
+                {"symbol": "AAPL", "rank": 2, "score": 0.73, "ranking_component__0": 0.81, "ranking_component__1": 0.65},
+            ]
+        )
+
+    monkeypatch.setattr("api.endpoints.data.connect", lambda _dsn: _FakeConn())
+    monkeypatch.setattr("api.endpoints.data._query_symbols", lambda _conn, *, q=None: symbols_df.copy())
+    monkeypatch.setattr("api.endpoints.data._query_postgres_market_snapshot", lambda _conn, _date: market_df.copy())
+    monkeypatch.setattr("api.endpoints.data.RankingRepository", FakeRankingRepository)
+    monkeypatch.setattr("api.endpoints.data.compute_schema_rankings_for_screener", fake_compute_rankings)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        resp = await client.get(
+            "/api/data/screener",
+            params={
+                "as_of": "2025-01-02",
+                "ranking_schema_name": "quality_momentum",
+                "ranking_schema_version": 2,
+                "sort": "ranking_score",
+                "direction": "desc",
+                "limit": 10,
+            },
+        )
+    assert resp.status_code == 200
+    payload: Dict[str, Any] = resp.json()
+    StockScreenerResponse.model_validate(payload)
+
+    assert payload["total"] == 2
+    assert payload["ranking"] == {
+        "schemaName": "quality_momentum",
+        "schemaVersion": 2,
+        "componentNames": ["Momentum", "Liquidity"],
+    }
+    assert payload["rows"][0]["symbol"] == "MSFT"
+    assert payload["rows"][0]["rankingRank"] == 1
+    assert payload["rows"][0]["rankingOverallScore"] == 0.91
+    assert payload["rows"][0]["rankingComponents"] == [
+        {"name": "Momentum", "score": 0.88},
+        {"name": "Liquidity", "score": 0.94},
+    ]
+    assert all(row["symbol"] != "ZZZZ" for row in payload["rows"])
+    assert payload["filters"]["ranking_schema_name"] == "quality_momentum"
+    assert payload["filters"]["ranking_schema_version"] == 2
+    assert payload["filters"]["sort"] == "ranking_score"
+
+
+@pytest.mark.asyncio
+async def test_screener_endpoint_rejects_missing_ranking_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    symbols_df = pd.DataFrame(
+        [{"symbol": "AAPL", "name": "Apple", "sector": "Tech", "industry": "Hardware", "country": "US", "is_optionable": True}]
+    )
+    market_df = pd.DataFrame(
+        [{"symbol": "AAPL", "date": datetime(2025, 1, 2), "open": 187.0, "high": 190.0, "low": 185.0, "close": 189.0, "volume": 55_000_000, "return_1d": 0.02}]
+    )
+
+    class EmptyRankingRepository:
+        def __init__(self, _dsn: str) -> None:
+            pass
+
+        def get_ranking_schema_revision(self, name: str, version: int | None = None) -> None:
+            return None
+
+        def get_ranking_schema(self, name: str) -> None:
+            return None
+
+    monkeypatch.setattr("api.endpoints.data.connect", lambda _dsn: _FakeConn())
+    monkeypatch.setattr("api.endpoints.data._query_symbols", lambda _conn, *, q=None: symbols_df.copy())
+    monkeypatch.setattr("api.endpoints.data._query_postgres_market_snapshot", lambda _conn, _date: market_df.copy())
+    monkeypatch.setattr("api.endpoints.data.RankingRepository", EmptyRankingRepository)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        resp = await client.get(
+            "/api/data/screener",
+            params={"as_of": "2025-01-02", "ranking_schema_name": "missing", "ranking_schema_version": 7},
+        )
+
+    assert resp.status_code == 404
+    assert "Ranking schema 'missing' version 7 not found" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_screener_endpoint_filters_before_pagination(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
     monkeypatch.setenv("AZURE_CONTAINER_SILVER", "test-container")

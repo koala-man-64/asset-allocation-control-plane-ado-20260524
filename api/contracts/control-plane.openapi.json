@@ -15907,6 +15907,71 @@
         "title": "StockScreenerFacets",
         "type": "object"
       },
+      "StockScreenerRankingComponent": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "StockScreenerRankingComponent",
+        "type": "object"
+      },
+      "StockScreenerRankingMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "componentNames": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Componentnames",
+            "type": "array"
+          },
+          "schemaName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schemaname"
+          },
+          "schemaVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schemaversion"
+          }
+        },
+        "title": "StockScreenerRankingMetadata",
+        "type": "object"
+      },
       "StockScreenerRequest": {
         "additionalProperties": false,
         "properties": {
@@ -16358,6 +16423,30 @@
             ],
             "title": "Q"
           },
+          "ranking_schema_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Schema Name"
+          },
+          "ranking_schema_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Schema Version"
+          },
           "sectors": {
             "anyOf": [
               {
@@ -16391,7 +16480,9 @@
               "bb_width_20d",
               "compression_score",
               "volume_z_20d",
-              "volume_pct_rank_252d"
+              "volume_pct_rank_252d",
+              "ranking_rank",
+              "ranking_score"
             ],
             "title": "Sort",
             "type": "string"
@@ -16438,6 +16529,16 @@
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
+          },
+          "ranking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StockScreenerRankingMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rows": {
             "items": {
@@ -16658,6 +16759,42 @@
               }
             ],
             "title": "Open"
+          },
+          "rankingComponents": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StockScreenerRankingComponent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingcomponents"
+          },
+          "rankingOverallScore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingoverallscore"
+          },
+          "rankingRank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rankingrank"
           },
           "return1d": {
             "anyOf": [
@@ -26395,6 +26532,43 @@
               "description": "Sort direction: asc|desc",
               "title": "Direction",
               "type": "string"
+            }
+          },
+          {
+            "description": "Ranking schema name to apply before screener filters.",
+            "in": "query",
+            "name": "ranking_schema_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ranking schema name to apply before screener filters.",
+              "title": "Ranking Schema Name"
+            }
+          },
+          {
+            "description": "Optional ranking schema revision.",
+            "in": "query",
+            "name": "ranking_schema_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional ranking schema revision.",
+              "title": "Ranking Schema Version"
             }
           },
           {

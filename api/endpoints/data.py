@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import json
 from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional, Sequence
 
@@ -16,6 +17,9 @@ from asset_allocation_runtime_common.market_data.delta_core import load_delta
 from asset_allocation_runtime_common.market_data.pipeline import DataPaths
 from asset_allocation_runtime_common.foundation.postgres import PostgresError, connect
 from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME
+from core.ranking_engine.contracts import RankingSchemaConfig
+from core.ranking_engine.service import compute_schema_rankings_for_screener
+from core.ranking_repository import RankingRepository
 from core.regime_repository import RegimeRepository
 
 from ..data_service import DataService
@@ -62,6 +66,8 @@ _SCREENER_SORT_COLUMNS = {
     "compression_score": "compression_score",
     "volume_z_20d": "volume_z_20d",
     "volume_pct_rank_252d": "volume_pct_rank_252d",
+    "ranking_rank": "ranking_rank",
+    "ranking_score": "ranking_score",
 }
 _SCREENER_NUMERIC_FILTER_COLUMNS = {
     "close": "close",
@@ -235,6 +241,27 @@ def _safe_numeric(value: object) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _json_number_or_none(value: object) -> Optional[float]:
+    numeric = _safe_numeric(value)
+    if numeric is None or pd.isna(numeric):
+        return None
+    return numeric
+
+
+def _ranking_component_column(index: int) -> str:
+    return f"ranking_component__{index}"
+
+
+def _ranking_schema_config_payload(value: object) -> dict[str, Any]:
+    if isinstance(value, str):
+        return json.loads(value)
+    if isinstance(value, dict):
+        return value
+    if hasattr(value, "model_dump"):
+        return value.model_dump(exclude_none=True)  # type: ignore[no-any-return]
+    return dict(value or {})  # type: ignore[arg-type]
 
 
 def _validate_ticker(value: Optional[str]) -> Optional[str]:
@@ -656,6 +683,8 @@ def _build_filter_echo(
     offset: int,
     sort: str,
     direction: str,
+    ranking_schema_name: Optional[str],
+    ranking_schema_version: Optional[int],
     sectors: Sequence[str],
     industries: Sequence[str],
     countries: Sequence[str],
@@ -673,6 +702,10 @@ def _build_filter_echo(
         "sort": sort,
         "direction": direction,
     }
+    if ranking_schema_name:
+        filters["ranking_schema_name"] = ranking_schema_name
+    if ranking_schema_version is not None:
+        filters["ranking_schema_version"] = int(ranking_schema_version)
     if sectors:
         filters["sectors"] = list(sectors)
     if industries:
@@ -743,6 +776,8 @@ def get_stock_screener(
         description="Sort key from the shared StockScreenerRequest contract.",
     ),
     direction: str = Query(default="desc", description="Sort direction: asc|desc"),
+    ranking_schema_name: Optional[str] = Query(default=None, description="Ranking schema name to apply before screener filters."),
+    ranking_schema_version: Optional[int] = Query(default=None, ge=1, description="Optional ranking schema revision."),
     sectors: Optional[str] = Query(default=None, description="Comma-separated sector filters."),
     industries: Optional[str] = Query(default=None, description="Comma-separated industry filters."),
     countries: Optional[str] = Query(default=None, description="Comma-separated country filters."),
@@ -813,6 +848,10 @@ def get_stock_screener(
     }
     _validate_numeric_bounds(numeric_filters)
 
+    selected_ranking_schema_name = _strip_or_none(ranking_schema_name)
+    if ranking_schema_version is not None and not selected_ranking_schema_name:
+        raise HTTPException(status_code=400, detail="ranking_schema_version requires ranking_schema_name.")
+
     sector_filters = _parse_csv_filter(sectors)
     industry_filters = _parse_csv_filter(industries)
     country_filters = _parse_csv_filter(countries)
@@ -864,6 +903,48 @@ def get_stock_screener(
     merged["has_gold"] = merged["return_1d"].notna().astype(int)
     universe_count = int(len(merged))
 
+    ranking_metadata: Optional[Dict[str, Any]] = None
+    ranking_component_columns: list[tuple[str, str]] = []
+    if selected_ranking_schema_name:
+        repo = RankingRepository(dsn)
+        schema_record = (
+            repo.get_ranking_schema_revision(selected_ranking_schema_name, version=ranking_schema_version)
+            if ranking_schema_version is not None
+            else repo.get_ranking_schema(selected_ranking_schema_name)
+        )
+        if not schema_record:
+            version_detail = f" version {ranking_schema_version}" if ranking_schema_version is not None else ""
+            raise HTTPException(status_code=404, detail=f"Ranking schema '{selected_ranking_schema_name}'{version_detail} not found.")
+        try:
+            ranking_schema = RankingSchemaConfig.model_validate(_ranking_schema_config_payload(schema_record.get("config") or {}))
+            ranked = compute_schema_rankings_for_screener(
+                dsn,
+                ranking_schema=ranking_schema,
+                as_of_date=resolved_date,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail=f"Ranking schema config is not valid JSON: {exc}") from exc
+        except Exception as exc:
+            logger.exception("Ranking-backed screener computation failed for schema '%s'.", selected_ranking_schema_name)
+            raise HTTPException(status_code=500, detail=f"Failed to compute ranking-backed screener: {exc}") from exc
+
+        component_names = [str(group.name) for group in ranking_schema.groups]
+        ranking_component_columns = [
+            (component_name, _ranking_component_column(index))
+            for index, component_name in enumerate(component_names)
+        ]
+        ranking_metadata = {
+            "schemaName": str(schema_record.get("name") or selected_ranking_schema_name),
+            "schemaVersion": int(schema_record.get("version") or ranking_schema_version or 1),
+            "componentNames": component_names,
+        }
+        ranked = ranked.rename(columns={"rank": "ranking_rank", "score": "ranking_score"})
+        ranked["symbol"] = ranked["symbol"].astype(str).str.upper()
+        ranking_columns = ["symbol", "ranking_rank", "ranking_score", *[column for _name, column in ranking_component_columns]]
+        merged = merged.merge(ranked[ranking_columns], on="symbol", how="inner")
+
     filtered = _apply_string_filter(merged, "sector", sector_filters)
     filtered = _apply_string_filter(filtered, "industry", industry_filters)
     filtered = _apply_string_filter(filtered, "country", country_filters)
@@ -876,6 +957,10 @@ def get_stock_screener(
         filtered = _apply_numeric_filter(filtered, column, minimum=minimum, maximum=maximum)
 
     sort_key = str(sort or "").strip()
+    if selected_ranking_schema_name and "sort" not in request.query_params:
+        sort_key = "ranking_score"
+    if sort_key in {"ranking_rank", "ranking_score"} and not selected_ranking_schema_name:
+        raise HTTPException(status_code=400, detail="ranking_rank and ranking_score sorts require ranking_schema_name.")
     col = _SCREENER_SORT_COLUMNS.get(sort_key, "volume")
     normalized_sort = sort_key if sort_key in _SCREENER_SORT_COLUMNS else "volume"
     normalized_direction = str(direction or "").strip().lower()
@@ -899,6 +984,8 @@ def get_stock_screener(
         offset=offset,
         sort=normalized_sort,
         direction=normalized_direction,
+        ranking_schema_name=selected_ranking_schema_name,
+        ranking_schema_version=ranking_schema_version,
         sectors=sector_filters,
         industries=industry_filters,
         countries=country_filters,
@@ -910,6 +997,16 @@ def get_stock_screener(
     )
 
     # JSON-safe conversion.
+    if ranking_component_columns:
+        page["rankingComponents"] = page.apply(
+            lambda row: [
+                {"name": name, "score": _json_number_or_none(row.get(column))}
+                for name, column in ranking_component_columns
+            ],
+            axis=1,
+        )
+        page = page.drop(columns=[column for _name, column in ranking_component_columns if column in page.columns])
+
     page = page.rename(
         columns={
             "is_optionable": "isOptionable",
@@ -929,6 +1026,8 @@ def get_stock_screener(
             "volume_pct_rank_252d": "volumePctRank252d",
             "has_silver": "hasSilver",
             "has_gold": "hasGold",
+            "ranking_rank": "rankingRank",
+            "ranking_score": "rankingOverallScore",
         }
     )
     page = page.astype(object).where(pd.notnull(page), None)
@@ -942,6 +1041,7 @@ def get_stock_screener(
             "rows": page.to_dict(orient="records"),
             "summary": summary,
             "facets": facets,
+            "ranking": ranking_metadata,
             "filters": filter_echo,
         }
     )
