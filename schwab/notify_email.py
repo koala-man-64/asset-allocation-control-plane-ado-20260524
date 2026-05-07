@@ -48,13 +48,26 @@ class EmailNotifier:
             ),
         )
 
+    def send_cloud_auth_link(self, authorize_url: str, *, expires_at: str | None = None) -> None:
+        expiry = f"\n\nThis link expires at {expires_at}." if expires_at else ""
+        self._send(
+            subject="Schwab authorization required",
+            body=(
+                "Open this Schwab authorization link on any browser, including your cellphone:\n\n"
+                f"{authorize_url}"
+                f"{expiry}\n\n"
+                "After Schwab login, the browser returns to the public OAuth callback app and stores the tokens."
+            ),
+        )
+
     def send_reauth_warning(self, hours_remaining: int) -> None:
         hours = max(0, int(hours_remaining))
         self._send(
             subject=f"Schwab refresh token expires in {hours}h",
             body=(
                 f"The Schwab refresh token expires in about {hours} hour(s).\n\n"
-                "Run `python -m schwab.bootstrap_token` on the operator laptop and complete Schwab consent."
+                "Use the Schwab authorization email from Account Operations or the refresh job to reconnect. "
+                "The local `python -m schwab.bootstrap_token` flow remains a break-glass fallback."
             ),
         )
 

@@ -55,6 +55,8 @@ properties:
       value: "${SCHWAB_CLIENT_ID}"
     - name: schwab-client-secret
       value: "${SCHWAB_CLIENT_SECRET}"
+    - name: gmail-app-password
+      value: "${GMAIL_APP_PASSWORD}"
     - name: ai-relay-api-key
       value: "${AI_RELAY_API_KEY}"
     - name: api-auth-session-secret-keys
@@ -202,6 +204,8 @@ properties:
         value: "${SCHWAB_TRADING_ENABLED}"
       - name: SCHWAB_TIMEOUT_SECONDS
         value: "${SCHWAB_TIMEOUT_SECONDS}"
+      - name: SCHWAB_PENDING_AUTH_TTL_SECONDS
+        value: "${SCHWAB_PENDING_AUTH_TTL_SECONDS}"
       - name: SCHWAB_REQUIRED_ROLES
         value: "${SCHWAB_REQUIRED_ROLES}"
       - name: SCHWAB_TRADING_REQUIRED_ROLES
@@ -214,6 +218,12 @@ properties:
         secretRef: schwab-client-id
       - name: SCHWAB_CLIENT_SECRET
         secretRef: schwab-client-secret
+      - name: GMAIL_FROM_ADDRESS
+        value: "${GMAIL_FROM_ADDRESS}"
+      - name: SCHWAB_REAUTH_NOTIFY_TO
+        value: "${SCHWAB_REAUTH_NOTIFY_TO}"
+      - name: GMAIL_APP_PASSWORD
+        secretRef: gmail-app-password
       - name: API_OIDC_ISSUER
         value: "${API_OIDC_ISSUER}"
       - name: API_OIDC_AUDIENCE

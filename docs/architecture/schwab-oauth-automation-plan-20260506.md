@@ -1,10 +1,12 @@
 # Schwab OAuth Automation — Implementation Plan
 
-**Status:** Approved, ready to implement
+**Status:** Superseded for cloud operation; local break-glass only
 **Branch:** `AA-SCHWAB-OAUTH-AUTOMATION-20260506`
 **Authored:** 2026-05-06
 **Owner:** rdprokes@gmail.com
 **Classification:** Local-only change. No shared cross-repo data contract is modified; `tokens.json` is consumed only by code in this repo (`schwab/*`, `scripts/ops/*`).
+
+Cloud Schwab OAuth completion now uses the dedicated public OAuth callback Container App documented in [docs/ops/schwab-control-plane.md](../ops/schwab-control-plane.md). The loopback/paste flow in this plan is retained only as local emergency recovery.
 
 ---
 

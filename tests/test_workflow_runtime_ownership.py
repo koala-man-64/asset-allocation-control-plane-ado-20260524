@@ -261,12 +261,18 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert 'expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"' in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
+    assert "OAUTH_CALLBACK_APP_NAME: ${{ vars.OAUTH_CALLBACK_APP_NAME || 'asset-allocation-oauth-callback' }}" in text
+    assert "OAUTH_CALLBACK_DEPLOY_MANIFEST: ${{ vars.OAUTH_CALLBACK_DEPLOY_MANIFEST || 'deploy/app_oauth_callback.yaml' }}" in text
+    assert "ENABLE_PUBLIC_OAUTH_CALLBACK: ${{ vars.ENABLE_PUBLIC_OAUTH_CALLBACK || 'false' }}" in text
     assert "ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}" in text
     assert "python scripts/automation/render_control_plane_manifest.py \\" in text
     assert '--template "${API_DEPLOY_MANIFEST}" \\' in text
+    assert '--template "${OAUTH_CALLBACK_DEPLOY_MANIFEST}" \\' in text
     assert 'Refusing public API ingress manifest without ALLOW_PUBLIC_API_INGRESS=true.' in text
     assert 'Unsupported API_DEPLOY_MANIFEST' in text
+    assert "Unsupported OAUTH_CALLBACK_DEPLOY_MANIFEST" in text
     assert "--output rendered-control-plane.yaml" in text
+    assert "--output rendered-oauth-callback.yaml" in text
     assert 'echo "Expected HTTP ${expected}, got ${actual}: $*" >&2' in text
     assert 'expect_status 200 "https://${fqdn}/config.js"' in text
     assert 'expect_status 401 "https://${fqdn}/api/openapi.json"' in text
@@ -296,6 +302,8 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "properties.latestReadyRevisionName" in text
     assert 'verification_mode="internal-smoke-job"' in text
     assert 'test "${actual_image}" = "${{ steps.inputs.outputs.image_digest }}"' in text
+    assert "- name: Apply OAuth callback app manifest" in text
+    assert 'az containerapp update --name "${OAUTH_CALLBACK_APP_NAME}"' in text
     assert "echo \"actual_image=${actual_image}\"" in text
     assert "- name: Dispatch verified control-plane release to jobs" in text
     assert "control_plane_released" in text
@@ -398,9 +406,13 @@ def test_deploy_workflow_includes_etrade_and_schwab_runtime_env_and_secrets() ->
     assert "SCHWAB_ENABLED: ${{ vars.SCHWAB_ENABLED || 'false' }}" in text
     assert "SCHWAB_TRADING_ENABLED: ${{ vars.SCHWAB_TRADING_ENABLED || 'false' }}" in text
     assert "SCHWAB_TIMEOUT_SECONDS: ${{ vars.SCHWAB_TIMEOUT_SECONDS || '30' }}" in text
+    assert "SCHWAB_PENDING_AUTH_TTL_SECONDS: ${{ vars.SCHWAB_PENDING_AUTH_TTL_SECONDS || '600' }}" in text
     assert "SCHWAB_TRADING_REQUIRED_ROLES: ${{ vars.SCHWAB_TRADING_REQUIRED_ROLES || 'AssetAllocation.Schwab.Trade' }}" in text
     assert "SCHWAB_CLIENT_ID: ${{ secrets.SCHWAB_CLIENT_ID }}" in text
     assert "SCHWAB_CLIENT_SECRET: ${{ secrets.SCHWAB_CLIENT_SECRET }}" in text
+    assert "GMAIL_FROM_ADDRESS: ${{ vars.GMAIL_FROM_ADDRESS }}" in text
+    assert "SCHWAB_REAUTH_NOTIFY_TO: ${{ vars.SCHWAB_REAUTH_NOTIFY_TO }}" in text
+    assert "GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}" in text
     assert "SCHWAB_ACCESS_TOKEN" not in text
     assert "SCHWAB_REFRESH_TOKEN" not in text
 
@@ -410,6 +422,7 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
     assert "API_PUBLIC_BASE_URL: ${{ vars.API_PUBLIC_BASE_URL }}" in text
     assert "ETRADE_CALLBACK_URL: ${{ vars.ETRADE_CALLBACK_URL }}" in text
     assert "SCHWAB_APP_CALLBACK_URL: ${{ vars.SCHWAB_APP_CALLBACK_URL }}" in text
+    assert "SCHWAB_PENDING_AUTH_TTL_SECONDS: ${{ vars.SCHWAB_PENDING_AUTH_TTL_SECONDS || '600' }}" in text
     assert "UI_AUTH_PROVIDER: ${{ vars.UI_AUTH_PROVIDER || 'oidc' }}" in text
     assert "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED: ${{ vars.UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED || 'false' }}" in text
     assert "UI_BREAK_GLASS_PASSWORD_ROLES: ${{ vars.UI_BREAK_GLASS_PASSWORD_ROLES }}" in text

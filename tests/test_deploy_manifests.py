@@ -41,7 +41,7 @@ def test_api_manifests_pin_single_always_on_replica() -> None:
 def test_deploy_root_contains_only_api_yaml_manifests() -> None:
     repo_root = _repo_root()
     manifest_names = {path.name for path in (repo_root / "deploy").glob("*.yaml")}
-    assert manifest_names == {"app_api.yaml", "app_api_public.yaml"}
+    assert manifest_names == {"app_api.yaml", "app_api_public.yaml", "app_oauth_callback.yaml"}
 
 
 def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
@@ -102,12 +102,16 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "SCHWAB_TRADING_ENABLED",
         "SCHWAB_APP_CALLBACK_URL",
         "SCHWAB_TIMEOUT_SECONDS",
+        "SCHWAB_PENDING_AUTH_TTL_SECONDS",
         "SCHWAB_REQUIRED_ROLES",
         "SCHWAB_TRADING_REQUIRED_ROLES",
         "SCHWAB_TOKEN_STORE_CONTAINER",
         "SCHWAB_TOKEN_STORE_BLOB_NAME",
         "SCHWAB_CLIENT_ID",
         "SCHWAB_CLIENT_SECRET",
+        "GMAIL_FROM_ADDRESS",
+        "SCHWAB_REAUTH_NOTIFY_TO",
+        "GMAIL_APP_PASSWORD",
         "AI_RELAY_ENABLED",
         "AI_RELAY_PROVIDER",
         "AI_RELAY_MODEL",
@@ -157,8 +161,10 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
     assert "etrade-live-consumer-secret" in _secret_names(private_doc)
     assert "schwab-client-id" in _secret_names(public_doc)
     assert "schwab-client-secret" in _secret_names(public_doc)
+    assert "gmail-app-password" in _secret_names(public_doc)
     assert "schwab-client-id" in _secret_names(private_doc)
     assert "schwab-client-secret" in _secret_names(private_doc)
+    assert "gmail-app-password" in _secret_names(private_doc)
     assert "schwab-access-token" not in _secret_names(public_doc)
     assert "schwab-refresh-token" not in _secret_names(public_doc)
     assert "schwab-access-token" not in _secret_names(private_doc)
@@ -208,3 +214,36 @@ def test_api_manifests_default_to_internal_parameterized_split_identity_runtime(
 
     assert private_doc["properties"]["configuration"]["ingress"]["external"] is False
     assert public_doc["properties"]["configuration"]["ingress"]["external"] is True
+
+
+def test_oauth_callback_manifest_is_the_only_intentional_external_callback_surface() -> None:
+    repo_root = _repo_root()
+    doc = _load_yaml(repo_root / "deploy" / "app_oauth_callback.yaml")
+
+    assert doc["name"] == "${OAUTH_CALLBACK_APP_NAME}"
+    assert doc["properties"]["configuration"]["ingress"]["external"] is True
+    assert doc["properties"]["configuration"]["ingress"]["allowInsecure"] is False
+
+    container = doc["properties"]["template"]["containers"][0]
+    assert container["name"] == "asset-allocation-oauth-callback"
+    assert container["args"] == [
+        "api.service.oauth_callback_app:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+    ]
+    env_names = {entry["name"] for entry in container["env"]}
+    assert {
+        "POSTGRES_DSN",
+        "SCHWAB_APP_CALLBACK_URL",
+        "SCHWAB_PENDING_AUTH_TTL_SECONDS",
+        "SCHWAB_TOKEN_STORE_CONTAINER",
+        "SCHWAB_TOKEN_STORE_BLOB_NAME",
+        "SCHWAB_CLIENT_ID",
+        "SCHWAB_CLIENT_SECRET",
+        "AZURE_STORAGE_ACCOUNT_NAME",
+        "AZURE_CLIENT_ID",
+    } <= env_names
+    assert "API_OIDC_ISSUER" not in env_names
+    assert "GMAIL_APP_PASSWORD" not in env_names

@@ -4,7 +4,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal, Mapping
+from typing import Any, Callable, Literal, Mapping
 
 from asset_allocation_contracts.broker_accounts import (
     BrokerAccountConfiguration,
@@ -33,6 +33,7 @@ from api.service.broker_account_status_refresh_service import BrokerAccountStatu
 from api.service.settings import TradeDeskSettings
 from core.broker_account_configuration_repository import BrokerAccountConfigurationRepository
 from core.trade_desk_repository import TradeDeskRepository, utc_now
+from schwab.notify_email import EmailConfigurationError, EmailNotifier
 
 Provider = Literal["alpaca", "etrade", "schwab", "kalshi"]
 Environment = Literal["paper", "sandbox", "live"]
@@ -189,6 +190,7 @@ class BrokerAccountOnboardingService:
         etrade_gateway: Any | None = None,
         schwab_gateway: Any | None = None,
         kalshi_gateway: Any | None = None,
+        schwab_auth_notifier_factory: Callable[[], EmailNotifier] | None = None,
     ) -> None:
         self._trade_repo = trade_repo
         self._configuration_repo = configuration_repo
@@ -200,6 +202,7 @@ class BrokerAccountOnboardingService:
         self._etrade_gateway = etrade_gateway
         self._schwab_gateway = schwab_gateway
         self._kalshi_gateway = kalshi_gateway
+        self._schwab_auth_notifier_factory = schwab_auth_notifier_factory or EmailNotifier
 
     def list_candidates(
         self,
@@ -456,7 +459,8 @@ class BrokerAccountOnboardingService:
         if not session.get("configured"):
             raise BrokerAccountOnboardingError(503, "Schwab credentials are not configured.")
         if not session.get("connected"):
-            raise BrokerAccountOnboardingError(424, "Schwab OAuth session is not connected.")
+            message = self._start_schwab_auth_and_email(actor=actor, source="account_operations_onboarding")
+            raise BrokerAccountOnboardingError(424, message)
 
         payload = self._schwab_gateway.get_account_numbers(subject=actor or "account-onboarding")
         accounts = _as_list(payload)
@@ -483,6 +487,35 @@ class BrokerAccountOnboardingService:
                 }
             )
         return rows
+
+    def _start_schwab_auth_and_email(self, *, actor: str | None, source: str) -> str:
+        try:
+            pending = self._schwab_gateway.start_connect(subject=actor, source=source)
+        except Exception as exc:
+            return f"Schwab OAuth session is not connected. Failed to create authorization link: {_summarize_error(exc)}"
+
+        try:
+            notifier = self._schwab_auth_notifier_factory()
+            notifier.send_cloud_auth_link(
+                str(pending["authorize_url"]),
+                expires_at=str(pending.get("state_expires_at") or ""),
+            )
+            self._schwab_gateway.mark_connect_email_sent(
+                state=str(pending["state"]),
+                email_to=getattr(notifier, "to_address", None),
+            )
+        except EmailConfigurationError as exc:
+            return (
+                "Schwab OAuth session is not connected. Authorization link was created, "
+                f"but email is not configured: {_summarize_error(exc)}"
+            )
+        except Exception as exc:
+            return (
+                "Schwab OAuth session is not connected. Authorization link was created, "
+                f"but email delivery failed: {_summarize_error(exc)}"
+            )
+
+        return "Schwab OAuth session is not connected. A Schwab authorization link was emailed to the operator."
 
     def _discover_kalshi(self, *, environment: Environment, actor: str | None) -> list[dict[str, Any]]:
         provider_environment = self._kalshi_provider_environment(environment)

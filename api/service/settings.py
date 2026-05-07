@@ -561,6 +561,7 @@ class SchwabSettings:
     trading_enabled: bool = False
     callback_url: Optional[str] = None
     timeout_seconds: float = 30.0
+    pending_auth_ttl_seconds: int = 600
     required_roles: list[str] = field(default_factory=list)
     trading_required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.Schwab.Trade"])
     client_id: Optional[str] = None
@@ -590,6 +591,12 @@ class SchwabSettings:
                 default=30.0,
                 minimum=1.0,
                 maximum=300.0,
+            ),
+            pending_auth_ttl_seconds=_get_optional_int(
+                "SCHWAB_PENDING_AUTH_TTL_SECONDS",
+                default=600,
+                minimum=60,
+                maximum=3600,
             ),
             required_roles=_split_csv(_get_optional_str("SCHWAB_REQUIRED_ROLES")),
             trading_required_roles=_split_csv(_get_optional_str("SCHWAB_TRADING_REQUIRED_ROLES"))

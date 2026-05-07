@@ -112,11 +112,31 @@ def test_token_store_rejects_malformed_json(monkeypatch: pytest.MonkeyPatch) -> 
         store.load()
 
 
-def test_token_store_requires_connection_string(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_token_store_requires_connection_string_or_account_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AZURE_STORAGE_CONNECTION_STRING", raising=False)
+    monkeypatch.delenv("AZURE_STORAGE_ACCOUNT_NAME", raising=False)
 
-    with pytest.raises(TokenStoreConfigurationError, match="AZURE_STORAGE_CONNECTION_STRING"):
+    with pytest.raises(TokenStoreConfigurationError, match="AZURE_STORAGE_CONNECTION_STRING or AZURE_STORAGE_ACCOUNT_NAME"):
         TokenStore()
+
+
+def test_token_store_accepts_managed_identity_account_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    class _BlobStorageClient:
+        def __init__(self, **kwargs) -> None:
+            captured.update(kwargs)
+            self.container_client = object()
+
+    monkeypatch.delenv("AZURE_STORAGE_CONNECTION_STRING", raising=False)
+    monkeypatch.setenv("AZURE_STORAGE_ACCOUNT_NAME", "storageacct")
+    monkeypatch.setattr("schwab.token_store.BlobStorageClient", _BlobStorageClient)
+
+    store = TokenStore()
+
+    assert store.account_name == "storageacct"
+    assert captured["account_name"] == "storageacct"
+    assert captured["connection_string"] is None
 
 
 def test_token_store_lease_contention_raises(monkeypatch: pytest.MonkeyPatch) -> None:

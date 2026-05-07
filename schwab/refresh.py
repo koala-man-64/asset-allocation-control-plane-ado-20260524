@@ -7,6 +7,7 @@ import logging
 import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from schwab.client import SchwabClient
 from schwab.config import SchwabConfig
@@ -28,6 +29,7 @@ class RefreshDaemon:
         token_store: TokenStore | None = None,
         schwab_client_factory: Callable[[], SchwabClient] | None = None,
         notifier: EmailNotifier | None = None,
+        auth_link_sender: "SchwabAuthLinkSender | None" = None,
         *,
         access_buffer_seconds: int = 60,
         refresh_warn_hours: int = 24,
@@ -36,6 +38,7 @@ class RefreshDaemon:
         self.token_store = token_store or TokenStore()
         self.schwab_client_factory = schwab_client_factory or self._default_client_factory
         self.notifier = notifier or EmailNotifier()
+        self.auth_link_sender = auth_link_sender
         self.access_buffer_seconds = int(access_buffer_seconds)
         self.refresh_warn_hours = int(refresh_warn_hours)
         self.now = now
@@ -45,12 +48,14 @@ class RefreshDaemon:
             with self.token_store.locked() as locked:
                 stored = locked.load()
                 if stored is None:
+                    self._send_auth_link_if_available(reason="missing_token_store")
                     self._log("reauth_required", reason="missing_token_store")
                     return 2
 
                 current_time = self._now()
                 if stored.refresh_expires_at <= current_time:
                     self._send_warning_if_due(locked, stored, hours_remaining=0, current_time=current_time)
+                    self._send_auth_link_if_available(reason="refresh_token_expired")
                     self._log("reauth_required", reason="refresh_token_expired")
                     return 2
 
@@ -94,6 +99,7 @@ class RefreshDaemon:
                 refreshed = client.refresh_access_token(stored.refresh_token)
         except SchwabAuthError:
             self._send_warning_if_due(locked, stored, hours_remaining=0, current_time=current_time)
+            self._send_auth_link_if_available(reason="schwab_auth_rejected_refresh")
             self._log("reauth_required", reason="schwab_auth_rejected_refresh")
             return None
 
@@ -139,6 +145,17 @@ class RefreshDaemon:
         locked.save_stored(stored.with_last_warning_sent_at(current_time))
         self._log("warning_sent", hours_remaining=hours_remaining)
 
+    def _send_auth_link_if_available(self, *, reason: str) -> None:
+        if self.auth_link_sender is None:
+            self._log("auth_link_skipped", reason=reason, detail="sender_not_configured")
+            return
+        try:
+            self.auth_link_sender.send_auth_link(source=f"schwab_token_refresh:{reason}")
+        except Exception as exc:
+            self._log("auth_link_failed", reason=reason, error_type=type(exc).__name__)
+            return
+        self._log("auth_link_sent", reason=reason)
+
     def _now(self) -> datetime:
         value = self.now()
         if value.tzinfo is None:
@@ -159,4 +176,9 @@ class RefreshDaemon:
         logger.info(json.dumps(sanitized, sort_keys=True, separators=(",", ":")))
 
 
-__all__ = ["RefreshDaemon", "utcnow"]
+class SchwabAuthLinkSender(Protocol):
+    def send_auth_link(self, *, source: str) -> None:
+        ...
+
+
+__all__ = ["RefreshDaemon", "SchwabAuthLinkSender", "utcnow"]

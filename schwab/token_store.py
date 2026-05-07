@@ -233,9 +233,9 @@ class TokenStore:
         self.blob_name = blob_name or os.environ.get("SCHWAB_TOKEN_STORE_BLOB_NAME") or DEFAULT_TOKEN_BLOB_NAME
         self.connection_string = connection_string or os.environ.get("AZURE_STORAGE_CONNECTION_STRING")
         self.account_name = account_name or os.environ.get("AZURE_STORAGE_ACCOUNT_NAME")
-        if client is None and not self.connection_string:
+        if client is None and not (self.connection_string or self.account_name):
             raise TokenStoreConfigurationError(
-                "AZURE_STORAGE_CONNECTION_STRING is required for the Schwab token store."
+                "AZURE_STORAGE_CONNECTION_STRING or AZURE_STORAGE_ACCOUNT_NAME is required for the Schwab token store."
             )
         self._client = client or BlobStorageClient(
             account_name=self.account_name,

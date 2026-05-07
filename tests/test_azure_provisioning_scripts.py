@@ -499,8 +499,12 @@ def test_shared_provisioner_configures_schwab_token_refresh_job() -> None:
     assert '"--cron-expression", "*/10 * * * *"' in text
     assert '"--args", "-m", "scripts.ops.schwab_refresh"' in text
     assert "SCHWAB_TOKEN_STORE_CONTAINER=$SchwabTokenStoreContainer" in text
-    assert "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-connection-string" in text
+    assert "POSTGRES_DSN=secretref:backtest-pg-dsn" in text
+    assert "AZURE_CLIENT_ID=$JobControlIdentityClientId" in text
+    assert "SCHWAB_PENDING_AUTH_TTL_SECONDS=$SchwabPendingAuthTtlSeconds" in text
+    assert "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-connection-string" not in text
     assert "GMAIL_APP_PASSWORD=secretref:gmail-app-password" in text
+    assert '@{ Name = $JobControlIdentityName; PrincipalId = $jobControlIdentityPrincipalId }' in text
     assert "Resolve-ControlPlaneRuntimeImage" in text
 
 
