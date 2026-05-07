@@ -37,6 +37,8 @@ _UI_PASSWORD_HASH_ENV_BLOCK = (
     "        secretRef: ui-shared-password-hash",
 )
 _OPTIONAL_SECRET_ENV_BINDINGS = {
+    "kalshi-demo-api-key-id": "KALSHI_DEMO_API_KEY_ID",
+    "kalshi-demo-private-key-pem": "KALSHI_DEMO_PRIVATE_KEY_PEM",
     "kalshi-live-api-key-id": "KALSHI_LIVE_API_KEY_ID",
     "kalshi-live-private-key-pem": "KALSHI_LIVE_PRIVATE_KEY_PEM",
 }
@@ -49,6 +51,8 @@ _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "alpaca-paper-secret-key": "ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL",
     "alpaca-live-api-key-id": "ALPACA_LIVE_API_KEY_ID_KEY_VAULT_URL",
     "alpaca-live-secret-key": "ALPACA_LIVE_SECRET_KEY_KEY_VAULT_URL",
+    "kalshi-demo-api-key-id": "KALSHI_DEMO_API_KEY_ID_KEY_VAULT_URL",
+    "kalshi-demo-private-key-pem": "KALSHI_DEMO_PRIVATE_KEY_PEM_KEY_VAULT_URL",
     "kalshi-live-api-key-id": "KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL",
     "kalshi-live-private-key-pem": "KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL",
     "etrade-sandbox-consumer-key": "ETRADE_SANDBOX_CONSUMER_KEY_KEY_VAULT_URL",

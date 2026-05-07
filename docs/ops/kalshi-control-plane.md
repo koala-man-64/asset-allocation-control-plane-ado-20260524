@@ -22,6 +22,7 @@ Deferred for v2:
 Set the following environment variables before using the routes:
 
 - `KALSHI_ENABLED=true`
+- `KALSHI_DEMO_API_KEY_ID` and `KALSHI_DEMO_PRIVATE_KEY_PEM` for paper account onboarding and demo portfolio reads
 - `KALSHI_LIVE_API_KEY_ID` and `KALSHI_LIVE_PRIVATE_KEY_PEM` for live authenticated routes
 
 Optional controls:
@@ -32,11 +33,12 @@ Optional controls:
 - `KALSHI_REQUIRED_ROLES`
 - `KALSHI_TRADING_REQUIRED_ROLES`
 - `KALSHI_TRADING_ENABLED=true` only when create, amend, and cancel should be allowed
+- `KALSHI_DEMO_BASE_URL` only for explicit paper/demo endpoint overrides
 - `KALSHI_LIVE_BASE_URL` only for explicit endpoint overrides
 
 Store the private keys as PEM text. Escaped `\n` sequences are accepted and normalized back to real newlines before the key is loaded.
 
-For Container App deployment, `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL` and `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL` can point the existing `kalshi-live-api-key-id` and `kalshi-live-private-key-pem` Container App secrets at Azure Key Vault instead of passing literal secret values through GitHub Actions.
+For Container App deployment, `KALSHI_DEMO_API_KEY_ID_KEY_VAULT_URL`, `KALSHI_DEMO_PRIVATE_KEY_PEM_KEY_VAULT_URL`, `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL`, and `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL` can point the existing Kalshi Container App secrets at Azure Key Vault instead of passing literal secret values through GitHub Actions.
 
 Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
@@ -54,7 +56,7 @@ The signed headers are:
 - `KALSHI-ACCESS-SIGNATURE`
 - `KALSHI-ACCESS-TIMESTAMP`
 
-Public market data routes still go through normal control-plane auth and the optional `KALSHI_REQUIRED_ROLES`, but they do not require exchange credentials. Authenticated portfolio and order routes require the live keypair.
+Public market data routes still go through normal control-plane auth and the optional `KALSHI_REQUIRED_ROLES`, but they do not require exchange credentials. Authenticated portfolio and order routes require a demo or live keypair matching the requested environment.
 
 ## Market And Portfolio Routes
 
@@ -77,7 +79,7 @@ Write routes:
 - `POST /api/providers/kalshi/orders/{order_id}/amend`
 - `DELETE /api/providers/kalshi/orders/{order_id}`
 
-All routes currently retain the `environment=demo|live` request field for compatibility, but deployed operator credentials are live-only. The control-plane keeps Kalshi’s provider-shaped fields intact instead of mapping them into the shared trade-desk contract surface.
+All provider routes retain the `environment=demo|live` request field. Broker account onboarding exposes Kalshi paper accounts through the shared `environment=paper` account contract and maps that to Kalshi `demo` provider calls internally. The control-plane keeps Kalshi's provider-shaped fields intact instead of mapping them into the shared trade-desk contract surface.
 
 ## Fixed-Point Handling
 

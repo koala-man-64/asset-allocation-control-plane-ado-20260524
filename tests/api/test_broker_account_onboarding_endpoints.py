@@ -155,11 +155,11 @@ async def test_kalshi_onboarding_candidates_route_accepts_provider(monkeypatch: 
         return BrokerAccountOnboardingCandidateListResponse(
             candidates=[
                 BrokerAccountOnboardingCandidate(
-                    candidateId="kalshi:live:123",
+                    candidateId="kalshi:paper:123",
                     provider=provider,
                     environment=environment,
-                    suggestedAccountId="kalshi-live-subaccount-0",
-                    displayName="Kalshi Live Subaccount 0",
+                    suggestedAccountId="kalshi-paper-subaccount-0",
+                    displayName="Kalshi Paper Subaccount 0",
                     accountNumberMasked="GEN-0001",
                     baseCurrency="USD",
                     allowedExecutionPostures=["monitor_only"],
@@ -175,12 +175,12 @@ async def test_kalshi_onboarding_candidates_route_accepts_provider(monkeypatch: 
     async with get_test_client(app) as client:
         response = await client.get(
             "/api/broker-accounts/onboarding/candidates",
-            params={"provider": "kalshi", "environment": "live"},
+            params={"provider": "kalshi", "environment": "paper"},
         )
 
     assert response.status_code == 200
-    assert observed == {"provider": "kalshi", "environment": "live"}
-    assert response.json()["candidates"][0]["suggestedAccountId"] == "kalshi-live-subaccount-0"
+    assert observed == {"provider": "kalshi", "environment": "paper"}
+    assert response.json()["candidates"][0]["suggestedAccountId"] == "kalshi-paper-subaccount-0"
 
 
 def test_broker_account_onboarding_openapi_includes_static_routes_before_account_route() -> None:

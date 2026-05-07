@@ -19,6 +19,8 @@ def _settings_with_live_only() -> KalshiSettings:
 def test_gateway_resolves_environment_specific_credentials() -> None:
     settings = KalshiSettings(
         enabled=True,
+        demo_api_key_id="demo-key",
+        demo_private_key_pem="demo-private-key",
         live_api_key_id="live-key",
         live_private_key_pem="live-private-key",
     )
@@ -27,8 +29,8 @@ def test_gateway_resolves_environment_specific_credentials() -> None:
     demo = gateway._provider_config_for("demo")
     live = gateway._provider_config_for("live")
 
-    assert demo.api_key_id is None
-    assert demo.private_key_pem is None
+    assert demo.api_key_id == "demo-key"
+    assert demo.private_key_pem == "demo-private-key"
     assert live.api_key_id == "live-key"
     assert live.private_key_pem == "live-private-key"
 

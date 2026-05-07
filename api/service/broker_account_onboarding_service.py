@@ -485,27 +485,28 @@ class BrokerAccountOnboardingService:
         return rows
 
     def _discover_kalshi(self, *, environment: Environment, actor: str | None) -> list[dict[str, Any]]:
-        if environment != "live":
-            raise BrokerAccountOnboardingError(400, "Kalshi account operations v1 supports the live environment.")
+        provider_environment = self._kalshi_provider_environment(environment)
         if self._kalshi_gateway is None:
             raise BrokerAccountOnboardingError(503, "Kalshi gateway is not initialized.")
 
         self._kalshi_gateway.get_balance(
-            environment="live",
+            environment=provider_environment,
             subaccount=0,
             subject=actor or "account-onboarding",
         )
+        account_environment_label = "Paper" if environment == "paper" else "Live"
         return [
             {
                 "providerAccountKey": "0",
-                "suggestedAccountId": "kalshi-live-subaccount-0",
-                "displayName": "Kalshi Live Subaccount 0",
+                "suggestedAccountId": f"kalshi-{environment}-subaccount-0",
+                "displayName": f"Kalshi {account_environment_label} Subaccount 0",
                 "accountNumberMasked": "GEN-0001",
                 "baseCurrency": "USD",
                 "providerKeyRequired": False,
                 "metadata": {
                     "provider": "kalshi",
                     "environment": environment,
+                    "providerEnvironment": provider_environment,
                     "subaccount": 0,
                     "accountNumberMasked": "GEN-0001",
                 },
@@ -593,8 +594,8 @@ class BrokerAccountOnboardingService:
 
         if provider == "kalshi":
             return allowed, {
-                "paper": "Kalshi account operations v1 is live balance visibility only.",
-                "sandbox": "Kalshi account operations v1 is live balance visibility only.",
+                "paper": "Kalshi account operations v1 supports balance visibility only; paper trade execution is not supported.",
+                "sandbox": "Kalshi account operations v1 supports paper and live environments.",
                 "live": "Kalshi account operations v1 does not support trade execution.",
             }
 
@@ -751,6 +752,14 @@ class BrokerAccountOnboardingService:
     @staticmethod
     def _candidate_id(provider: Provider, environment: Environment, account_id: str) -> str:
         return f"{provider}:{environment}:{_hash(account_id)}"
+
+    @staticmethod
+    def _kalshi_provider_environment(environment: Environment) -> Literal["demo", "live"]:
+        if environment == "paper":
+            return "demo"
+        if environment == "live":
+            return "live"
+        raise BrokerAccountOnboardingError(400, "Kalshi account operations v1 supports paper and live environments.")
 
     @staticmethod
     def _normalize_provider(provider: str) -> Provider:

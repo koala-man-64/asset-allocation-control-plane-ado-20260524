@@ -272,6 +272,8 @@ def test_renderer_omits_empty_kalshi_secret_bindings(tmp_path: Path) -> None:
                 "AI_RELAY_API_KEY": "",
                 "KALSHI_ENABLED": "false",
                 "KALSHI_TRADING_ENABLED": "false",
+                "KALSHI_DEMO_API_KEY_ID": "",
+                "KALSHI_DEMO_PRIVATE_KEY_PEM": "",
                 "KALSHI_LIVE_API_KEY_ID": "",
                 "KALSHI_LIVE_PRIVATE_KEY_PEM": "",
             },
@@ -288,8 +290,12 @@ def test_renderer_omits_empty_kalshi_secret_bindings(tmp_path: Path) -> None:
         entry["name"]
         for entry in doc["properties"]["template"]["containers"][0]["env"]
     }
+    assert "kalshi-demo-api-key-id" not in secrets
+    assert "kalshi-demo-private-key-pem" not in secrets
     assert "kalshi-live-api-key-id" not in secrets
     assert "kalshi-live-private-key-pem" not in secrets
+    assert "KALSHI_DEMO_API_KEY_ID" not in env_names
+    assert "KALSHI_DEMO_PRIVATE_KEY_PEM" not in env_names
     assert "KALSHI_LIVE_API_KEY_ID" not in env_names
     assert "KALSHI_LIVE_PRIVATE_KEY_PEM" not in env_names
     assert _manifest_env_value(output.read_text(encoding="utf-8"), "KALSHI_ENABLED") == "false"
@@ -431,6 +437,8 @@ def test_renderer_converts_configured_secrets_to_key_vault_refs(tmp_path: Path) 
 def test_renderer_converts_kalshi_secrets_to_key_vault_refs(tmp_path: Path) -> None:
     template = _repo_root() / "deploy" / "app_api.yaml"
     output = tmp_path / "rendered.yaml"
+    demo_api_key_url = "https://kv.vault.azure.net/secrets/kalshi-demo-api-key-id/version"
+    demo_private_key_url = "https://kv.vault.azure.net/secrets/kalshi-demo-private-key-pem/version"
     api_key_url = "https://kv.vault.azure.net/secrets/kalshi-api-key-id/version"
     private_key_url = "https://kv.vault.azure.net/secrets/kalshi-private-key-pem/version"
     runtime_identity = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/api-runtime"
@@ -443,6 +451,10 @@ def test_renderer_converts_kalshi_secrets_to_key_vault_refs(tmp_path: Path) -> N
             overrides={
                 "AI_RELAY_ENABLED": "false",
                 "AI_RELAY_API_KEY": "",
+                "KALSHI_DEMO_API_KEY_ID": "",
+                "KALSHI_DEMO_PRIVATE_KEY_PEM": "",
+                "KALSHI_DEMO_API_KEY_ID_KEY_VAULT_URL": demo_api_key_url,
+                "KALSHI_DEMO_PRIVATE_KEY_PEM_KEY_VAULT_URL": demo_private_key_url,
                 "KALSHI_LIVE_API_KEY_ID": "",
                 "KALSHI_LIVE_PRIVATE_KEY_PEM": "",
                 "KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL": api_key_url,
@@ -458,6 +470,12 @@ def test_renderer_converts_kalshi_secrets_to_key_vault_refs(tmp_path: Path) -> N
         entry["name"]: entry
         for entry in doc["properties"]["configuration"]["secrets"]
     }
+    assert secrets["kalshi-demo-api-key-id"]["keyVaultUrl"] == demo_api_key_url
+    assert secrets["kalshi-demo-api-key-id"]["identity"] == runtime_identity
+    assert "value" not in secrets["kalshi-demo-api-key-id"]
+    assert secrets["kalshi-demo-private-key-pem"]["keyVaultUrl"] == demo_private_key_url
+    assert secrets["kalshi-demo-private-key-pem"]["identity"] == runtime_identity
+    assert "value" not in secrets["kalshi-demo-private-key-pem"]
     assert secrets["kalshi-live-api-key-id"]["keyVaultUrl"] == api_key_url
     assert secrets["kalshi-live-api-key-id"]["identity"] == runtime_identity
     assert "value" not in secrets["kalshi-live-api-key-id"]

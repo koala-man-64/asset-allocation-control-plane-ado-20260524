@@ -234,19 +234,45 @@ def test_kalshi_live_discovery_returns_configured_subaccount_with_generated_iden
     assert "does not support trade execution" in candidate.blockedExecutionPostureReasons["live"]
 
 
-def test_kalshi_discovery_rejects_non_live_environment() -> None:
-    service = _service(kalshi_gateway=FakeKalshiGateway())
+def test_kalshi_paper_discovery_uses_demo_provider_environment() -> None:
+    gateway = FakeKalshiGateway()
+    service = _service(kalshi_gateway=gateway)
 
     response = service.list_candidates(
         provider="kalshi",
         environment="paper",
+        actor="desk@example.com",
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "completed"
+    assert gateway.balance_calls == [
+        {
+            "environment": "demo",
+            "subaccount": 0,
+            "subject": "desk@example.com",
+        }
+    ]
+    candidate = response.candidates[0]
+    assert candidate.suggestedAccountId == "kalshi-paper-subaccount-0"
+    assert candidate.displayName == "Kalshi Paper Subaccount 0"
+    assert candidate.allowedExecutionPostures == ["monitor_only"]
+    assert "paper trade execution is not supported" in candidate.blockedExecutionPostureReasons["paper"]
+
+
+def test_kalshi_discovery_rejects_sandbox_environment() -> None:
+    service = _service(kalshi_gateway=FakeKalshiGateway())
+
+    response = service.list_candidates(
+        provider="kalshi",
+        environment="sandbox",
         actor=None,
         granted_roles=[],
     )
 
     assert response.discoveryStatus == "failed"
     assert response.message is not None
-    assert "live environment" in response.message
+    assert "paper and live environments" in response.message
 
 
 def test_onboard_kalshi_live_seeds_ready_row_without_fake_fresh_balances() -> None:
@@ -293,6 +319,44 @@ def test_onboard_kalshi_live_seeds_ready_row_without_fake_fresh_balances() -> No
     assert repo.saved_account.freshness.balancesState == "unknown"
     assert repo.saved_account.freshness.positionsState == "unknown"
     assert repo.saved_account.freshness.ordersState == "unknown"
+
+
+def test_onboard_kalshi_paper_seeds_demo_row_without_live_trading_guard() -> None:
+    repo = FakeTradeRepo()
+    service = _service(repo=repo, kalshi_gateway=FakeKalshiGateway())
+    candidate = service.list_candidates(
+        provider="kalshi",
+        environment="paper",
+        actor=None,
+        granted_roles=[],
+    ).candidates[0]
+
+    response = service.onboard_account(
+        BrokerAccountOnboardingRequest(
+            candidateId=candidate.candidateId,
+            provider="kalshi",
+            environment="paper",
+            displayName="Kalshi Paper Subaccount 0",
+            readiness="ready",
+            executionPosture="monitor_only",
+            initialRefresh=False,
+            reason="Seed Kalshi paper account operations visibility.",
+        ),
+        actor="desk@example.com",
+        request_id="request-1",
+        granted_roles=[],
+    )
+
+    assert response.created is True
+    assert repo.saved_provider_account_key == "0"
+    assert repo.saved_live_trading_allowed is False
+    assert repo.saved_account is not None
+    assert repo.saved_account.accountId == "kalshi-paper-subaccount-0"
+    assert repo.saved_account.provider == "kalshi"
+    assert repo.saved_account.environment == "paper"
+    assert repo.saved_account.capabilities.canReadAccount is True
+    assert repo.saved_account.capabilities.canSubmitPaper is False
+    assert repo.saved_account.capabilities.readOnly is True
 
 
 def test_existing_enabled_account_is_not_onboardable() -> None:

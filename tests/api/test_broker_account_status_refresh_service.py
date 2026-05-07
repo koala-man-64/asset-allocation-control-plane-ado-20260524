@@ -238,6 +238,36 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     assert saved_account.capabilities.supportsEquities is False
 
 
+def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:
+    account = _account(
+        "kalshi-paper-subaccount-0",
+        provider="kalshi",
+        environment="paper",
+        can_read=False,
+    )
+    repo = FakeRepo([_record(account, provider_key="0")])
+    gateway = FakeKalshiGateway()
+    service = _service(repo, kalshi_gateway=gateway)
+
+    outcome = service.refresh_account("kalshi-paper-subaccount-0")
+
+    assert outcome.status == "completed"
+    assert gateway.calls == [
+        {
+            "environment": "demo",
+            "subaccount": 0,
+            "subject": "broker-account-refresh",
+        }
+    ]
+    saved_account = repo.saved[0]["account"]
+    assert saved_account.provider == "kalshi"
+    assert saved_account.environment == "paper"
+    assert saved_account.readiness == "ready"
+    assert saved_account.cash == 123.45
+    assert saved_account.capabilities.canSubmitPaper is False
+    assert saved_account.capabilities.readOnly is True
+
+
 def test_refresh_lock_reports_in_progress_without_provider_call() -> None:
     gateway = FakeAlpacaGateway()
     repo = FakeRepo([_record(_account())], lock_acquired=False)

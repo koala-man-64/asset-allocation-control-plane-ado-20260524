@@ -560,11 +560,11 @@ class BrokerAccountStatusRefreshService:
         *,
         checked_at: datetime,
     ) -> BrokerAccountRefreshOutcome:
-        if record.account.environment != "live":
+        if record.account.environment not in {"paper", "live"}:
             return self._save_unreadable_account(
                 record,
                 checked_at=checked_at,
-                message="Kalshi account operations v1 supports the live environment.",
+                message="Kalshi account operations v1 supports paper and live environments.",
             )
         if self._kalshi_gateway is None:
             return self._save_unreadable_account(
@@ -589,8 +589,9 @@ class BrokerAccountStatusRefreshService:
                 message="Configured Kalshi account has an invalid provider_account_key.",
             )
 
+        provider_environment = "demo" if record.account.environment == "paper" else "live"
         balance = self._kalshi_gateway.get_balance(
-            environment="live",
+            environment=provider_environment,
             subaccount=subaccount,
             subject="broker-account-refresh",
         )
