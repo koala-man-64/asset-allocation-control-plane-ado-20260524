@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional, Sequence
 
 import pandas as pd
+from asset_allocation_contracts.stock_screener import StockScreenerResponse
 from fastapi import APIRouter, HTTPException, Query, Request
 from asset_allocation_runtime_common.foundation.blob_storage import BlobStorageClient
 from api.service.dependencies import get_settings, validate_auth
@@ -629,23 +630,21 @@ def _coverage_count(df: pd.DataFrame, column: str) -> int:
     return int(_truthy_series(df[column]).sum())
 
 
-def _build_screener_summary(df: pd.DataFrame, *, universe_count: int) -> Dict[str, Any]:
+def _build_screener_summary(df: pd.DataFrame, *, universe_count: int, returned_count: int) -> Dict[str, Any]:
     total = int(len(df))
     silver = _coverage_count(df, "has_silver")
     gold = _coverage_count(df, "has_gold")
-    both = int((_truthy_series(df["has_silver"]) & _truthy_series(df["has_gold"])).sum()) if {"has_silver", "has_gold"}.issubset(df.columns) else 0
     return {
         "universeCount": int(universe_count),
-        "filteredCount": total,
+        "totalResultCount": total,
+        "returnedCount": int(returned_count),
         "coverage": {
-            "silverRows": silver,
-            "goldRows": gold,
-            "bothRows": both,
-            "silverPct": (silver / total) if total else 0.0,
-            "goldPct": (gold / total) if total else 0.0,
+            "total": total,
+            "withSilver": silver,
+            "withGold": gold,
+            "missingSilver": max(total - silver, 0),
+            "missingGold": max(total - gold, 0),
         },
-        "sectorCount": int(df["sector"].dropna().astype(str).str.strip().replace("", pd.NA).dropna().nunique()) if "sector" in df.columns else 0,
-        "countryCount": int(df["country"].dropna().astype(str).str.strip().replace("", pd.NA).dropna().nunique()) if "country" in df.columns else 0,
     }
 
 
@@ -732,7 +731,7 @@ def list_symbols(
     }
 
 
-@router.get("/screener")
+@router.get("/screener", response_model=StockScreenerResponse)
 def get_stock_screener(
     request: Request,
     q: Optional[str] = Query(default=None, description="Search string (symbol/name)"),
@@ -781,7 +780,7 @@ def get_stock_screener(
     max_volume_z_20d: Optional[float] = Query(default=None),
     min_volume_pct_rank_252d: Optional[float] = Query(default=None),
     max_volume_pct_rank_252d: Optional[float] = Query(default=None),
-) -> Dict[str, Any]:
+) -> StockScreenerResponse:
     """
     Daily stock screener snapshot combining:
       - Postgres: symbol metadata and Gold market snapshot when available.
@@ -887,16 +886,11 @@ def get_stock_screener(
 
     total = int(len(filtered))
     page = filtered.iloc[int(offset) : int(offset) + int(limit)].copy()
-    summary = _build_screener_summary(filtered, universe_count=universe_count)
+    summary = _build_screener_summary(filtered, universe_count=universe_count, returned_count=len(page))
     facets = {
         "sectors": _facet_buckets(filtered, "sector"),
         "industries": _facet_buckets(filtered, "industry"),
         "countries": _facet_buckets(filtered, "country"),
-        "coverage": {
-            "silverRows": summary["coverage"]["silverRows"],
-            "goldRows": summary["coverage"]["goldRows"],
-            "bothRows": summary["coverage"]["bothRows"],
-        },
     }
     filter_echo = _build_filter_echo(
         q=q,
@@ -939,16 +933,18 @@ def get_stock_screener(
     )
     page = page.astype(object).where(pd.notnull(page), None)
 
-    return {
-        "asOf": resolved_date.isoformat(),
-        "total": total,
-        "limit": int(limit),
-        "offset": int(offset),
-        "rows": page.to_dict(orient="records"),
-        "summary": summary,
-        "facets": facets,
-        "filters": filter_echo,
-    }
+    return StockScreenerResponse.model_validate(
+        {
+            "asOf": resolved_date.isoformat(),
+            "total": total,
+            "limit": int(limit),
+            "offset": int(offset),
+            "rows": page.to_dict(orient="records"),
+            "summary": summary,
+            "facets": facets,
+            "filters": filter_echo,
+        }
+    )
 
 
 @router.get("/adls/tree")

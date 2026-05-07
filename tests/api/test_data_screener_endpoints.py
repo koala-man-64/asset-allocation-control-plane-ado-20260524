@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 import pandas as pd
 import pytest
+from asset_allocation_contracts.stock_screener import StockScreenerResponse
 
 from api.service.app import create_app
 from tests.api._client import get_test_client
@@ -111,6 +112,7 @@ async def test_screener_endpoint_returns_joined_snapshot(monkeypatch: pytest.Mon
         )
     assert resp.status_code == 200
     payload: Dict[str, Any] = resp.json()
+    StockScreenerResponse.model_validate(payload)
 
     assert payload["asOf"] == "2025-01-02"
     assert payload["total"] == 3
@@ -131,10 +133,15 @@ async def test_screener_endpoint_returns_joined_snapshot(monkeypatch: pytest.Mon
     assert missing["hasSilver"] == 0
     assert missing["hasGold"] == 0
     assert payload["summary"]["universeCount"] == 3
-    assert payload["summary"]["filteredCount"] == 3
-    assert payload["summary"]["coverage"]["silverRows"] == 2
-    assert payload["summary"]["coverage"]["goldRows"] == 2
+    assert payload["summary"]["totalResultCount"] == 3
+    assert payload["summary"]["returnedCount"] == 3
+    assert payload["summary"]["coverage"]["total"] == 3
+    assert payload["summary"]["coverage"]["withSilver"] == 2
+    assert payload["summary"]["coverage"]["withGold"] == 2
+    assert payload["summary"]["coverage"]["missingSilver"] == 1
+    assert payload["summary"]["coverage"]["missingGold"] == 1
     assert {"value": "Tech", "count": 2} in payload["facets"]["sectors"]
+    assert "coverage" not in payload["facets"]
     assert payload["filters"]["as_of"] == "2025-01-02"
     assert payload["filters"]["sort"] == "return_1d"
 
@@ -208,10 +215,11 @@ async def test_screener_endpoint_filters_before_pagination(monkeypatch: pytest.M
         )
     assert resp.status_code == 200
     payload: Dict[str, Any] = resp.json()
+    StockScreenerResponse.model_validate(payload)
 
     assert payload["total"] == 1
     assert payload["rows"][0]["symbol"] == "AAPL"
-    assert payload["facets"]["coverage"]["goldRows"] == 1
+    assert payload["summary"]["coverage"]["withGold"] == 1
     assert payload["filters"]["sectors"] == ["Tech"]
     assert payload["filters"]["has_gold"] is True
     assert payload["filters"]["min_return_5d"] == 0.02
