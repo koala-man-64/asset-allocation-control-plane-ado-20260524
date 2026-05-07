@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 import httpx
+from dotenv import load_dotenv
 
 from schwab.client import SchwabClient, SchwabOAuthTokens
 from schwab.local_env import load_schwab_config
@@ -55,6 +56,7 @@ def bootstrap_tokens_via_loopback(
     notifier: EmailNotifier | None = None,
 ) -> SchwabBootstrapResult:
     env_path, config = load_schwab_config(env_file)
+    _load_runtime_env(env_path)
     store = token_store or TokenStore()
     listener = (listener_factory or LoopbackCallbackListener)()
     with SchwabClient(config, http_client=http_client) as client:
@@ -118,6 +120,10 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _load_runtime_env(env_path: Path) -> None:
+    load_dotenv(env_path, override=True)
+
+
 def _save_tokens(token_store: TokenStore, tokens: SchwabOAuthTokens) -> None:
     now = _utc_now()
     token_store.save(tokens, obtained_at=now, refresh_token_obtained_at=now)
@@ -129,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         env_path, config = load_schwab_config(args.env_file)
+        _load_runtime_env(env_path)
         with SchwabClient(config) as client:
             authorization_url = client.build_authorization_url(state=args.state)
 
