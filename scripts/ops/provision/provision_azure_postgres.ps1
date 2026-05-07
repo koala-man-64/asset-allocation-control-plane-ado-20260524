@@ -25,7 +25,9 @@ param(
   [ValidateSet("", "Burstable", "GeneralPurpose", "MemoryOptimized")]
   [string]$Tier = "",
   [ValidateRange(32, 16384)]
-  [int]$StorageSizeGiB = 32,
+  [int]$StorageSizeGiB = 256,
+  [ValidateSet("Disabled", "Enabled")]
+  [string]$StorageAutoGrow = "Enabled",
   [ValidateSet("14", "15", "16")]
   [string]$PostgresVersion = "16",
 
@@ -325,6 +327,10 @@ $PublicAccess = Try-ApplyStringEnvDefault -ParamName "PublicAccess" -Keys @("POS
 $AllowIpRangeStart = Try-ApplyStringEnvDefault -ParamName "AllowIpRangeStart" -Keys @("POSTGRES_ALLOW_IP_RANGE_START") -CurrentValue $AllowIpRangeStart -Lines $envLines
 $AllowIpRangeEnd = Try-ApplyStringEnvDefault -ParamName "AllowIpRangeEnd" -Keys @("POSTGRES_ALLOW_IP_RANGE_END") -CurrentValue $AllowIpRangeEnd -Lines $envLines
 $StorageSizeGiB = Try-ApplyIntEnvDefault -ParamName "StorageSizeGiB" -Keys @("POSTGRES_STORAGE_SIZE_GIB") -CurrentValue $StorageSizeGiB -Lines $envLines
+$StorageAutoGrow = Try-ApplyStringEnvDefault -ParamName "StorageAutoGrow" -Keys @("POSTGRES_STORAGE_AUTO_GROW") -CurrentValue $StorageAutoGrow -Lines $envLines
+if ($StorageAutoGrow -notin @("Disabled", "Enabled")) {
+  throw "Invalid value for POSTGRES_STORAGE_AUTO_GROW: '$StorageAutoGrow'. Expected Enabled or Disabled."
+}
 $AllowAzureServices = Try-ApplyBoolEnvDefault -ParamName "AllowAzureServices" -Keys @("POSTGRES_ALLOW_AZURE_SERVICES") -CurrentValue $AllowAzureServices -Lines $envLines
 $AllowCurrentClientIp = Try-ApplyBoolEnvDefault -ParamName "AllowCurrentClientIp" -Keys @("POSTGRES_ALLOW_CURRENT_CLIENT_IP") -CurrentValue $AllowCurrentClientIp -Lines $envLines
 $ResetBeforeMigrations = Try-ApplyBoolEnvDefault -ParamName "ResetBeforeMigrations" -Keys @("POSTGRES_RESET_BEFORE_MIGRATIONS") -CurrentValue $ResetBeforeMigrations -Lines $envLines
@@ -652,14 +658,24 @@ Invoke-Az -Label "group create" -Args @("group", "create", "--name", $ResourceGr
 
 Write-Host "Ensuring Postgres Flexible Server exists: $ServerName"
 $serverExists = $false
+$serverDetails = $null
 $serverShow = Invoke-AzCapture -Label "postgres flexible-server show" -Args @(
   "postgres", "flexible-server", "show",
   "--name", $ServerName,
   "--resource-group", $ResourceGroup,
+  "--query", "{location:location,storageSizeGb:storage.storageSizeGb,autoGrow:storage.autoGrow}",
   "--only-show-errors",
-  "-o", "none"
+  "-o", "json"
 )
-if ($serverShow.Success) { $serverExists = $true }
+if ($serverShow.Success) {
+  $serverExists = $true
+  $serverDetails = $serverShow.Output | ConvertFrom-Json
+  if (-not [string]::IsNullOrWhiteSpace([string]$serverDetails.location)) {
+    $selectedLocation = [string]$serverDetails.location
+  }
+}
+
+$effectiveStorageSizeGiB = $StorageSizeGiB
 
 if (-not $serverExists) {
   if (-not $AdminPassword) {
@@ -691,6 +707,7 @@ if (-not $serverExists) {
       "--tier", $effectiveTier,
       "--sku-name", $SkuName,
       "--storage-size", "$StorageSizeGiB",
+      "--storage-auto-grow", $StorageAutoGrow,
       "--admin-user", $AdminUser,
       "--admin-password", $AdminPassword,
       "--public-access", $PublicAccess,
@@ -720,7 +737,49 @@ if (-not $serverExists) {
   }
 }
 else {
-  Write-Host "Server already exists; skipping create."
+  Write-Host "Server already exists; reconciling mutable storage settings."
+
+  if (($null -eq $serverDetails) -or ($null -eq $serverDetails.storageSizeGb)) {
+    throw "Unable to determine current storage size for existing Postgres server '$ServerName'."
+  }
+
+  $currentStorageSizeGiB = [int]$serverDetails.storageSizeGb
+  $currentStorageAutoGrow = [string]$serverDetails.autoGrow
+  $needsStorageUpdate = $false
+  $needsAutoGrowUpdate = $false
+
+  if ($currentStorageSizeGiB -lt $StorageSizeGiB) {
+    $needsStorageUpdate = $true
+  }
+  elseif ($currentStorageSizeGiB -gt $StorageSizeGiB) {
+    Write-Warning "Existing Postgres storage is ${currentStorageSizeGiB} GiB, above requested ${StorageSizeGiB} GiB. Azure Flexible Server storage cannot be downsized, so leaving it unchanged."
+    $effectiveStorageSizeGiB = $currentStorageSizeGiB
+  }
+
+  if ($currentStorageAutoGrow -ne $StorageAutoGrow) {
+    $needsAutoGrowUpdate = $true
+  }
+
+  if ($needsStorageUpdate -or $needsAutoGrowUpdate) {
+    $updateArgs = @(
+      "postgres", "flexible-server", "update",
+      "--name", $ServerName,
+      "--resource-group", $ResourceGroup
+    )
+
+    if ($needsStorageUpdate) {
+      $updateArgs += @("--storage-size", "$StorageSizeGiB")
+    }
+    if ($needsAutoGrowUpdate) {
+      $updateArgs += @("--storage-auto-grow", $StorageAutoGrow)
+    }
+
+    $updateArgs += @("--yes", "--only-show-errors", "-o", "none")
+    Invoke-Az -Label "postgres flexible-server update storage" -Args $updateArgs
+  }
+  else {
+    Write-Host "Postgres storage already matches requested settings."
+  }
 }
 
 $requiresDbAdminAuth = [bool]($ApplyMigrations -or $CreateAppUsers)
@@ -935,9 +994,11 @@ elseif (-not [string]::IsNullOrWhiteSpace($adminDsn)) {
 }
 
 $envUpdates = [ordered]@{
-  POSTGRES_SERVER_NAME   = $ServerName
-  POSTGRES_DATABASE_NAME = $DatabaseName
-  POSTGRES_ADMIN_USER    = $AdminUser
+  POSTGRES_SERVER_NAME       = $ServerName
+  POSTGRES_DATABASE_NAME     = $DatabaseName
+  POSTGRES_STORAGE_SIZE_GIB  = $effectiveStorageSizeGiB
+  POSTGRES_STORAGE_AUTO_GROW = $StorageAutoGrow
+  POSTGRES_ADMIN_USER        = $AdminUser
 }
 if (-not [string]::IsNullOrWhiteSpace($AdminPassword)) {
   $envUpdates["POSTGRES_ADMIN_PASSWORD"] = $AdminPassword

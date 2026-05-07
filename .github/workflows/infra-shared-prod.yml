@@ -114,6 +114,8 @@ jobs:
           AZURE_FOLDER_TARGETS=${{ vars.AZURE_FOLDER_TARGETS }}
           SYSTEM_HEALTH_ARM_RESOURCE_GROUP=${{ vars.RESOURCE_GROUP }}
           POSTGRES_DSN=${{ secrets.POSTGRES_DSN }}
+          POSTGRES_STORAGE_SIZE_GIB=${{ vars.POSTGRES_STORAGE_SIZE_GIB || '256' }}
+          POSTGRES_STORAGE_AUTO_GROW=${{ vars.POSTGRES_STORAGE_AUTO_GROW || 'Enabled' }}
           "@ | Set-Content -Path infra.generated.env -Encoding utf8
 
       - name: Provision shared Azure substrate
@@ -146,6 +148,8 @@ jobs:
             VnetApiAppName = '${{ vars.API_APP_VNET_NAME || 'asset-allocation-api-vnet' }}'
             VnetUiAppName = '${{ vars.UI_APP_VNET_NAME || 'asset-allocation-ui-vnet' }}'
             UiPublicHostname = '${{ vars.UI_PUBLIC_HOSTNAME }}'
+            PostgresStorageSizeGiB = [int]'${{ vars.POSTGRES_STORAGE_SIZE_GIB || '256' }}'
+            PostgresStorageAutoGrow = '${{ vars.POSTGRES_STORAGE_AUTO_GROW || 'Enabled' }}'
             EnvFile = 'infra.generated.env'
             NonInteractive = $true
             PromptForResources = $false
