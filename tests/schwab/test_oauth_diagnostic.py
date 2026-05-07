@@ -37,8 +37,8 @@ def _install_fake_schwab_py(monkeypatch: pytest.MonkeyPatch) -> FakeSchwabPyAuth
 
 
 def test_load_env_later_file_overrides_earlier_file(monkeypatch, tmp_path):
-    monkeypatch.delenv("SCHWAB_CLIENT_ID", raising=False)
-    monkeypatch.delenv("SCHWAB_APP_CALLBACK_URL", raising=False)
+    monkeypatch.setenv("SCHWAB_CLIENT_ID", "")
+    monkeypatch.setenv("SCHWAB_APP_CALLBACK_URL", "")
 
     env_path = tmp_path / ".env"
     env_web_path = tmp_path / ".env.web"

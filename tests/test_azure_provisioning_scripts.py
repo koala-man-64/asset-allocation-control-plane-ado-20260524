@@ -489,6 +489,21 @@ def test_shared_provisioner_uses_workspace_safe_log_analytics_retention() -> Non
     )
 
 
+def test_shared_provisioner_configures_schwab_token_refresh_job() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert '[string]$SchwabTokenRefreshJobName = "schwab-token-refresh"' in text
+    assert "function Ensure-SchwabTokenRefreshJob" in text
+    assert '"--cron-expression", "*/10 * * * *"' in text
+    assert '"--args", "-m", "scripts.ops.schwab_refresh"' in text
+    assert "SCHWAB_TOKEN_STORE_CONTAINER=$SchwabTokenStoreContainer" in text
+    assert "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-connection-string" in text
+    assert "GMAIL_APP_PASSWORD=secretref:gmail-app-password" in text
+    assert "Resolve-ControlPlaneRuntimeImage" in text
+
+
 def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke() -> None:
     repo_root = _repo_root()
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"

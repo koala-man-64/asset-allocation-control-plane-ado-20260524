@@ -26,6 +26,7 @@ Set the following environment variables before using the routes:
 - `SCHWAB_CLIENT_ID`
 - `SCHWAB_CLIENT_SECRET`
 - `SCHWAB_APP_CALLBACK_URL` if `API_PUBLIC_BASE_URL` cannot derive the registered callback URL
+- `AZURE_STORAGE_CONNECTION_STRING`
 
 Optional controls:
 
@@ -33,6 +34,8 @@ Optional controls:
 - `SCHWAB_REQUIRED_ROLES`
 - `SCHWAB_TRADING_REQUIRED_ROLES`
 - `SCHWAB_TRADING_ENABLED=true` only when preview, place, replace, and cancel should be allowed
+- `SCHWAB_TOKEN_STORE_CONTAINER` (default `schwab-oauth`)
+- `SCHWAB_TOKEN_STORE_BLOB_NAME` (default `tokens.json`)
 
 ## Callback Registration
 
@@ -69,7 +72,31 @@ Manual code fallback:
 3. Copy the returned OAuth code from the callback URL
 4. `POST /api/providers/schwab/connect/complete` with `{"code":"...","state":"..."}`
 
-The browser callback accepts Schwab's no-state redirect only when exactly one local authorization request is pending; if multiple connects are pending, use manual completion with the `state` returned by `connect/start`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are retrieved only through this code path, kept in process memory, and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. Subsequent calls refresh the access token from the in-memory refresh token when Schwab provides one.
+The browser callback accepts Schwab's no-state redirect only when exactly one local authorization request is pending; if multiple connects are pending, use manual completion with the `state` returned by `connect/start`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are written to the shared ADLS-backed token store and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. Subsequent calls refresh the access token from the shared refresh token when Schwab provides one.
+
+## Local Bootstrap And Weekly Reauth
+
+One-time setup:
+
+1. Enable Gmail 2-Step Verification for the sender account.
+2. Create a Gmail App Password and set `GMAIL_APP_PASSWORD`.
+3. Set `GMAIL_FROM_ADDRESS`, `SCHWAB_REAUTH_NOTIFY_TO`, `AZURE_STORAGE_CONNECTION_STRING`, `SCHWAB_CLIENT_ID`, `SCHWAB_CLIENT_SECRET`, and `SCHWAB_APP_CALLBACK_URL=https://127.0.0.1:8182` in local `.env`.
+4. Run `pwsh scripts/ops/provision/provision_azure.ps1` to create the `schwab-oauth` container and refresh job when the control-plane image is available.
+5. Run `python -m schwab.bootstrap_token`.
+6. Open the emailed or printed Schwab authorization link, accept the local certificate warning, and complete consent.
+7. Verify that `schwab-oauth/tokens.json` exists in the storage account.
+
+Weekly reauth:
+
+1. When the warning email arrives, run `python -m schwab.bootstrap_token` on the laptop.
+2. Complete Schwab consent in the browser.
+3. The API and scheduled refresh job use the updated token on their next read or 10-minute tick.
+
+Missed email or expired token recovery:
+
+1. Run `python -m schwab.bootstrap_token --mode loopback`.
+2. If the listener cannot bind or the browser cannot complete the local callback, run `python -m schwab.bootstrap_token --mode paste` and paste the redirected callback URL.
+3. Confirm `GET /api/providers/schwab/session` reports `connected=true` after the token store is updated.
 
 ## Account And Trading Routes
 

@@ -72,6 +72,7 @@ jobs:
           RESOURCE_GROUP=${{ vars.RESOURCE_GROUP }}
           AZURE_OPENAI_ACCOUNT_NAME=${{ vars.AZURE_OPENAI_ACCOUNT_NAME || 'asset-allocation-openai' }}
           AZURE_STORAGE_ACCOUNT_NAME=${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
+          AZURE_STORAGE_CONNECTION_STRING=${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
           ACR_NAME=${{ vars.ACR_NAME }}
           ACR_PULL_IDENTITY_NAME=${{ vars.ACR_PULL_IDENTITY_NAME || 'asset-allocation-acr-pull-mi' }}
           API_RUNTIME_IDENTITY_NAME=${{ vars.API_RUNTIME_IDENTITY_NAME || 'asset-allocation-api-runtime-mi' }}
@@ -91,6 +92,14 @@ jobs:
           NAT_GATEWAY_NAME=${{ vars.NAT_GATEWAY_NAME || 'asset-allocation-nat-prod' }}
           NAT_PUBLIC_IP_NAME=${{ vars.NAT_PUBLIC_IP_NAME || 'asset-allocation-egress-ip-prod' }}
           ACA_NETWORK_SMOKE_JOB_NAME=${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}
+          SCHWAB_CLIENT_ID=${{ secrets.SCHWAB_CLIENT_ID }}
+          SCHWAB_CLIENT_SECRET=${{ secrets.SCHWAB_CLIENT_SECRET }}
+          SCHWAB_APP_CALLBACK_URL=${{ vars.SCHWAB_APP_CALLBACK_URL }}
+          SCHWAB_REAUTH_NOTIFY_TO=${{ vars.SCHWAB_REAUTH_NOTIFY_TO || 'rdprokes@gmail.com' }}
+          SCHWAB_TOKEN_STORE_CONTAINER=${{ vars.SCHWAB_TOKEN_STORE_CONTAINER || 'schwab-oauth' }}
+          SCHWAB_TOKEN_STORE_BLOB_NAME=${{ vars.SCHWAB_TOKEN_STORE_BLOB_NAME || 'tokens.json' }}
+          GMAIL_FROM_ADDRESS=${{ vars.GMAIL_FROM_ADDRESS || 'rdprokes@gmail.com' }}
+          GMAIL_APP_PASSWORD=${{ secrets.GMAIL_APP_PASSWORD }}
           API_APP_VNET_NAME=${{ vars.API_APP_VNET_NAME || 'asset-allocation-api-vnet' }}
           UI_APP_VNET_NAME=${{ vars.UI_APP_VNET_NAME || 'asset-allocation-ui-vnet' }}
           UI_PUBLIC_HOSTNAME=${{ vars.UI_PUBLIC_HOSTNAME }}

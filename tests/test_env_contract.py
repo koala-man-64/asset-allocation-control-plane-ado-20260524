@@ -733,6 +733,10 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "SCHWAB_TIMEOUT_SECONDS",
         "SCHWAB_REQUIRED_ROLES",
         "SCHWAB_TRADING_REQUIRED_ROLES",
+        "SCHWAB_REAUTH_NOTIFY_TO",
+        "SCHWAB_TOKEN_STORE_CONTAINER",
+        "SCHWAB_TOKEN_STORE_BLOB_NAME",
+        "GMAIL_FROM_ADDRESS",
         "KALSHI_ENABLED",
         "KALSHI_TRADING_ENABLED",
         "KALSHI_TIMEOUT_SECONDS",
@@ -753,6 +757,7 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "KALSHI_LIVE_PRIVATE_KEY_PEM",
         "SCHWAB_CLIENT_ID",
         "SCHWAB_CLIENT_SECRET",
+        "GMAIL_APP_PASSWORD",
     ):
         assert contract[name]["github_storage"] == "secret"
 

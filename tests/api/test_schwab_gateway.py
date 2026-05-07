@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from datetime import UTC, datetime
 
 from api.service.schwab_gateway import (
     SchwabGateway,
     SchwabGatewayAmbiguousWriteError,
     SchwabGatewaySessionExpiredError,
     SchwabGatewayValidationError,
-    _TokenState,
 )
 from api.service.settings import SchwabSettings
 from schwab import SchwabHTTPResponse, SchwabOAuthTokens
 from schwab.errors import SchwabAuthError, SchwabError
+from schwab.token_store import StoredTokens
 
 
 class _FakeSchwabClient:
@@ -83,15 +84,76 @@ def _settings(**overrides) -> SchwabSettings:
     return SchwabSettings(**values)
 
 
+class _LockedStore:
+    def __init__(self, store: "_FakeTokenStore") -> None:
+        self._store = store
+
+    def __enter__(self) -> "_LockedStore":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    def load(self):
+        return self._store.stored
+
+    def save_stored(self, stored: StoredTokens) -> None:
+        self._store.stored = stored
+        self._store.saved.append(stored)
+
+
+class _FakeTokenStore:
+    def __init__(self, stored: StoredTokens | None = None) -> None:
+        self.stored = stored
+        self.saved: list[StoredTokens] = []
+        self.cleared = False
+
+    def load(self):
+        return self.stored
+
+    def save(self, tokens, *, obtained_at, refresh_token_obtained_at, last_warning_sent_at=None) -> None:
+        stored = StoredTokens.from_oauth_tokens(
+            tokens,
+            obtained_at=obtained_at,
+            refresh_token_obtained_at=refresh_token_obtained_at,
+            last_warning_sent_at=last_warning_sent_at,
+        )
+        self.stored = stored
+        self.saved.append(stored)
+
+    def clear(self) -> None:
+        self.stored = None
+        self.cleared = True
+
+    def locked(self):
+        return _LockedStore(self)
+
+
+def _stored_tokens(access: str = "access-token", refresh: str = "refresh-token") -> StoredTokens:
+    now = datetime.now(UTC)
+    return StoredTokens.from_oauth_tokens(
+        SchwabOAuthTokens(
+            access_token=access,
+            refresh_token=refresh,
+            id_token="id-token",
+            token_type="Bearer",
+            scope="api",
+            expires_in=1800,
+            raw={},
+        ),
+        obtained_at=now,
+        refresh_token_obtained_at=now,
+    )
+
+
 def _gateway_with_tokens(client: _FakeSchwabClient) -> SchwabGateway:
-    gateway = SchwabGateway(_settings(), client=client)  # type: ignore[arg-type]
-    gateway._tokens = _TokenState(access_token="access-token", refresh_token="refresh-token")  # type: ignore[attr-defined]
-    return gateway
+    return SchwabGateway(_settings(), client=client, token_store=_FakeTokenStore(_stored_tokens()))  # type: ignore[arg-type]
 
 
 def test_start_and_complete_connect_validates_pending_state() -> None:
     client = _FakeSchwabClient()
-    gateway = SchwabGateway(_settings(), client=client)  # type: ignore[arg-type]
+    token_store = _FakeTokenStore()
+    gateway = SchwabGateway(_settings(), client=client, token_store=token_store)  # type: ignore[arg-type]
 
     start = gateway.start_connect(subject="user-123")
 
@@ -101,11 +163,13 @@ def test_start_and_complete_connect_validates_pending_state() -> None:
     assert complete["has_refresh_token"] is True
     assert ("build_authorization_url", start["state"]) in client.calls
     assert ("exchange_authorization_code", "auth-code") in client.calls
+    assert token_store.stored is not None
+    assert token_store.stored.refresh_token == "refresh-from-code"
 
 
 def test_callback_completion_accepts_missing_state_when_single_request_is_pending() -> None:
     client = _FakeSchwabClient()
-    gateway = SchwabGateway(_settings(), client=client)  # type: ignore[arg-type]
+    gateway = SchwabGateway(_settings(), client=client, token_store=_FakeTokenStore())  # type: ignore[arg-type]
     gateway.start_connect(subject="user-123")
 
     complete = gateway.complete_connect_from_callback(code="auth-code")
@@ -116,7 +180,7 @@ def test_callback_completion_accepts_missing_state_when_single_request_is_pendin
 
 
 def test_callback_completion_rejects_missing_state_when_multiple_requests_are_pending() -> None:
-    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient())  # type: ignore[arg-type]
+    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient(), token_store=_FakeTokenStore())  # type: ignore[arg-type]
     gateway.start_connect(subject="user-123")
     gateway.start_connect(subject="user-456")
 
@@ -125,7 +189,7 @@ def test_callback_completion_rejects_missing_state_when_multiple_requests_are_pe
 
 
 def test_complete_connect_rejects_missing_pending_state() -> None:
-    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient())  # type: ignore[arg-type]
+    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient(), token_store=_FakeTokenStore())  # type: ignore[arg-type]
 
     with pytest.raises(SchwabGatewayValidationError, match="active Schwab authorization request"):
         gateway.complete_connect(code="auth-code", state="missing-state", subject="user-123")
@@ -192,7 +256,7 @@ def test_place_order_returns_provider_write_metadata() -> None:
 
 def test_missing_session_builds_reconnect_payload() -> None:
     client = _FakeSchwabClient()
-    gateway = SchwabGateway(_settings(), client=client)  # type: ignore[arg-type]
+    gateway = SchwabGateway(_settings(), client=client, token_store=_FakeTokenStore())  # type: ignore[arg-type]
 
     with pytest.raises(SchwabGatewaySessionExpiredError) as exc_info:
         gateway.get_account_numbers(subject="user-123")
@@ -202,3 +266,12 @@ def test_missing_session_builds_reconnect_payload() -> None:
     assert exc_info.value.payload["authorize_url"] == "https://schwab.example/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fcallback.example"
     assert exc_info.value.payload["callback_url"] == "https://api.example.com/api/providers/schwab/connect/callback"
     assert [call[0] for call in client.calls] == ["build_authorization_url"]
+
+
+def test_disconnect_clears_shared_token_store() -> None:
+    token_store = _FakeTokenStore(_stored_tokens())
+    gateway = SchwabGateway(_settings(), client=_FakeSchwabClient(), token_store=token_store)  # type: ignore[arg-type]
+
+    assert gateway.disconnect() == {"disconnected": True}
+    assert token_store.cleared is True
+    assert token_store.stored is None

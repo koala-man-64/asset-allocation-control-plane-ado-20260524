@@ -115,6 +115,10 @@ SCHWAB_APP_CALLBACK_URL,deploy_var,var,deploy_config,true,Optional explicit Schw
 SCHWAB_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound Schwab OAuth and Trader API requests.
 SCHWAB_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Optional route-specific roles required for Schwab read access.
 SCHWAB_TRADING_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Route-specific roles required for Schwab preview, place, replace, and cancel access.
+SCHWAB_REAUTH_NOTIFY_TO,deploy_var,var,deploy_config,true,Recipient for Schwab OAuth auth links and refresh-token reauth warnings.
+SCHWAB_TOKEN_STORE_CONTAINER,deploy_var,var,deploy_config,true,ADLS-backed container used for the shared Schwab OAuth token store.
+SCHWAB_TOKEN_STORE_BLOB_NAME,deploy_var,var,deploy_config,true,Blob name used for the shared Schwab OAuth token JSON document.
+GMAIL_FROM_ADDRESS,deploy_var,var,deploy_config,true,Gmail SMTP envelope sender for Schwab OAuth notifications.
 ALPACA_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound Alpaca Trading API requests.
 ALPACA_MAX_RETRIES,deploy_var,var,deploy_config,true,Maximum retry attempts for retryable Alpaca GET requests.
 ALPACA_BACKOFF_BASE_SECONDS,deploy_var,var,deploy_config,true,Base backoff in seconds between retryable Alpaca GET requests.
@@ -200,6 +204,7 @@ ALPACA_LIVE_SECRET_KEY,secret,secret,secret_store,true,Alpaca live Trading API s
 KALSHI_LIVE_API_KEY_ID,secret,secret,secret_store,true,Kalshi live API key id for signed requests against the production exchange environment.
 KALSHI_LIVE_PRIVATE_KEY_PEM,secret,secret,secret_store,true,Kalshi live RSA private key in PEM format for signing production requests.
 AZURE_STORAGE_CONNECTION_STRING,secret,secret,secret_store,true,Storage connection string. Never auto-discovered.
+GMAIL_APP_PASSWORD,secret,secret,secret_store,true,Gmail App Password used for Schwab OAuth notification SMTP.
 AZURE_STORAGE_CONNECTION_STRING_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the storage connection string Container App secret.
 ALPHA_VANTAGE_API_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Alpha Vantage API key Container App secret.
 MASSIVE_API_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Massive API key Container App secret.

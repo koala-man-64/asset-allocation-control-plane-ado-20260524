@@ -196,6 +196,10 @@ properties:
         value: "${SCHWAB_REQUIRED_ROLES}"
       - name: SCHWAB_TRADING_REQUIRED_ROLES
         value: "${SCHWAB_TRADING_REQUIRED_ROLES}"
+      - name: SCHWAB_TOKEN_STORE_CONTAINER
+        value: "${SCHWAB_TOKEN_STORE_CONTAINER}"
+      - name: SCHWAB_TOKEN_STORE_BLOB_NAME
+        value: "${SCHWAB_TOKEN_STORE_BLOB_NAME}"
       - name: SCHWAB_CLIENT_ID
         secretRef: schwab-client-id
       - name: SCHWAB_CLIENT_SECRET

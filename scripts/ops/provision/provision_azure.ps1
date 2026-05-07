@@ -73,6 +73,7 @@ param(
   [string]$NatGatewayName = "asset-allocation-nat-prod",
   [string]$NatPublicIpName = "asset-allocation-egress-ip-prod",
   [string]$NetworkSmokeJobName = "asset-allocation-network-smoke",
+  [string]$SchwabTokenRefreshJobName = "schwab-token-refresh",
   [switch]$SkipParallelPrivateRuntime,
   [switch]$CorrectApiStorageAuthMode,
   [ValidateSet("ManagedIdentity", "ConnectionString")]
@@ -806,6 +807,184 @@ fi
   }
 }
 
+function Resolve-ControlPlaneRuntimeImage {
+  param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroupName,
+    [string[]]$CandidateAppNames = @()
+  )
+
+  foreach ($appName in $CandidateAppNames) {
+    if ([string]::IsNullOrWhiteSpace($appName)) { continue }
+    $image = Get-AzTsvOrEmpty -Arguments @(
+      "containerapp", "show",
+      "--resource-group", $ResourceGroupName,
+      "--name", $appName,
+      "--query", "properties.template.containers[0].image",
+      "-o", "tsv",
+      "--only-show-errors"
+    )
+    if (-not [string]::IsNullOrWhiteSpace($image)) {
+      return $image
+    }
+  }
+
+  return ""
+}
+
+function Ensure-SchwabTokenRefreshJob {
+  param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroupName,
+    [Parameter(Mandatory = $true)][string]$EnvironmentName,
+    [Parameter(Mandatory = $true)][string]$JobName,
+    [Parameter(Mandatory = $true)][string]$Image,
+    [Parameter(Mandatory = $true)][string]$StorageAccountNameValue,
+    [string]$StorageConnectionString = "",
+    [string]$SchwabClientId = "",
+    [string]$SchwabClientSecret = "",
+    [string]$SchwabCallbackUrl = "",
+    [string]$GmailAppPassword = "",
+    [string]$SchwabTokenStoreContainer = "schwab-oauth",
+    [string]$SchwabTokenStoreBlobName = "tokens.json",
+    [string]$GmailFromAddress = "rdprokes@gmail.com",
+    [string]$SchwabNotifyTo = "rdprokes@gmail.com",
+    [string]$SchwabTimeoutSeconds = "30",
+    [string]$AcrLoginServerValue = "",
+    [string]$AcrPullIdentityResourceId = "",
+    [string]$JobControlIdentityResourceId = ""
+  )
+
+  $requiredValues = @{
+    AZURE_STORAGE_CONNECTION_STRING = $StorageConnectionString
+    SCHWAB_CLIENT_ID                = $SchwabClientId
+    SCHWAB_CLIENT_SECRET            = $SchwabClientSecret
+    SCHWAB_APP_CALLBACK_URL         = $SchwabCallbackUrl
+    GMAIL_APP_PASSWORD              = $GmailAppPassword
+  }
+  $missing = @()
+  foreach ($entry in $requiredValues.GetEnumerator()) {
+    if ([string]::IsNullOrWhiteSpace([string]$entry.Value)) {
+      $missing += [string]$entry.Key
+    }
+  }
+  if ($missing.Count -gt 0) {
+    Write-Warning "Skipping Schwab token refresh job '$JobName' because required setting(s) are missing: $($missing -join ', ')."
+    return
+  }
+
+  $secretArgs = @(
+    "azure-storage-connection-string=$StorageConnectionString",
+    "gmail-app-password=$GmailAppPassword",
+    "schwab-client-id=$SchwabClientId",
+    "schwab-client-secret=$SchwabClientSecret"
+  )
+  $jobEnvVars = @(
+    "AZURE_STORAGE_ACCOUNT_NAME=$StorageAccountNameValue",
+    "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-connection-string",
+    "SCHWAB_CLIENT_ID=secretref:schwab-client-id",
+    "SCHWAB_CLIENT_SECRET=secretref:schwab-client-secret",
+    "SCHWAB_APP_CALLBACK_URL=$SchwabCallbackUrl",
+    "SCHWAB_TIMEOUT_SECONDS=$SchwabTimeoutSeconds",
+    "SCHWAB_TOKEN_STORE_CONTAINER=$SchwabTokenStoreContainer",
+    "SCHWAB_TOKEN_STORE_BLOB_NAME=$SchwabTokenStoreBlobName",
+    "GMAIL_FROM_ADDRESS=$GmailFromAddress",
+    "SCHWAB_REAUTH_NOTIFY_TO=$SchwabNotifyTo",
+    "GMAIL_APP_PASSWORD=secretref:gmail-app-password"
+  )
+
+  $identityValues = @()
+  if (-not [string]::IsNullOrWhiteSpace($JobControlIdentityResourceId)) {
+    $identityValues += $JobControlIdentityResourceId
+  }
+  if (-not [string]::IsNullOrWhiteSpace($AcrPullIdentityResourceId) -and $AcrPullIdentityResourceId -notin $identityValues) {
+    $identityValues += $AcrPullIdentityResourceId
+  }
+  $identityArgs = @()
+  if ($identityValues.Count -gt 0) {
+    $identityArgs = @("--mi-user-assigned") + $identityValues
+  }
+
+  $registryArgs = @()
+  if (-not [string]::IsNullOrWhiteSpace($AcrLoginServerValue) -and -not [string]::IsNullOrWhiteSpace($AcrPullIdentityResourceId)) {
+    $registryArgs = @(
+      "--registry-server", $AcrLoginServerValue,
+      "--registry-identity", $AcrPullIdentityResourceId
+    )
+  }
+
+  $existingJob = Get-AzTsvOrEmpty -Arguments @(
+    "containerapp", "job", "show",
+    "--resource-group", $ResourceGroupName,
+    "--name", $JobName,
+    "--query", "name",
+    "-o", "tsv",
+    "--only-show-errors"
+  )
+
+  if ([string]::IsNullOrWhiteSpace($existingJob)) {
+    $createArgs = @(
+      "containerapp", "job", "create",
+      "--resource-group", $ResourceGroupName,
+      "--name", $JobName,
+      "--environment", $EnvironmentName,
+      "--trigger-type", "Schedule",
+      "--cron-expression", "*/10 * * * *",
+      "--replica-timeout", "120",
+      "--replica-retry-limit", "1",
+      "--replica-completion-count", "1",
+      "--parallelism", "1",
+      "--image", $Image,
+      "--container-name", "schwab-token-refresh",
+      "--command", "python",
+      "--args", "-m", "scripts.ops.schwab_refresh",
+      "--cpu", "0.25",
+      "--memory", "0.5Gi",
+      "--workload-profile-name", "Consumption"
+    ) + $identityArgs + $registryArgs + @("--secrets") + $secretArgs + @("--env-vars") + $jobEnvVars + @("--only-show-errors")
+    & az @createArgs 1>$null
+  }
+  else {
+    if ($identityValues.Count -gt 0) {
+      az containerapp job identity assign `
+        --resource-group $ResourceGroupName `
+        --name $JobName `
+        --user-assigned $identityValues `
+        --only-show-errors 1>$null
+    }
+    if ($registryArgs.Count -gt 0) {
+      az containerapp job registry set `
+        --resource-group $ResourceGroupName `
+        --name $JobName `
+        --server $AcrLoginServerValue `
+        --identity $AcrPullIdentityResourceId `
+        --only-show-errors 1>$null
+    }
+    az containerapp job secret set `
+      --resource-group $ResourceGroupName `
+      --name $JobName `
+      --secrets $secretArgs `
+      --only-show-errors 1>$null
+
+    $updateArgs = @(
+      "containerapp", "job", "update",
+      "--resource-group", $ResourceGroupName,
+      "--name", $JobName,
+      "--trigger-type", "Schedule",
+      "--cron-expression", "*/10 * * * *",
+      "--replica-timeout", "120",
+      "--replica-retry-limit", "1",
+      "--image", $Image,
+      "--command", "python",
+      "--args", "-m", "scripts.ops.schwab_refresh",
+      "--cpu", "0.25",
+      "--memory", "0.5Gi",
+      "--replace-env-vars"
+    ) + $jobEnvVars + @("--only-show-errors")
+    & az @updateArgs 1>$null
+  }
+
+  Write-Host "Ensured Container App Job '$JobName' for command: python -m scripts.ops.schwab_refresh"
+}
+
 function Ensure-ParallelPrivateRuntime {
   param(
     [Parameter(Mandatory = $true)][string]$ResourceGroupName,
@@ -1455,6 +1634,14 @@ if (-not $PSBoundParameters.ContainsKey("GrantJobStartToAcaResources") -and (-no
 if ($StorageContainers.Count -eq 0) {
   Write-Warning "No containers found in $envLabel and none provided. Using defaults."
   $StorageContainers = @("bronze", "silver", "gold", "platinum", "common")
+}
+
+$schwabTokenStoreContainer = Get-EnvValue -Key "SCHWAB_TOKEN_STORE_CONTAINER"
+if ([string]::IsNullOrWhiteSpace($schwabTokenStoreContainer)) {
+  $schwabTokenStoreContainer = "schwab-oauth"
+}
+if ($StorageContainers -notcontains $schwabTokenStoreContainer) {
+  $StorageContainers += $schwabTokenStoreContainer
 }
 
 function Assert-CommandExists {
@@ -2303,6 +2490,45 @@ if ($doManagedIdentity) {
     else {
       Write-Host "  Storage Blob Data Contributor already assigned to $ApiRuntimeIdentityName on $StorageAccountName."
     }
+  }
+}
+
+if ($doManagedIdentity) {
+  $schwabRefreshImage = Resolve-ControlPlaneRuntimeImage `
+    -ResourceGroupName $ResourceGroup `
+    -CandidateAppNames @($ApiContainerAppName, $VnetApiAppName, (Get-EnvValue -Key "API_APP_NAME"))
+  if ([string]::IsNullOrWhiteSpace($schwabRefreshImage)) {
+    Write-Warning "Skipping Schwab token refresh job '$SchwabTokenRefreshJobName' because no existing control-plane Container App image could be resolved."
+  }
+  else {
+    $schwabTokenStoreBlobName = Get-EnvValue -Key "SCHWAB_TOKEN_STORE_BLOB_NAME"
+    if ([string]::IsNullOrWhiteSpace($schwabTokenStoreBlobName)) { $schwabTokenStoreBlobName = "tokens.json" }
+    $gmailFromAddress = Get-EnvValue -Key "GMAIL_FROM_ADDRESS"
+    if ([string]::IsNullOrWhiteSpace($gmailFromAddress)) { $gmailFromAddress = "rdprokes@gmail.com" }
+    $schwabNotifyTo = Get-EnvValue -Key "SCHWAB_REAUTH_NOTIFY_TO"
+    if ([string]::IsNullOrWhiteSpace($schwabNotifyTo)) { $schwabNotifyTo = "rdprokes@gmail.com" }
+    $schwabTimeoutSeconds = Get-EnvValue -Key "SCHWAB_TIMEOUT_SECONDS"
+    if ([string]::IsNullOrWhiteSpace($schwabTimeoutSeconds)) { $schwabTimeoutSeconds = "30" }
+
+    Ensure-SchwabTokenRefreshJob `
+      -ResourceGroupName $ResourceGroup `
+      -EnvironmentName $ContainerAppsEnvironmentName `
+      -JobName $SchwabTokenRefreshJobName `
+      -Image $schwabRefreshImage `
+      -StorageAccountNameValue $StorageAccountName `
+      -StorageConnectionString (Get-EnvValue -Key "AZURE_STORAGE_CONNECTION_STRING") `
+      -SchwabClientId (Get-EnvValue -Key "SCHWAB_CLIENT_ID") `
+      -SchwabClientSecret (Get-EnvValue -Key "SCHWAB_CLIENT_SECRET") `
+      -SchwabCallbackUrl (Get-EnvValue -Key "SCHWAB_APP_CALLBACK_URL") `
+      -GmailAppPassword (Get-EnvValue -Key "GMAIL_APP_PASSWORD") `
+      -SchwabTokenStoreContainer $schwabTokenStoreContainer `
+      -SchwabTokenStoreBlobName $schwabTokenStoreBlobName `
+      -GmailFromAddress $gmailFromAddress `
+      -SchwabNotifyTo $schwabNotifyTo `
+      -SchwabTimeoutSeconds $schwabTimeoutSeconds `
+      -AcrLoginServerValue $acrLoginServer `
+      -AcrPullIdentityResourceId $acrPullIdentityId `
+      -JobControlIdentityResourceId $jobControlIdentityId
   }
 }
 

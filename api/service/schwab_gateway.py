@@ -3,12 +3,12 @@ from __future__ import annotations
 import logging
 import secrets
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Callable, Mapping, Optional
 
 from api.service.settings import SchwabSettings
-from schwab import SchwabClient, SchwabConfig, SchwabHTTPResponse, SchwabOAuthTokens
+from schwab import SchwabClient, SchwabConfig, SchwabHTTPResponse
 from schwab.errors import (
     SchwabAuthError,
     SchwabError,
@@ -17,6 +17,7 @@ from schwab.errors import (
     SchwabRateLimitError,
     SchwabServerError,
 )
+from schwab.token_store import StoredTokens, TokenStore
 
 logger = logging.getLogger("asset-allocation.api.schwab")
 
@@ -77,12 +78,20 @@ def _nonblank(value: object, field_name: str) -> str:
 
 
 class SchwabGateway:
-    def __init__(self, settings: SchwabSettings, *, client: Optional[SchwabClient] = None) -> None:
+    def __init__(
+        self,
+        settings: SchwabSettings,
+        *,
+        client: Optional[SchwabClient] = None,
+        token_store: Optional[TokenStore] = None,
+        token_store_factory: Optional[Callable[[], TokenStore]] = None,
+    ) -> None:
         self._settings = settings
         self._lock = threading.RLock()
         self._pending_auth: dict[str, _PendingAuthState] = {}
-        self._tokens = _TokenState()
         self._client = client or SchwabClient(self._build_config(settings))
+        self._token_store = token_store
+        self._token_store_factory = token_store_factory or TokenStore
 
     @staticmethod
     def _build_config(settings: SchwabSettings) -> SchwabConfig:
@@ -142,26 +151,29 @@ class SchwabGateway:
         now = _utc_now()
         with self._lock:
             self._purge_expired_locked(now)
-            token_expires_at = self._tokens.expires_at
-            connected = bool(self._tokens.access_token or self._tokens.refresh_token)
-            return {
-                "configured": bool(self._settings.client_id and self._settings.client_secret),
-                "connected": connected,
-                "pending_connect": bool(self._pending_auth),
-                "pending_connect_expires_at": _isoformat_or_none(
-                    min((entry.expires_at for entry in self._pending_auth.values()), default=None)
-                ),
-                "has_access_token": bool(self._tokens.access_token),
-                "has_refresh_token": bool(self._tokens.refresh_token),
-                "token_expires_at": _isoformat_or_none(token_expires_at),
-                "connected_at": _isoformat_or_none(self._tokens.connected_at),
-                "refreshed_at": _isoformat_or_none(self._tokens.refreshed_at),
-            }
+            pending_connect = bool(self._pending_auth)
+            pending_connect_expires_at = _isoformat_or_none(
+                min((entry.expires_at for entry in self._pending_auth.values()), default=None)
+            )
+        stored = self._load_stored_tokens()
+        token_state = self._token_state_from_stored(stored)
+        connected = bool(token_state.access_token or token_state.refresh_token)
+        return {
+            "configured": bool(self._settings.client_id and self._settings.client_secret),
+            "connected": connected,
+            "pending_connect": pending_connect,
+            "pending_connect_expires_at": pending_connect_expires_at,
+            "has_access_token": bool(token_state.access_token),
+            "has_refresh_token": bool(token_state.refresh_token),
+            "token_expires_at": _isoformat_or_none(token_state.expires_at),
+            "connected_at": _isoformat_or_none(token_state.connected_at),
+            "refreshed_at": _isoformat_or_none(token_state.refreshed_at),
+        }
 
     def disconnect(self) -> dict[str, Any]:
         with self._lock:
             self._pending_auth.clear()
-            self._tokens = _TokenState()
+        self._get_token_store().clear()
         return {"disconnected": True}
 
     def get_account_numbers(self, *, subject: Optional[str]) -> Any:
@@ -352,13 +364,15 @@ class SchwabGateway:
         authorization_code = _nonblank(code, "code")
         tokens = self._client.exchange_authorization_code(authorization_code)
         now = _utc_now()
+        self._get_token_store().save(tokens, obtained_at=now, refresh_token_obtained_at=now)
         with self._lock:
-            self._store_tokens_locked(tokens, now=now)
             self._pending_auth.pop(state, None)
+        stored = self._load_stored_tokens()
+        token_state = self._token_state_from_stored(stored)
         return {
             "connected": True,
-            "token_expires_at": _isoformat_or_none(self._tokens.expires_at),
-            "has_refresh_token": bool(self._tokens.refresh_token),
+            "token_expires_at": _isoformat_or_none(token_state.expires_at),
+            "has_refresh_token": bool(token_state.refresh_token),
         }
 
     def _pending_state(self, *, state: str) -> _PendingAuthState:
@@ -440,12 +454,11 @@ class SchwabGateway:
         now = _utc_now()
         with self._lock:
             self._purge_expired_locked(now)
-            token = self._tokens.access_token
-            expires_at = self._tokens.expires_at
-            if token and (expires_at is None or expires_at > now):
-                return token
-            refresh_token = self._tokens.refresh_token
-        if refresh_token:
+
+        stored = self._load_stored_tokens()
+        if stored and stored.access_token and stored.access_expires_at > now:
+            return stored.access_token
+        if stored and stored.refresh_token:
             return self._refresh_access_token()
         self._raise_reconnect_required("No active Schwab broker session exists. Connect first.", subject=subject)
 
@@ -453,24 +466,26 @@ class SchwabGateway:
         return self._access_token_for_read(subject=subject)
 
     def _refresh_access_token(self) -> str:
-        with self._lock:
-            refresh_token = self._tokens.refresh_token
-        if not refresh_token:
-            raise SchwabGatewaySessionExpiredError("No Schwab refresh token is available. Reconnect required.")
-        tokens = self._client.refresh_access_token(refresh_token=refresh_token)
         now = _utc_now()
-        with self._lock:
-            self._store_tokens_locked(tokens, now=now, refreshed=True)
-            return self._tokens.access_token
+        with self._get_token_store().locked() as locked:
+            stored = locked.load()
+            if stored is None or not stored.refresh_token:
+                raise SchwabGatewaySessionExpiredError("No Schwab refresh token is available. Reconnect required.")
+            tokens = self._client.refresh_access_token(refresh_token=stored.refresh_token)
+            updated = stored.with_oauth_tokens(tokens, obtained_at=now)
+            locked.save_stored(updated)
+            return updated.access_token
 
     def _has_refresh_token(self) -> bool:
-        with self._lock:
-            return bool(self._tokens.refresh_token)
+        stored = self._load_stored_tokens()
+        return bool(stored and stored.refresh_token)
 
     def _clear_access_token(self) -> None:
-        with self._lock:
-            self._tokens.access_token = ""
-            self._tokens.expires_at = None
+        epoch = datetime(1970, 1, 1, tzinfo=UTC)
+        with self._get_token_store().locked() as locked:
+            stored = locked.load()
+            if stored is not None:
+                locked.save_stored(replace(stored, obtained_at=epoch, expires_in=0))
 
     def _raise_reconnect_required(self, message: str, *, subject: Optional[str]) -> None:
         connect_payload = self.start_connect(subject=subject)
@@ -484,16 +499,25 @@ class SchwabGateway:
             payload["callback_url"] = connect_payload["callback_url"]
         raise SchwabGatewaySessionExpiredError(message, payload=payload)
 
-    def _store_tokens_locked(self, tokens: SchwabOAuthTokens, *, now: datetime, refreshed: bool = False) -> None:
-        expires_at = now + timedelta(seconds=tokens.expires_in) if tokens.expires_in > 0 else None
-        refresh_token = tokens.refresh_token or self._tokens.refresh_token
-        connected_at = self._tokens.connected_at or now
-        self._tokens = _TokenState(
-            access_token=tokens.access_token,
-            refresh_token=refresh_token,
+    def _get_token_store(self) -> TokenStore:
+        if self._token_store is None:
+            self._token_store = self._token_store_factory()
+        return self._token_store
+
+    def _load_stored_tokens(self) -> StoredTokens | None:
+        return self._get_token_store().load()
+
+    @staticmethod
+    def _token_state_from_stored(stored: StoredTokens | None) -> _TokenState:
+        if stored is None:
+            return _TokenState()
+        expires_at = stored.access_expires_at if stored.expires_in > 0 else None
+        return _TokenState(
+            access_token=stored.access_token,
+            refresh_token=stored.refresh_token,
             expires_at=expires_at,
-            connected_at=connected_at,
-            refreshed_at=now if refreshed else self._tokens.refreshed_at,
+            connected_at=stored.refresh_token_obtained_at,
+            refreshed_at=stored.obtained_at if stored.obtained_at != stored.refresh_token_obtained_at else None,
         )
 
     def _purge_expired_locked(self, now: datetime) -> None:
