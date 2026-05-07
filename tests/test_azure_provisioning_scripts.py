@@ -678,6 +678,18 @@ def test_infra_shared_workflow_passes_parallel_private_runtime_inputs() -> None:
     assert "AZURE_OPENAI_ACCOUNT_NAME=" in text, (
         "Shared infra workflow must persist the Azure OpenAI account name in the generated env file"
     )
+    assert "POSTGRES_STORAGE_SIZE_GIB=${{ vars.POSTGRES_STORAGE_SIZE_GIB || '256' }}" in text, (
+        "Shared infra workflow must persist the Postgres storage target in the generated env file"
+    )
+    assert "POSTGRES_STORAGE_AUTO_GROW=${{ vars.POSTGRES_STORAGE_AUTO_GROW || 'Enabled' }}" in text, (
+        "Shared infra workflow must persist the Postgres autogrow setting in the generated env file"
+    )
+    assert "PostgresStorageSizeGiB = [int]'${{ vars.POSTGRES_STORAGE_SIZE_GIB || '256' }}'" in text, (
+        "Shared infra workflow must pass the Postgres storage target to the shared provisioner"
+    )
+    assert "PostgresStorageAutoGrow = '${{ vars.POSTGRES_STORAGE_AUTO_GROW || 'Enabled' }}'" in text, (
+        "Shared infra workflow must pass the Postgres autogrow setting to the shared provisioner"
+    )
     assert "Reapply Container Apps/job operator RBAC and API Log Analytics read access" in text, (
         "Shared infra workflow must describe the RBAC reconcile input as covering log-read access"
     )
@@ -697,13 +709,34 @@ def test_postgres_provisioner_persists_env_outputs() -> None:
     assert "function Set-EnvValues" in text, (
         "Postgres provisioner must persist resolved database settings back into the active env file"
     )
-    assert 'POSTGRES_SERVER_NAME   = $ServerName' in text, (
+    assert "[int]$StorageSizeGiB = 256" in text, (
+        "Postgres provisioner must default to the production storage target"
+    )
+    assert '[string]$StorageAutoGrow = "Enabled"' in text, (
+        "Postgres provisioner must default storage autogrow on"
+    )
+    assert '"--storage-auto-grow", $StorageAutoGrow' in text, (
+        "Postgres provisioner must pass the autogrow setting during server creation"
+    )
+    assert "POSTGRES_STORAGE_AUTO_GROW" in text, (
+        "Postgres provisioner must read and persist the storage autogrow env setting"
+    )
+    assert "Existing Postgres storage is ${currentStorageSizeGiB} GiB, above requested ${StorageSizeGiB} GiB" in text, (
+        "Postgres provisioner must warn and skip impossible storage downsizes"
+    )
+    assert 'POSTGRES_SERVER_NAME       = $ServerName' in text, (
         "Postgres provisioner must write the resolved server name back into the env file"
     )
-    assert 'POSTGRES_DATABASE_NAME = $DatabaseName' in text, (
+    assert 'POSTGRES_DATABASE_NAME     = $DatabaseName' in text, (
         "Postgres provisioner must write the resolved database name back into the env file"
     )
-    assert 'POSTGRES_ADMIN_USER    = $AdminUser' in text, (
+    assert 'POSTGRES_STORAGE_SIZE_GIB  = $effectiveStorageSizeGiB' in text, (
+        "Postgres provisioner must write the effective storage size back into the env file"
+    )
+    assert 'POSTGRES_STORAGE_AUTO_GROW = $StorageAutoGrow' in text, (
+        "Postgres provisioner must write the storage autogrow setting back into the env file"
+    )
+    assert 'POSTGRES_ADMIN_USER        = $AdminUser' in text, (
         "Postgres provisioner must write the admin username back into the env file"
     )
     assert 'Write-Host "POSTGRES_DSN source: $persistedDsnSource"' in text, (
@@ -721,6 +754,15 @@ def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_github() -> No
     )
     assert "EnvFile              = $envPath" in text, (
         "Shared Azure provisioner must pass the active env file through to the Postgres provisioner"
+    )
+    assert "[int]$PostgresStorageSizeGiB = 256" in text, (
+        "Shared Azure provisioner must default Postgres storage to the production target"
+    )
+    assert '[string]$PostgresStorageAutoGrow = "Enabled"' in text, (
+        "Shared Azure provisioner must default Postgres storage autogrow on"
+    )
+    assert "StorageAutoGrow      = $PostgresStorageAutoGrow" in text, (
+        "Shared Azure provisioner must pass the autogrow setting to the Postgres provisioner"
     )
     assert 'Join-Path $repoRoot "scripts\\sync-all-to-github.ps1"' in text, (
         "Shared Azure provisioner must sync GitHub vars/secrets through the repo-local helper"

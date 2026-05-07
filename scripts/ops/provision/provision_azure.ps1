@@ -44,7 +44,9 @@ param(
   [string]$PostgresBacktestServicePassword = "",
   [string]$PostgresSkuName = "standard_b1ms",
   [string]$PostgresTier = "",
-  [int]$PostgresStorageSizeGiB = 32,
+  [int]$PostgresStorageSizeGiB = 256,
+  [ValidateSet("Disabled", "Enabled")]
+  [string]$PostgresStorageAutoGrow = "Enabled",
   [string]$PostgresVersion = "16",
   [ValidateSet("Disabled", "Enabled", "All", "None")]
   [string]$PostgresPublicAccess = "Enabled",
@@ -2019,6 +2021,7 @@ if ($ProvisionPostgres) {
     SkuName              = $PostgresSkuName
     Tier                 = $PostgresTier
     StorageSizeGiB       = $PostgresStorageSizeGiB
+    StorageAutoGrow      = $PostgresStorageAutoGrow
     PostgresVersion      = $PostgresVersion
     PublicAccess         = $PostgresPublicAccess
     AllowAzureServices   = $PostgresAllowAzureServices

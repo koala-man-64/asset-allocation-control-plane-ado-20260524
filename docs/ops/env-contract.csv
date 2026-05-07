@@ -231,6 +231,8 @@ SCHWAB_CLIENT_ID,secret,secret,secret_store,true,Schwab Trader API client id for
 SCHWAB_CLIENT_SECRET,secret,secret,secret_store,true,Schwab Trader API client secret for the approved Schwab developer application.
 POSTGRES_SERVER_NAME,deploy_var,var,deploy_config,true,Azure Database for PostgreSQL Flexible Server name used during provisioning and DSN generation.
 POSTGRES_DATABASE_NAME,deploy_var,var,deploy_config,true,Control-plane Postgres database name used during provisioning and DSN generation.
+POSTGRES_STORAGE_SIZE_GIB,deploy_var,var,deploy_config,true,Azure Database for PostgreSQL Flexible Server storage size in GiB used during provisioning and upward reconciliation.
+POSTGRES_STORAGE_AUTO_GROW,deploy_var,var,deploy_config,true,Azure Database for PostgreSQL Flexible Server storage autogrow setting. Allowed values are Enabled or Disabled.
 POSTGRES_ADMIN_USER,deploy_var,var,deploy_config,true,Azure Postgres administrator username used during provisioning and DSN regeneration.
 POSTGRES_ADMIN_PASSWORD,secret,secret,secret_store,true,Azure Postgres administrator password used during provisioning and DSN regeneration.
 POSTGRES_DSN,secret,secret,secret_store,true,Control-plane Postgres connection string. Never auto-discovered.
