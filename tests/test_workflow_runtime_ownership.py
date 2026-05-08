@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 import json
@@ -228,7 +228,7 @@ def test_release_workflow_allows_deploy_workflow_run_and_defers_jobs() -> None:
     text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "- name: Validate release source branch" in text
     assert "- name: Dispatch released API image to control-plane prod deploy" not in text
-    assert 'gh api "repos/${GITHUB_REPOSITORY}/dispatches" \\' not in text
+    assert "repos/${GITHUB_REPOSITORY}/dispatches" not in text
     assert '"event_type": "deploy_runtime",' not in text
     assert "DISPATCH_APP_ID" not in text
     assert "DISPATCH_APP_PRIVATE_KEY" not in text
@@ -248,13 +248,10 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "rollback_image_digest:" in text
     assert "rollback_control_plane_sha:" in text
     assert "rollback_reason:" in text
-    assert "workflow_run:" in text
-    assert "- Control Plane Release" in text
-    assert "- completed" in text
-    assert "github.event.workflow_run.conclusion == 'success'" in text
+    assert "release_manifest_path:" in text
+    assert "workflow_run:" not in text
+    assert "github.event.workflow_run" not in text
     assert "repository_dispatch:" not in text
-    assert ': "${RELEASE_WORKFLOW_RUN_ID:?workflow_run release run id is required}"' in text
-    assert ': "${RELEASE_WORKFLOW_HEAD_SHA:?workflow_run release head_sha is required}"' in text
     assert ': "${MANUAL_RELEASE_RUN_ID:?workflow_dispatch release_run_id is required for a normal deploy}"' in text
     assert ': "${MANUAL_ROLLBACK_IMAGE_DIGEST:?workflow_dispatch rollback_image_digest is required when rollback=true}"' in text
     assert ': "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA:?workflow_dispatch rollback_control_plane_sha is required when rollback=true}"' in text
@@ -264,9 +261,8 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "DISPATCH_RELEASE_RUN_ID" not in text
     assert "python scripts/workflows/resolve_release_image_digest.py" in text
     assert "--artifact control-plane-release" in text
+    assert '--manifest-path "${RELEASE_MANIFEST_PATH}"' in text
     assert '--image-repository "${RELEASE_IMAGE_REPOSITORY}"' in text
-    assert '--run-id "${RELEASE_WORKFLOW_RUN_ID}"' in text
-    assert '--expected-git-sha "${RELEASE_WORKFLOW_HEAD_SHA}"' in text
     assert '--run-id "${MANUAL_RELEASE_RUN_ID}"' in text
     assert '--expected-digest "${MANUAL_ROLLBACK_IMAGE_DIGEST}"' in text
     assert '--expected-git-sha "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA}"' in text
@@ -276,7 +272,7 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "az acr show" not in text
     assert "steps.azure.outputs.acr_login_server" not in text
     assert "ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}" in text
-    assert ': "${ACR_LOGIN_SERVER:?GitHub variable ACR_LOGIN_SERVER is required.}"' in text
+    assert ': "${ACR_LOGIN_SERVER:?Gitea variable ACR_LOGIN_SERVER is required.}"' in text
     assert 'expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"' in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
@@ -320,7 +316,8 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert 'test "${actual_image}" = "${{ steps.inputs.outputs.image_digest }}"' in text
     assert "- name: Apply OAuth callback app manifest" not in text
     assert "echo \"actual_image=${actual_image}\"" in text
-    assert "- name: Dispatch verified control-plane release to jobs" in text
+    assert "- name: Record jobs deploy handoff" in text
+    assert "Automatic cross-repo dispatch is disabled for local Gitea." in text
     assert "control_plane_released" in text
     assert "Release SHA" in text
     assert "Selected image" in text

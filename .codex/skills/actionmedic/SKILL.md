@@ -1,13 +1,21 @@
 ---
 name: actionmedic
-description: Autonomous GitHub Actions troubleshooting and repair for repositories with failing CI. Use when Codex needs to audit workflow runs on a branch or pull request, diagnose failed, cancelled, timed-out, or stuck jobs, implement the smallest justified fix, validate locally, commit and push, and monitor until the latest commit is green or a hard blocker is proven.
+description: Autonomous local Gitea Actions troubleshooting and repair for repositories with failing CI. Use when Codex needs to audit local Gitea workflow runs on a branch or pull request, diagnose failed, cancelled, timed-out, or stuck jobs, implement the smallest justified fix, validate locally, commit and push to local Gitea, and monitor until the latest commit is green or a hard blocker is proven.
 ---
 
 # ActionMedic
 
 ## Overview
 
-Drive a repository to a state where the latest pushed commit has all GitHub Actions workflows green. Work from fresh run evidence each cycle, fix root causes instead of symptoms, and keep changes minimal, local, and defensible.
+Drive a repository to a state where the latest pushed commit has all local Gitea Actions workflows green. Work from fresh run evidence each cycle, fix root causes instead of symptoms, and keep changes minimal, local, and defensible.
+
+## Local Docker Gitea Override
+
+- Read `../../LOCAL_GITEA_POLICY.md` before any remote, pull request, workflow, release, or package operation.
+- Use local Docker Gitea at `http://localhost:3000` as the authoritative service.
+- Use Gitea Actions/`act_runner`, not Gitea Actions runtime. Workflow files may still live under `.github/workflows`.
+- Do not use GitHub APIs, GitHub connectors, hosted GitHub URLs, or `gh` CLI in this project.
+- Do not fall back to GitHub when local Gitea is unavailable; report the Gitea blocker.
 
 ## Workflow
 
@@ -18,7 +26,7 @@ Drive a repository to a state where the latest pushed commit has all GitHub Acti
 - Audit only runs for the latest relevant SHA; separate stale failures from current failures.
 - Fix one logical root cause per commit unless multiple failures clearly share the same cause.
 - Validate the narrowest convincing set of local checks before committing.
-- Commit with `fix(ci): ...` or `fix(actions): ...`, push, then monitor only runs from the new SHA.
+- Commit with `fix(ci): ...` or `fix(actions): ...`, push to local Gitea, then monitor only local Gitea runs from the new SHA.
 - Stop only when the latest commit is fully green or a documented blocker remains.
 
 ## Resources

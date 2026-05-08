@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import csv
 import json
@@ -56,7 +56,7 @@ def build_contract_env_values(overrides: dict[str, str] | None = None) -> dict[s
         template_value = template_values.get(name, "")
         if template_value:
             values[name] = template_value
-        elif row["github_storage"] == "secret":
+        elif row["gitea_storage"] == "secret":
             values[name] = f"{name.lower()}-secret"
         else:
             values[name] = f"{name.lower()}-value"
@@ -133,7 +133,7 @@ def test_contract_rows_are_well_formed() -> None:
     assert len(names) == len(set(names))
     for row in rows:
         assert row["class"] in ALLOWED_CLASSES
-        assert row["github_storage"] in ALLOWED_STORAGE
+        assert row["gitea_storage"] in ALLOWED_STORAGE
         assert row["source_of_truth"] in ALLOWED_SOURCES
         assert row["template"] == "true"
 
@@ -146,14 +146,14 @@ def test_workflow_refs_are_documented() -> None:
     contract = contract_map()
     for name in workflow_refs(WORKFLOW_VAR_PATTERN):
         assert name in contract
-        assert contract[name]["github_storage"] == "var"
+        assert contract[name]["gitea_storage"] == "var"
 
     for name in workflow_refs(WORKFLOW_SECRET_PATTERN):
         assert name in contract
-        assert contract[name]["github_storage"] == "secret"
+        assert contract[name]["gitea_storage"] == "secret"
 
 
-def test_deploy_workflow_maps_auth_session_config_to_correct_github_storage() -> None:
+def test_deploy_workflow_maps_auth_session_config_to_correct_gitea_storage() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
 
     assert "API_AUTH_SESSION_MODE: ${{ vars.API_AUTH_SESSION_MODE || 'cookie' }}" in text
@@ -168,7 +168,7 @@ def test_deploy_workflow_maps_auth_session_config_to_correct_github_storage() ->
 
 
 def test_sync_script_reads_repo_local_contract() -> None:
-    text = (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8")
+    text = (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8")
     assert 'Join-Path $repoRoot "docs\\ops\\env-contract.csv"' in text
     assert 'Join-Path $repoRoot ".env.web"' in text
     assert "AI_RELAY_ENABLED" in text
@@ -178,7 +178,7 @@ def test_sync_script_reads_repo_local_contract() -> None:
 
 
 def test_sync_script_is_powershell_parseable() -> None:
-    script = repo_root() / "scripts" / "sync-all-to-github.ps1"
+    script = repo_root() / "scripts" / "sync-all-to-gitea.ps1"
     escaped_path = str(script).replace("'", "''")
     subprocess.run(
         [
@@ -240,10 +240,10 @@ def test_setup_env_uses_github_and_runtime_discovery_paths() -> None:
 
 def test_postgres_bootstrap_keys_are_part_of_env_contract() -> None:
     contract = contract_map()
-    assert contract["POSTGRES_SERVER_NAME"]["github_storage"] == "var"
-    assert contract["POSTGRES_DATABASE_NAME"]["github_storage"] == "var"
-    assert contract["POSTGRES_ADMIN_USER"]["github_storage"] == "var"
-    assert contract["POSTGRES_ADMIN_PASSWORD"]["github_storage"] == "secret"
+    assert contract["POSTGRES_SERVER_NAME"]["gitea_storage"] == "var"
+    assert contract["POSTGRES_DATABASE_NAME"]["gitea_storage"] == "var"
+    assert contract["POSTGRES_ADMIN_USER"]["gitea_storage"] == "var"
+    assert contract["POSTGRES_ADMIN_PASSWORD"]["gitea_storage"] == "secret"
 
 
 def test_setup_env_can_read_dispatch_private_key_from_file(tmp_path: Path) -> None:
@@ -719,8 +719,8 @@ def test_setup_env_treats_existing_placeholder_values_as_unset(tmp_path: Path) -
 
 def test_ai_relay_smoke_tokens_are_documented_as_secrets() -> None:
     contract = contract_map()
-    assert contract["AI_RELAY_SMOKE_BEARER_TOKEN"]["github_storage"] == "secret"
-    assert contract["AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN"]["github_storage"] == "secret"
+    assert contract["AI_RELAY_SMOKE_BEARER_TOKEN"]["gitea_storage"] == "secret"
+    assert contract["AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN"]["gitea_storage"] == "secret"
 
 
 def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
@@ -746,7 +746,7 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "KALSHI_DEMO_BASE_URL",
         "KALSHI_LIVE_BASE_URL",
     ):
-        assert contract[name]["github_storage"] == "var"
+        assert contract[name]["gitea_storage"] == "var"
 
     for name in (
         "ETRADE_SANDBOX_CONSUMER_KEY",
@@ -761,7 +761,7 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "SCHWAB_CLIENT_SECRET",
         "GMAIL_APP_PASSWORD",
     ):
-        assert contract[name]["github_storage"] == "secret"
+        assert contract[name]["gitea_storage"] == "secret"
 
     assert "SCHWAB_ACCESS_TOKEN" not in contract
     assert "SCHWAB_REFRESH_TOKEN" not in contract
@@ -772,8 +772,8 @@ def test_sync_script_normalizes_quoted_scalar_values_before_github_sync(tmp_path
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -832,7 +832,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -853,9 +853,9 @@ else:
     assert values_by_name["UI_OIDC_CLIENT_ID"] == "ui-client-id"
     assert values_by_name["AZURE_CLIENT_ID"] == "deploy-client-id"
     assert values_by_name["SYSTEM_HEALTH_FRESHNESS_OVERRIDES_JSON"] == '"{}"'
-    assert "Normalized quoted scalar value for AI_RELAY_REQUIRED_ROLES from .env.web before GitHub sync." in combined_output
-    assert "Normalized quoted scalar value for UI_OIDC_CLIENT_ID from .env.web before GitHub sync." in combined_output
-    assert "Normalized quoted scalar value for AZURE_CLIENT_ID from .env.web before GitHub sync." in combined_output
+    assert "Normalized quoted scalar value for AI_RELAY_REQUIRED_ROLES from .env.web before Gitea sync." in combined_output
+    assert "Normalized quoted scalar value for UI_OIDC_CLIENT_ID from .env.web before Gitea sync." in combined_output
+    assert "Normalized quoted scalar value for AZURE_CLIENT_ID from .env.web before Gitea sync." in combined_output
 
 
 def test_sync_script_treats_unresolved_placeholders_as_blank_values(tmp_path: Path) -> None:
@@ -863,8 +863,8 @@ def test_sync_script_treats_unresolved_placeholders_as_blank_values(tmp_path: Pa
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -921,7 +921,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -945,9 +945,9 @@ else:
     assert "Skipping empty var: API_PUBLIC_BASE_URL" in combined_output
     assert "Skipping empty var: ETRADE_CALLBACK_URL" in combined_output
     assert "Skipping empty var: SYMBOL_ENRICHMENT_ALLOWED_JOBS" in combined_output
-    assert "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from .env.web before GitHub sync." in combined_output
-    assert "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from .env.web before GitHub sync." in combined_output
-    assert "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from .env.web before GitHub sync." in combined_output
+    assert "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from .env.web before Gitea sync." in combined_output
+    assert "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from .env.web before Gitea sync." in combined_output
+    assert "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from .env.web before Gitea sync." in combined_output
 
 
 def test_sync_script_deletes_blank_placeholder_variables(tmp_path: Path) -> None:
@@ -955,8 +955,8 @@ def test_sync_script_deletes_blank_placeholder_variables(tmp_path: Path) -> None
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1019,7 +1019,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1060,8 +1060,8 @@ def test_sync_script_fails_fast_when_required_values_are_blank(tmp_path: Path) -
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1084,7 +1084,7 @@ def test_sync_script_fails_fast_when_required_values_are_blank(tmp_path: Path) -
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1103,8 +1103,8 @@ def test_sync_script_requires_azure_openai_endpoint_for_azure_provider(tmp_path:
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1134,7 +1134,7 @@ def test_sync_script_requires_azure_openai_endpoint_for_azure_provider(tmp_path:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1154,8 +1154,8 @@ def test_sync_script_preserves_existing_required_github_secret_when_env_value_bl
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1211,7 +1211,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1229,7 +1229,7 @@ else:
             if line.strip()
         ]
 
-    assert "Preserving existing GitHub secret: ALPHA_VANTAGE_API_KEY" in combined_output
+    assert "Preserving existing Gitea secret: ALPHA_VANTAGE_API_KEY" in combined_output
     assert all(record["name"] != "ALPHA_VANTAGE_API_KEY" for record in records)
 
 
@@ -1238,8 +1238,8 @@ def test_sync_script_requires_local_api_auth_session_secret_even_when_github_sec
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1286,7 +1286,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1305,8 +1305,8 @@ def test_sync_script_requires_local_ui_password_hash_when_password_auth_enabled(
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1363,7 +1363,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1382,8 +1382,8 @@ def test_sync_script_requires_cookie_mode_when_password_auth_enabled(tmp_path: P
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1426,7 +1426,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,
@@ -1444,8 +1444,8 @@ def test_sync_script_rejects_acr_pull_identity_for_azure_client_id(tmp_path: Pat
     (temp_repo / "scripts").mkdir(parents=True)
     (temp_repo / "docs" / "ops").mkdir(parents=True)
 
-    (temp_repo / "scripts" / "sync-all-to-github.ps1").write_text(
-        (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8"),
+    (temp_repo / "scripts" / "sync-all-to-gitea.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-gitea.ps1").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
@@ -1484,7 +1484,7 @@ else:
             powershell_exe(),
             "-NoProfile",
             "-File",
-            str(temp_repo / "scripts" / "sync-all-to-github.ps1"),
+            str(temp_repo / "scripts" / "sync-all-to-gitea.ps1"),
         ],
         cwd=temp_repo,
         env=env,

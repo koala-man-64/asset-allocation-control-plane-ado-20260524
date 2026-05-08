@@ -2,11 +2,23 @@
 
 ## Mission
 
-Drive the repository to a state where the latest pushed commit has all GitHub Actions workflows green. Treat required checks as part of the success criteria when the repository defines them.
+Drive the repository to a state where the latest pushed commit has all local Gitea Actions workflows green. Treat required checks as part of the success criteria when the repository defines them.
+
+## Local Docker Gitea Override
+
+Read `../../../LOCAL_GITEA_POLICY.md` before acting. Local Docker Gitea is the authoritative service for repository, pull request, CI, release, package, workflow, and remote operations.
+
+- Web UI: `http://localhost:3000`
+- API base: `http://localhost:3000/api/v1`
+- Default owner/org: `asset-allocation`
+- Use `origin` for local Gitea and treat any `github` remote as read-only legacy rollback unless the user explicitly asks for GitHub.
+- Do not use GitHub connectors, GitHub APIs, hosted GitHub URLs, or `gh` CLI commands in this project.
+- Do not fall back to GitHub if local Gitea is unavailable; report the Gitea blocker.
+- Interpret `.github/workflows/*` as Gitea Actions workflow files when operating on migrated repos.
 
 Resolve user-provided placeholders before acting:
 
-- `Repository`: infer from the current git checkout or `origin` remote when omitted.
+- `Repository`: infer from the current git checkout or local Gitea `origin` remote when omitted.
 - `Target branch or PR`: infer from the current branch or PR context when omitted.
 - `Max repair attempts`: default to `10`.
 - `Poll interval seconds`: default to `30`.
@@ -152,7 +164,7 @@ Declare blocked only when:
 
 - permissions are insufficient for the required fix
 - a required secret, environment approval, or infrastructure dependency is unavailable
-- GitHub or an external dependency has an outage that cannot be mitigated in-repo
+- local Gitea, `act_runner`, or an external dependency has an outage that cannot be mitigated in-repo
 - the max attempt count is reached
 
 When blocked, report:
@@ -177,14 +189,12 @@ For each cycle, report briefly and concretely:
 
 ## Useful Commands
 
-Prefer `gh` when available:
+Use local Gitea only:
 
-- `gh run list --limit 20`
-- `gh run view <run-id> --log-failed`
-- `gh run watch <run-id>`
-- `gh workflow list`
-- `gh pr checks <pr-number>`
+- Gitea UI: `http://localhost:3000/asset-allocation/<repo>/actions`
+- Gitea API base: `http://localhost:3000/api/v1`
+- PR URL pattern: `http://localhost:3000/asset-allocation/<repo>/pulls/<id>`
 - `git status`
 - `git diff --stat`
 
-When `gh` is unavailable, use GitHub APIs or `gh api` equivalents to fetch run and check data.
+Do not use `gh` CLI or GitHub APIs unless the user explicitly asks for GitHub.

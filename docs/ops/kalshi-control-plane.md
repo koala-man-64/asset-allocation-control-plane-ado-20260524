@@ -1,4 +1,4 @@
-# Kalshi Control Plane Runbook
+﻿# Kalshi Control Plane Runbook
 
 This is local-only and does not require contracts repo routing.
 
@@ -37,9 +37,9 @@ Optional controls:
 
 Store the private keys as PEM text. Escaped `\n` sequences are accepted and normalized back to real newlines before the key is loaded.
 
-For Container App deployment, `KALSHI_DEMO_API_KEY_ID_KEY_VAULT_URL`, `KALSHI_DEMO_PRIVATE_KEY_PEM_KEY_VAULT_URL`, `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL`, and `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL` can point the existing Kalshi Container App secrets at Azure Key Vault instead of passing literal secret values through GitHub Actions.
+For Container App deployment, `KALSHI_DEMO_API_KEY_ID_KEY_VAULT_URL`, `KALSHI_DEMO_PRIVATE_KEY_PEM_KEY_VAULT_URL`, `KALSHI_LIVE_API_KEY_ID_KEY_VAULT_URL`, and `KALSHI_LIVE_PRIVATE_KEY_PEM_KEY_VAULT_URL` can point the existing Kalshi Container App secrets at Azure Key Vault instead of passing literal secret values through Gitea Actions.
 
-Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+Credential migration note: the downloaded credential file is source-only for secure migration into Gitea secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
 ## Auth Model
 

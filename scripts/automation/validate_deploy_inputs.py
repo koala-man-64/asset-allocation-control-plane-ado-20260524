@@ -51,7 +51,7 @@ def fail(message: str) -> None:
 def require_value(name: str) -> str:
     value = (os.environ.get(name) or "").strip()
     if not value:
-        fail(f"Missing required GitHub Actions value: {name}")
+        fail(f"Missing required Gitea Actions value: {name}")
     return value
 
 

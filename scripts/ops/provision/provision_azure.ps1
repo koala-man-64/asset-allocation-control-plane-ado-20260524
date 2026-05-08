@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$SubscriptionId = "",
 
   [string]$Location = "eastus",
@@ -121,7 +121,8 @@ function Get-GitHubRepositorySlug {
   }
 
   $trimmed = $originUrl.Trim()
-  if ($trimmed -match "github\.com[:/](?<slug>[^/]+/[^/.]+?)(?:\.git)?$") {
+  if ($trimmed -match "localhost:2222/(?<slug>[^/]+/[^/.]+?)(?:\.git)?$" -or
+      $trimmed -match "localhost:3000/(?<slug>[^/]+/[^/.]+?)(?:\.git)?$") {
     return $Matches["slug"]
   }
 
@@ -443,7 +444,7 @@ function Ensure-GitHubActionsAcrReleaseRbac {
   }
 
   Write-Host ""
-  Write-Host "Ensuring GitHub Actions principal can push release images to ACR..." -ForegroundColor Cyan
+  Write-Host "Ensuring Gitea Actions principal can push release images to ACR..." -ForegroundColor Cyan
   $pushRoleName = Get-AcrRepositoryRoleName -Access "Push" -RoleAssignmentMode $AcrRoleAssignmentMode
 
   $acrPushCreated = Ensure-RoleAssignment `
@@ -1671,21 +1672,21 @@ function Sync-EnvWebToGitHub {
   param([Parameter(Mandatory = $true)][string]$EnvPath)
 
   if ((Split-Path -Leaf $EnvPath) -ine ".env.web") {
-    Write-Host "Skipping GitHub env sync because the active env file is not .env.web." -ForegroundColor DarkGray
+    Write-Host "Skipping Gitea env sync because the active env file is not .env.web." -ForegroundColor DarkGray
     return
   }
 
-  $syncScript = Join-Path $repoRoot "scripts\sync-all-to-github.ps1"
+  $syncScript = Join-Path $repoRoot "scripts\sync-all-to-gitea.ps1"
   if (-not (Test-Path $syncScript)) {
-    throw "GitHub sync script not found at $syncScript"
+    throw "Gitea sync script not found at $syncScript"
   }
 
   Assert-CommandExists -Name "gh"
 
-  Write-Host "Syncing .env.web values to GitHub vars/secrets..." -ForegroundColor Cyan
+  Write-Host "Syncing .env.web values to Gitea vars/secrets..." -ForegroundColor Cyan
   & $syncScript
   if (-not $?) {
-    throw "GitHub vars/secrets sync failed."
+    throw "Gitea vars/secrets sync failed."
   }
 }
 
@@ -1930,30 +1931,34 @@ if (-not $NonInteractive -and $PromptForResources) {
 }
 
 if ($AzureClientId) {
-  $doFederatedCredential = Get-YesNo "Ensure GitHub Actions federated credential on Azure app ($AzureClientId)?" $true
+  $doFederatedCredential = Get-YesNo "Ensure Gitea Actions federated credential on Azure app ($AzureClientId)?" $true
 }
 
 if ($AzureClientId -and $doFederatedCredential) {
   $repoSlug = Get-GitHubRepositorySlug
   if ([string]::IsNullOrWhiteSpace($repoSlug)) {
-    throw "Unable to resolve GitHub repository slug from origin remote. Set AZURE_CLIENT_ID manually and provision federated credentials separately."
+    throw "Unable to resolve Gitea repository slug from origin remote. Set AZURE_CLIENT_ID manually and provision federated credentials separately."
   }
   $repoName = ($repoSlug -split "/", 2)[1]
   if ([string]::IsNullOrWhiteSpace($repoName)) {
-    throw "Unable to derive GitHub repository name from '$repoSlug'."
+    throw "Unable to derive Gitea repository name from '$repoSlug'."
   }
-  $credentialPrefix = ("github-actions-" + ($repoName -replace "[^A-Za-z0-9-]", "-")).TrimEnd("-")
+  $credentialPrefix = ("gitea-actions-" + ($repoName -replace "[^A-Za-z0-9-]", "-")).TrimEnd("-")
+  $giteaOidcIssuer = [Environment]::GetEnvironmentVariable("GITEA_ACTIONS_OIDC_ISSUER", "Process")
+  if ([string]::IsNullOrWhiteSpace($giteaOidcIssuer)) {
+    throw "GITEA_ACTIONS_OIDC_ISSUER must be set before creating Azure federated credentials for local Gitea Actions."
+  }
 
   $federatedCredentials = @(
     @{
       Name        = "$credentialPrefix-main"
       Subject     = "repo:$repoSlug:ref:refs/heads/main"
-      Description = "GitHub Actions OIDC for main branch"
+      Description = "Gitea Actions OIDC for main branch"
     },
     @{
       Name        = "$credentialPrefix-prod"
       Subject     = "repo:$repoSlug:environment:prod"
-      Description = "GitHub Actions OIDC for prod environment"
+      Description = "Gitea Actions OIDC for prod environment"
     }
   )
 
@@ -1966,7 +1971,7 @@ if ($AzureClientId -and $doFederatedCredential) {
       $paramsFile = Join-Path $env:TEMP "$($credential.Name).json"
       $json = @{
         name        = $credential.Name
-        issuer      = "https://token.actions.githubusercontent.com"
+        issuer      = $giteaOidcIssuer
         subject     = $credential.Subject
         description = $credential.Description
         audiences   = @("api://AzureADTokenExchange")
@@ -2146,7 +2151,7 @@ catch {
 
 if ($AzureClientId -and $storageAccountId) {
   Write-Host ""
-  Write-Host "Ensuring GitHub Actions principal can access storage data (Storage Blob Data Contributor)..."
+  Write-Host "Ensuring Gitea Actions principal can access storage data (Storage Blob Data Contributor)..."
 
   if (-not $githubSpObjectId) {
     try {
@@ -2563,7 +2568,7 @@ if ($doManagedIdentity) {
 
 if ($AzureClientId -and $doManagedIdentity) {
   Write-Host ""
-  Write-Host "Ensuring GitHub Actions principal can assign deployment managed identities..."
+  Write-Host "Ensuring Gitea Actions principal can assign deployment managed identities..."
   if (-not $githubSpObjectId) {
     try {
       $githubSpObjectId = az ad sp show --id $AzureClientId --query id -o tsv --only-show-errors 2>$null

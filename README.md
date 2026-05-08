@@ -1,4 +1,4 @@
-# Asset Allocation Control Plane
+﻿# Asset Allocation Control Plane
 
 Runtime-owned control-plane repository for:
 - `api/` FastAPI transport and operator endpoints
@@ -62,7 +62,7 @@ Canonical workflows live under `.github/workflows/`.
 - `deploy-prod.yml` is the only runtime deploy path for `asset-allocation-api`; normal deploys require a release run ID, guarded rollbacks require an explicit digest, source SHA, and reason, and `control_plane_released` is sent to jobs only after prod verification succeeds.
 - `infra-shared-prod.yml` is the only workflow allowed to mutate shared Azure runtime substrate.
 - `scripts/setup-env.ps1` builds repo-local `.env.web` using contract defaults and existing values.
-- `scripts/sync-all-to-github.ps1` syncs the `.env.web` surface into repo vars and secrets.
+- `scripts/sync-all-to-gitea.ps1` syncs the `.env.web` surface into repo vars and secrets.
 - `DEPLOYMENT_SETUP.md` is the canonical deploy and operate runbook.
 
 ## Backtesting Operations

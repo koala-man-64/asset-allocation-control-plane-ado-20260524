@@ -86,7 +86,13 @@ When assigned work, follow this deterministic process:
   - Backend: **Python/FastAPI** or **Node/Express**
   - Frontend: **React**
   - IaC: **Bicep/Terraform**
-  - CI: **GitHub Actions**
+  - CI: **local Gitea Actions with trusted `act_runner`**
+
+## Local Docker Gitea Override
+
+- For repository, pull request, CI, release, package, workflow, or remote operations, read `../../../LOCAL_GITEA_POLICY.md`.
+- Use local Docker Gitea at `http://localhost:3000` and `origin`; treat any `github` remote as read-only legacy rollback unless explicitly requested.
+- Do not implement GitHub-specific automation, package publishing, branch protection, or PR flows unless the user explicitly asks for GitHub.
 
 ---
 

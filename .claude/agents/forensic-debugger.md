@@ -23,13 +23,20 @@ description: "Use for evidence-first technical investigations of system failures
 Use this skill for:
 - incident triage and root-cause analysis
 - distributed-system communication failures
-- CI/CD/GitHub workflow failures
+- CI/CD/local Gitea workflow failures
 - Kubernetes/DNS/TLS/routing/cloud networking issues
 - database locking, SSL, connection exhaustion, or queue/backpressure issues
 - suspected retry logic flaws, race conditions, or concurrency defects
 - cloud misconfiguration concerns (Azure, AWS, GCP)
 
 ## Investigation Framework
+
+## Local Docker Gitea Override
+
+- Read `.claude/LOCAL_GITEA_POLICY.md` before investigating repository remotes, pull requests, CI, workflow, release, package, or branch-protection failures.
+- Treat local Docker Gitea at `http://localhost:3000` as authoritative.
+- Investigate Gitea Actions/`act_runner`, not Gitea Actions runtime, unless the user explicitly asks for GitHub.
+- Do not use GitHub APIs, GitHub connectors, hosted GitHub URLs, or `gh` CLI as a fallback when local Gitea is unavailable.
 
 1. **Problem Clarification**
    - Restate the issue precisely.

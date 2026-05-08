@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
 
@@ -28,7 +29,7 @@ def load_resolver() -> ModuleType:
 def manifest(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
         "artifact_kind": "container-image",
-        "repo": "owner/asset-allocation-control-plane",
+        "repo": "asset-allocation/asset-allocation-control-plane",
         "git_sha": "release-sha",
         "artifact_ref": "assetalloc.azurecr.io/asset-allocation-api:release-sha",
         "image_digest": DIGEST,
@@ -40,24 +41,9 @@ def manifest(**overrides: object) -> dict[str, object]:
     return payload
 
 
-def release_run(**overrides: object) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "id": 42,
-        "run_attempt": 1,
-        "conclusion": "success",
-        "head_branch": "main",
-        "head_sha": "release-sha",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "html_url": "https://github.example/owner/asset-allocation-control-plane/actions/runs/42",
-    }
-    payload.update(overrides)
-    return payload
-
-
 def validate(
     *,
     manifest_payload: dict[str, object] | None = None,
-    run_payload: dict[str, object] | None = None,
     current_branch_sha: str = "release-sha",
     expected_digest: str | None = None,
     expected_git_sha: str | None = None,
@@ -67,8 +53,13 @@ def validate(
     module = load_resolver()
     return module.validate_manifest(
         manifest=manifest_payload or manifest(),
-        run=run_payload or release_run(),
-        repo="owner/asset-allocation-control-plane",
+        run={
+            "id": "42",
+            "run_attempt": "1",
+            "head_branch": "main",
+            "head_sha": "release-sha",
+        },
+        repo="asset-allocation/asset-allocation-control-plane",
         branch="main",
         current_branch_sha=current_branch_sha,
         image_repository="asset-allocation-api",
@@ -79,35 +70,16 @@ def validate(
     )
 
 
-def test_release_artifact_rejects_expired_artifact(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_release_artifact_lookup_is_disabled() -> None:
     module = load_resolver()
 
-    monkeypatch.setattr(
-        module,
-        "request_json",
-        lambda url, token: {
-            "artifacts": [
-                {
-                    "name": "control-plane-release",
-                    "expired": True,
-                    "archive_download_url": "https://github.example/artifact.zip",
-                }
-            ]
-        },
-    )
-
-    with pytest.raises(SystemExit, match="has expired"):
-        module.release_artifact(
-            repo="owner/asset-allocation-control-plane",
-            run_id=42,
-            artifact_name="control-plane-release",
-            token="token",
-        )
+    with pytest.raises(SystemExit, match="Remote Actions artifact lookup is disabled"):
+        module.release_artifact()
 
 
 def test_validate_manifest_rejects_wrong_repo() -> None:
     with pytest.raises(SystemExit, match="repo did not match"):
-        validate(manifest_payload=manifest(repo="owner/other-repo"))
+        validate(manifest_payload=manifest(repo="asset-allocation/other-repo"))
 
 
 def test_validate_manifest_rejects_wrong_artifact_kind() -> None:
@@ -131,15 +103,28 @@ def test_validate_manifest_rejects_stale_main_release() -> None:
 
 
 def test_validate_manifest_rejects_non_main_release() -> None:
+    module = load_resolver()
+
     with pytest.raises(SystemExit, match="expected main"):
-        validate(run_payload=release_run(head_branch="feature/stale"))
+        module.validate_manifest(
+            manifest=manifest(),
+            run={"id": "42", "run_attempt": "1", "head_branch": "feature/stale", "head_sha": "release-sha"},
+            repo="asset-allocation/asset-allocation-control-plane",
+            branch="main",
+            current_branch_sha="release-sha",
+            image_repository="asset-allocation-api",
+            expected_digest=None,
+            expected_git_sha=None,
+            allow_rollback=False,
+            max_age_days=14,
+        )
 
 
 def test_validate_manifest_rejects_expired_rollback_release() -> None:
     stale_created_at = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
     with pytest.raises(SystemExit, match="older than 14 days"):
         validate(
-            run_payload=release_run(created_at=stale_created_at),
+            manifest_payload=manifest(created_at=stale_created_at),
             current_branch_sha="newer-main-sha",
             expected_digest=DIGEST,
             expected_git_sha="release-sha",
@@ -147,61 +132,50 @@ def test_validate_manifest_rejects_expired_rollback_release() -> None:
         )
 
 
-def test_validate_manifest_accepts_guarded_rollback() -> None:
-    outputs = validate(
-        current_branch_sha="newer-main-sha",
-        expected_digest=DIGEST,
-        expected_git_sha="release-sha",
-        allow_rollback=True,
-    )
-
-    assert outputs["image_digest"] == DIGEST
-    assert outputs["image_source"] == "guarded-rollback"
-    assert outputs["control_plane_sha"] == "release-sha"
-    assert outputs["release_run_id"] == "42"
-
-
-def test_resolve_release_image_requires_run_id_for_normal_deploy() -> None:
+def test_resolve_release_image_requires_manifest_path() -> None:
     module = load_resolver()
 
-    with pytest.raises(SystemExit, match="Normal release deploy resolution requires run_id"):
+    with pytest.raises(SystemExit, match="Pass --manifest-path"):
         module.resolve_release_image(
-            repo="owner/asset-allocation-control-plane",
+            repo="asset-allocation/asset-allocation-control-plane",
             branch="main",
             workflow="release.yml",
             artifact_name="control-plane-release",
             image_repository="asset-allocation-api",
-            token="token",
         )
 
 
-def test_resolve_release_image_accepts_guarded_rollback_without_run_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_release_image_accepts_manifest_path(tmp_path: Path) -> None:
     module = load_resolver()
-    captured: dict[str, object] = {}
-
-    monkeypatch.setattr(module, "branch_head_sha", lambda **_kwargs: "newer-main-sha")
-
-    def successful_run_by_head_sha(**kwargs: object) -> dict[str, object]:
-        captured.update(kwargs)
-        return release_run()
-
-    monkeypatch.setattr(module, "successful_run_by_head_sha", successful_run_by_head_sha)
-    monkeypatch.setattr(module, "release_artifact", lambda **_kwargs: {"archive_download_url": "https://example.test/a.zip"})
-    monkeypatch.setattr(module, "download_bytes", lambda _url, _token: b"")
-    monkeypatch.setattr(module, "read_release_manifest", lambda _bytes: manifest())
+    manifest_path = tmp_path / "release-manifest.json"
+    manifest_path.write_text(json.dumps(manifest()), encoding="utf-8")
 
     outputs = module.resolve_release_image(
-        repo="owner/asset-allocation-control-plane",
+        repo="asset-allocation/asset-allocation-control-plane",
         branch="main",
         workflow="release.yml",
         artifact_name="control-plane-release",
         image_repository="asset-allocation-api",
-        token="token",
-        expected_digest=DIGEST,
-        expected_git_sha="release-sha",
-        allow_rollback=True,
+        manifest_path=str(manifest_path),
     )
 
-    assert captured["head_sha"] == "release-sha"
-    assert outputs["image_source"] == "guarded-rollback"
+    assert outputs["image_digest"] == DIGEST
+    assert outputs["image_source"] == "current-main-release"
     assert outputs["release_run_id"] == "42"
+
+
+def test_resolve_release_image_rejects_run_id_mismatch(tmp_path: Path) -> None:
+    module = load_resolver()
+    manifest_path = tmp_path / "release-manifest.json"
+    manifest_path.write_text(json.dumps(manifest()), encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="release_run_id does not match"):
+        module.resolve_release_image(
+            repo="asset-allocation/asset-allocation-control-plane",
+            branch="main",
+            workflow="release.yml",
+            artifact_name="control-plane-release",
+            image_repository="asset-allocation-api",
+            manifest_path=str(manifest_path),
+            run_id=99,
+        )

@@ -36,7 +36,7 @@ def test_ai_relay_deploy_validation_openai_requires_api_key(monkeypatch: pytest.
     with pytest.raises(SystemExit):
         validate_deploy_inputs.validate_ai_relay_configuration()
 
-    assert "::error::Missing required GitHub Actions value: AI_RELAY_API_KEY" in capsys.readouterr().out
+    assert "::error::Missing required Gitea Actions value: AI_RELAY_API_KEY" in capsys.readouterr().out
 
 
 def test_ai_relay_deploy_validation_azure_requires_https_endpoint(monkeypatch: pytest.MonkeyPatch, capsys) -> None:

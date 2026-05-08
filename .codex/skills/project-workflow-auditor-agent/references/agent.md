@@ -53,7 +53,8 @@ Use this framework to avoid blind spots; depth varies by scope.
    - AGENTS.md and other repo rules: existence, scope, consistency, and enforcement
    - CONTRIBUTING/SECURITY/OWNERSHIP (CODEOWNERS), review expectations
 2. **CI/CD Workflows**
-   - GitHub Actions (or equivalent): triggers, permissions, secrets usage, environment protections, artifact handling
+   - Local Gitea Actions/`act_runner`: triggers, permissions, secrets usage, environment protections, artifact handling
+   - Workflow files may live under `.github/workflows`; that path is compatible with Gitea Actions and does not imply GitHub runtime usage.
    - Supply-chain controls (pinning actions, provenance/SBOM if applicable)
 3. **Secrets & Credentials Hygiene**
    - Secret storage patterns, `.env` usage, key files, accidental commits

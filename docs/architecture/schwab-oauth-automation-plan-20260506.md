@@ -1,4 +1,4 @@
-# Schwab OAuth Automation — Implementation Plan
+﻿# Schwab OAuth Automation — Implementation Plan
 
 **Status:** Superseded for cloud operation; local break-glass only
 **Branch:** `AA-SCHWAB-OAUTH-AUTOMATION-20260506`
@@ -133,7 +133,7 @@ $ python -m schwab.bootstrap_token                Container App Job: schwab-toke
 | [docs/ops/env-contract.csv](../ops/env-contract.csv) | Append 5 new rows from §5.1 (place near other Schwab/secret rows alphabetically). |
 | [.env.template](../../.env.template) | Add the 5 new env vars with default values where applicable. Add header comment near Schwab section noting `AZURE_STORAGE_CONNECTION_STRING` is unused by new code paths. |
 | [scripts/setup-env.ps1](../../scripts/setup-env.ps1) | No code change expected — script reads env-contract.csv generically. Verify by running `--DryRun`. |
-| [scripts/sync-all-to-github.ps1](../../scripts/sync-all-to-github.ps1) | No code change expected — same generic CSV read. Verify by running `--DryRun`. |
+| [scripts/sync-all-to-gitea.ps1](../../scripts/sync-all-to-gitea.ps1) | No code change expected — same generic CSV read. Verify by running `--DryRun`. |
 | [scripts/ops/provision/provision_azure.ps1](../../scripts/ops/provision/provision_azure.ps1) | (PROVISION-1) Add `schwab-oauth` to default `StorageContainers`; create-if-missing block; two `Storage Blob Data Contributor` role assignments scoped to the container. (DEPLOY-1) Add `schwab-token-refresh` Container App Job: schedule `*/10 * * * *`, parallelism 1, replica timeout 120s, MI = JobControl, command `python -m scripts.ops.schwab_refresh`, env wired per §5. |
 | Existing operator doc (likely [docs/ops/schwab-control-plane.md](../ops/schwab-control-plane.md)) | (DOCS-1) Append three sections: one-time setup, weekly re-auth, missed-email recovery. |
 
@@ -184,7 +184,7 @@ $ python -m schwab.bootstrap_token                Container App Job: schwab-toke
 - AC1: 5 new rows in [docs/ops/env-contract.csv](../ops/env-contract.csv) per §5.1.
 - AC2: 5 new lines in [.env.template](../../.env.template) with defaults from §5.1.
 - AC3: `pwsh scripts/setup-env.ps1 -DryRun` runs clean and recognizes all 5 new keys.
-- AC4: `pwsh scripts/sync-all-to-github.ps1 -DryRun` runs clean and recognizes all 5 new keys.
+- AC4: `pwsh scripts/sync-all-to-gitea.ps1 -DryRun` runs clean and recognizes all 5 new keys.
 - AC5: [tests/test_env_contract.py](../../tests/test_env_contract.py) passes (no contract drift).
 - DoD: AC1-5 pass.
 

@@ -1,4 +1,4 @@
-# E*TRADE Control Plane Runbook
+﻿# E*TRADE Control Plane Runbook
 
 This is local-only and does not require contracts repo routing.
 
@@ -64,7 +64,7 @@ Per the E*TRADE request-token doc, the control-plane always requests the token w
 
 Use separate sandbox and live keys. The same callback path can be used for both because the control-plane matches callbacks by the pending request token.
 
-Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+Credential migration note: the downloaded credential file is source-only for secure migration into Gitea secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
 ## Auth Flow
 
@@ -85,7 +85,7 @@ Manual verifier fallback:
 
 ## Session Semantics
 
-The gateway persists E*TRADE OAuth request tokens and access-token sessions in the ADLS-backed token store. Token material is not written to Postgres, `.env`, `.env.web`, setup output, or GitHub sync input.
+The gateway persists E*TRADE OAuth request tokens and access-token sessions in the ADLS-backed token store. Token material is not written to Postgres, `.env`, `.env.web`, setup output, or Gitea sync input.
 
 - Request tokens expire after 5 minutes.
 - Access tokens go inactive after 2 hours of no API activity.

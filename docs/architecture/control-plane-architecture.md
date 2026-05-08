@@ -1,4 +1,4 @@
-# Control Plane Architecture
+﻿# Control Plane Architecture
 
 ## Purpose and scope
 
@@ -42,8 +42,8 @@ Evidence:
 | `monitoring/` | System health collection, ARM/metrics/log analytics integration, control-plane resource inspection | `monitoring/system_health_modules/*`, `monitoring/control_plane.py`, `monitoring/*.py` | `monitoring/system_health.py` | `monitoring/system_health.py` remains the facade and patch surface | `tests/architecture/test_monitoring_facade_guard.py`, `tests/monitoring/*`, `docs/architecture/runtime-surface-ci-matrix.md` |
 | `alpha_vantage/`, `massive_provider/` | API-side provider clients and helper modules used by gateway endpoints | `alpha_vantage/*.py`, `massive_provider/*.py`, `api/service/*gateway*.py` | `/api/providers/alpha-vantage/*`, `/api/providers/massive/*` | Historical lineage overlaps with jobs-side ingestion ownership | `tests/alpha_vantage/*`, `tests/api/test_alpha_vantage_endpoints.py`, `tests/api/test_massive_endpoints.py` |
 | `api/contracts/*` | Generated API and UI runtime contract artifacts | `scripts/automation/export_contract_artifacts.py` | `control-plane.openapi.json`, `ui-runtime-config.schema.json` | None | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `tests/api/test_config_js_contract.py` |
-| `.github/workflows/*.yml` | Validation, release, deploy, infra reconcile, and security automation | `ci.yml`, `release.yml`, `deploy-prod.yml`, `infra-shared-prod.yml`, `security.yml` | GitHub Actions workflow entrypoints | No sibling-repo checkout path remains in the workflow contract | `tests/test_multirepo_dependency_contract.py`, `tests/test_workflow_runtime_ownership.py` |
-| `deploy/` and repo ops scripts | API deploy manifests, shared infra bootstrap, env sync, local contract/export helpers | `deploy/app_api*.yaml`, `scripts/setup-env.ps1`, `scripts/sync-all-to-github.ps1`, `scripts/ops/*` | `deploy-prod.yml`, `infra-shared-prod.yml` | Legacy job manifests are still present; see observed mismatches below | `DEPLOYMENT_SETUP.md`, `tests/test_workflow_runtime_ownership.py`, `.github/workflows/deploy-prod.yml`, `.github/workflows/infra-shared-prod.yml` |
+| `.github/workflows/*.yml` | Validation, release, deploy, infra reconcile, and security automation | `ci.yml`, `release.yml`, `deploy-prod.yml`, `infra-shared-prod.yml`, `security.yml` | Gitea Actions workflow entrypoints | No sibling-repo checkout path remains in the workflow contract | `tests/test_multirepo_dependency_contract.py`, `tests/test_workflow_runtime_ownership.py` |
+| `deploy/` and repo ops scripts | API deploy manifests, shared infra bootstrap, env sync, local contract/export helpers | `deploy/app_api*.yaml`, `scripts/setup-env.ps1`, `scripts/sync-all-to-gitea.ps1`, `scripts/ops/*` | `deploy-prod.yml`, `infra-shared-prod.yml` | Legacy job manifests are still present; see observed mismatches below | `DEPLOYMENT_SETUP.md`, `tests/test_workflow_runtime_ownership.py`, `.github/workflows/deploy-prod.yml`, `.github/workflows/infra-shared-prod.yml` |
 
 Evidence:
 - `README.md`
@@ -184,7 +184,7 @@ Evidence:
 - Confirmed: `deploy-prod.yml` requires an explicit release run ID for normal manual deploys, accepts exact manifest digests through `deploy_runtime`, keeps rollback behind `rollback=true` plus digest, source SHA, reason, and prod approval, applies the manifest, waits for ACA `latestRevisionName == latestReadyRevisionName`, verifies the ready revision image digest, and only then runs endpoint smoke checks.
 - Confirmed: `infra-shared-prod.yml` is the shared Azure substrate reconcile path and runs the provisioning PowerShell entrypoint from this repo.
 - Confirmed: `release.yml` resolves pinned shared package versions from `pyproject.toml`, exports contract artifacts, builds and pushes the API image, uploads release artifacts, and dispatches the jobs repo.
-- Confirmed: the runbook requires bootstrap and sync through `scripts/setup-env.ps1` and `scripts/sync-all-to-github.ps1`.
+- Confirmed: the runbook requires bootstrap and sync through `scripts/setup-env.ps1` and `scripts/sync-all-to-gitea.ps1`.
 - Confirmed: the runbook treats this repo as the source of truth for `/config.js` and the OpenAPI contract artifacts.
 
 Evidence:
@@ -195,7 +195,7 @@ Evidence:
 - `deploy/app_api.yaml`
 - `deploy/app_api_public.yaml`
 - `scripts/setup-env.ps1`
-- `scripts/sync-all-to-github.ps1`
+- `scripts/sync-all-to-gitea.ps1`
 
 ## Observability and failure semantics
 
@@ -343,7 +343,7 @@ Evidence:
 
 - `scripts/automation/export_contract_artifacts.py`
 - `scripts/setup-env.ps1`
-- `scripts/sync-all-to-github.ps1`
+- `scripts/sync-all-to-gitea.ps1`
 - `api/contracts/control-plane.openapi.json`
 - `api/contracts/ui-runtime-config.schema.json`
 

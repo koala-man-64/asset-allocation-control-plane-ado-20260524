@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$EnvFile = "",
   [switch]$EmitSecrets
 )
@@ -458,17 +458,17 @@ else {
 }
 
 if ($envLabel -ieq ".env.web") {
-  if (Get-YesNo "Sync .env.web values to GitHub vars/secrets now?" $false) {
+  if (Get-YesNo "Sync .env.web values to Gitea vars/secrets now?" $false) {
     Invoke-ChildScript `
-      -StepName "GitHub vars/secrets sync" `
-      -ScriptPath (Join-Path $repoRoot "scripts\sync-all-to-github.ps1") | Out-Null
+      -StepName "Gitea vars/secrets sync" `
+      -ScriptPath (Join-Path $repoRoot "scripts\sync-all-to-gitea.ps1") | Out-Null
   }
   else {
-    Add-StepResult -Step "GitHub vars/secrets sync" -Status "Skipped"
+    Add-StepResult -Step "Gitea vars/secrets sync" -Status "Skipped"
   }
 }
 else {
-  Add-StepResult -Step "GitHub vars/secrets sync" -Status "Skipped" -Notes "Interactive sync only runs when the active env file is .env.web."
+  Add-StepResult -Step "Gitea vars/secrets sync" -Status "Skipped" -Notes "Interactive sync only runs when the active env file is .env.web."
 }
 
 if (Get-YesNo "Run ACR pull validation after provisioning?" $true) {

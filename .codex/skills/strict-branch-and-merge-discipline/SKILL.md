@@ -35,7 +35,7 @@ description: Mandatory git safety workflow for any task that changes code in one
 2. Run `git status --porcelain`.
 3. Stop if the working tree is dirty unless the uncommitted changes clearly belong to the same `AGENT_ID` and `TASK_ID` branch you are resuming.
 4. Resolve `BASE_BRANCH` from `origin/HEAD` unless explicitly provided.
-5. Run `git fetch --all --prune`.
+5. Run `git fetch origin --prune`.
 6. Record the exact starting base SHA from `origin/<BASE_BRANCH>`.
 7. Discover active `agent/*` branches locally and remotely when visible.
 8. Detect whether the same repo is already being worked on in this workspace. Require a new worktree instead of switching branches in place when another active task exists.
@@ -67,7 +67,7 @@ description: Mandatory git safety workflow for any task that changes code in one
 - Avoid scope creep. Create a new task branch or explicitly record a scope expansion when the task changes materially.
 - Avoid mixing unrelated fixes or features in the same branch.
 - Never use plain `git pull`.
-- Use `git fetch --all --prune` plus explicit `rebase` as the default sync path.
+- Use `git fetch origin --prune` plus explicit `rebase` as the default sync path.
 - Use `git pull --ff-only` only when it is clearly safe on the current agent's own branch and cannot create or hide merge state.
 - Never push to, commit on, rebase, amend, cherry-pick into, or force-update another agent's branch.
 - Never use `git push --force`. Use `git push --force-with-lease` only on the current agent's own unmerged private branch after a rebase.
@@ -89,7 +89,7 @@ description: Mandatory git safety workflow for any task that changes code in one
 Declare `MERGE-READY` only when all conditions are true:
 
 1. The branch is private and owned by the current `AGENT_ID`.
-2. The latest `origin/<BASE_BRANCH>` has been fetched.
+2. The latest `origin/<BASE_BRANCH>` has been fetched from local Gitea.
 3. The branch has been rebased onto the latest base or updated using the repo's approved sync method.
 4. Relevant tests, lint, and checks have passed after the final sync.
 5. No unresolved conflicts remain.
@@ -132,7 +132,7 @@ Coordination record:
 
 ## Prefer Safe Command Patterns
 
-- Use `git fetch --all --prune` instead of `git pull`.
+- Use `git fetch origin --prune` instead of `git pull`.
 - Use explicit `git rebase origin/<BASE_BRANCH>` on the current agent's private branch when syncing.
 - Use `git worktree add ...` for parallel same-repo work.
 - Use `git push --force-with-lease` only after rebasing the current agent's own private branch and only when a non-fast-forward update is unavoidable.

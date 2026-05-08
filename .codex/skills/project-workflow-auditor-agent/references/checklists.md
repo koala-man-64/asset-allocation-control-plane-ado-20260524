@@ -16,8 +16,10 @@ Use these checklists to drive evidence collection. Prefer **safe commands** that
 - `ls -la .github || true`
 - `ls -la .github/workflows || true`
 
-## 2) CI/CD Workflow Safety (GitHub Actions)
-Check each workflow under `.github/workflows/` for:
+## 2) CI/CD Workflow Safety (Local Gitea Actions)
+Check each workflow under `.github/workflows/` for local Gitea Actions/`act_runner`. The `.github/workflows` path is Gitea-compatible and does not authorize GitHub runtime usage.
+
+Review:
 - **Least privilege**: explicit `permissions:` and avoidance of `write-all`
 - **Trigger safety**: `pull_request_target` usage and untrusted code execution risks
 - **Supply chain**: `uses:` actions pinned (prefer commit SHAs for sensitive paths)
@@ -49,12 +51,12 @@ If any hits appear, treat them as **Critical** until verified and remediated (ro
 - Verify dependency pinning / lockfiles:
   - Python: `requirements.txt`, `requirements-dev.txt`, `poetry.lock`, `uv.lock`
   - Node: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`
-- Confirm dependency update automation (optional): Dependabot config (`.github/dependabot.yml`)
+- Confirm dependency update automation (optional): Renovate/local update process; Dependabot only when explicitly retaining GitHub.
 - Confirm vulnerability scanning expectations and gaps (e.g., `pip-audit`, SCA in CI)
 
 **Evidence commands:**
 - `ls -la | rg -n \"requirements|poetry|uv\\.lock|package(-lock)?\\.json|pnpm-lock\\.yaml|yarn\\.lock\" || true`
-- `ls -la .github | rg -n \"dependabot\\.yml\" || true`
+- `ls -la .github | rg -n \"dependabot\\.yml|renovate\" || true`
 
 ## 5) Consistency & Conventions
 - Identify format/lint/test tools and confirm they are used consistently:

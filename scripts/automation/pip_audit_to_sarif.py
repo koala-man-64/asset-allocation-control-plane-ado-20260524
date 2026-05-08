@@ -55,7 +55,7 @@ def _build_sarif(payload: dict) -> dict:
                 "tool": {
                     "driver": {
                         "name": "pip-audit",
-                        "informationUri": "https://github.com/pypa/pip-audit",
+                        "informationUri": "https://pypi.org/project/pip-audit/",
                         "rules": list(rules.values()),
                     }
                 },

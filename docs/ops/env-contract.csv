@@ -1,5 +1,5 @@
-name,class,github_storage,source_of_truth,template,notes
-AZURE_CLIENT_ID,deploy_var,var,deploy_config,true,GitHub OIDC client id for control-plane release and deploy workflows.
+name,class,gitea_storage,source_of_truth,template,notes
+AZURE_CLIENT_ID,deploy_var,var,deploy_config,true,Gitea Actions OIDC client id for control-plane release and deploy workflows.
 AZURE_TENANT_ID,deploy_var,var,deploy_config,true,Azure tenant id discovered from az account show when available.
 AZURE_SUBSCRIPTION_ID,deploy_var,var,deploy_config,true,Azure subscription id discovered from az account show when available.
 RESOURCE_GROUP,deploy_var,var,deploy_config,true,Shared runtime resource group. Control-plane owns provisioning for this group.
@@ -157,7 +157,7 @@ UI_APP_VNET_NAME,deploy_var,var,deploy_config,true,External UI Container App nam
 CONTRACTS_REPOSITORY,deploy_var,var,deploy_config,true,Sibling contracts repo slug used by workflows.
 CONTRACTS_REF,deploy_var,var,deploy_config,true,Contracts ref to validate against by default.
 JOBS_REPOSITORY,deploy_var,var,deploy_config,true,Sibling jobs repo slug used for repository_dispatch.
-DISPATCH_APP_ID,deploy_var,var,deploy_config,true,GitHub App id used for cross-repo dispatch.
+DISPATCH_APP_ID,deploy_var,var,deploy_config,true,local Gitea manual handoff id used for cross-repo dispatch.
 LOG_LEVEL,deploy_var,var,deploy_config,true,Release and deploy log level.
 MASSIVE_BASE_URL,deploy_var,var,deploy_config,true,Massive API base url.
 MASSIVE_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Massive provider timeout.
@@ -227,7 +227,7 @@ SCHWAB_CLIENT_ID_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Va
 SCHWAB_CLIENT_SECRET_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the Schwab client secret Container App secret.
 AI_RELAY_API_KEY_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for the AI relay API key Container App secret.
 API_AUTH_SESSION_SECRET_KEYS_KEY_VAULT_URL,deploy_var,var,deploy_config,true,Optional Key Vault secret URL for API auth session secret keys.
-DISPATCH_APP_PRIVATE_KEY,secret,secret,secret_store,true,GitHub App private key with literal newline escapes or base64 encoding.
+DISPATCH_APP_PRIVATE_KEY,secret,secret,secret_store,true,local Gitea manual handoff private key with literal newline escapes or base64 encoding.
 RUN_LIVE_MASSIVE_TESTS,deploy_var,var,deploy_config,true,Optional local opt-in for live Massive integration tests. Keep false unless intentionally exercising live Massive APIs.
 RUN_LIVE_QUIVER_TESTS,deploy_var,var,deploy_config,true,Optional local opt-in for live Quiver integration tests. Keep false unless intentionally exercising live Quiver APIs.
 MASSIVE_API_KEY,secret,secret,secret_store,true,Massive API key. Never auto-discovered.

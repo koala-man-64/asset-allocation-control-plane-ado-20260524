@@ -1,9 +1,13 @@
-name: Control Plane Deploy Prod
+﻿name: Control Plane Deploy Prod
 run-name: Control Plane Deploy Prod / ${{ github.event_name }} / ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
+      release_manifest_path:
+        description: Local path to the control-plane release-manifest.json artifact.
+        required: true
+        type: string
       release_run_id:
         description: Successful Control Plane Release run ID for a normal prod deploy.
         required: false
@@ -25,14 +29,6 @@ on:
         description: Required reason for a guarded rollback.
         required: false
         type: string
-  workflow_run:
-    workflows:
-      - Control Plane Release
-    types:
-      - completed
-    branches:
-      - main
-
 permissions:
   actions: read
   contents: read
@@ -45,15 +41,11 @@ concurrency:
 jobs:
   deploy-prod:
     name: deploy-prod
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-22.04
     environment:
       name: prod
     env:
-      RELEASE_WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
-      RELEASE_WORKFLOW_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-      RELEASE_WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      RELEASE_WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RELEASE_MANIFEST_PATH: ${{ inputs.release_manifest_path }}
       MANUAL_RELEASE_RUN_ID: ${{ inputs.release_run_id }}
       MANUAL_ROLLBACK: ${{ inputs.rollback }}
       MANUAL_ROLLBACK_IMAGE_DIGEST: ${{ inputs.rollback_image_digest }}
@@ -288,13 +280,11 @@ jobs:
 
       - name: Resolve rollout source and image
         id: inputs
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          : "${ACR_LOGIN_SERVER:?GitHub variable ACR_LOGIN_SERVER is required.}"
+          : "${ACR_LOGIN_SERVER:?Gitea variable ACR_LOGIN_SERVER is required.}"
+          : "${RELEASE_MANIFEST_PATH:?release_manifest_path is required for local Gitea deploys.}"
           release_dir="${RUNNER_TEMP}/control-plane-release"
           metadata_path="${RUNNER_TEMP}/control-plane-release-acr-metadata.json"
           rm -rf "${release_dir}"
@@ -343,28 +333,12 @@ jobs:
             --branch main
             --workflow release.yml
             --artifact control-plane-release
+            --manifest-path "${RELEASE_MANIFEST_PATH}"
             --image-repository "${RELEASE_IMAGE_REPOSITORY}"
-            --github-output "$GITHUB_OUTPUT"
+            --actions-output "$GITHUB_OUTPUT"
           )
 
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
-            if [ "${RELEASE_WORKFLOW_CONCLUSION}" != "success" ]; then
-              echo "Control Plane Release workflow_run conclusion must be success." >&2
-              exit 1
-            fi
-            if [ "${RELEASE_WORKFLOW_HEAD_BRANCH}" != "main" ]; then
-              echo "Control Plane Release workflow_run must come from main." >&2
-              exit 1
-            fi
-
-            : "${RELEASE_WORKFLOW_RUN_ID:?workflow_run release run id is required}"
-            : "${RELEASE_WORKFLOW_HEAD_SHA:?workflow_run release head_sha is required}"
-            reason="workflow_run release run ${RELEASE_WORKFLOW_RUN_ID} completed for ${RELEASE_WORKFLOW_HEAD_SHA}"
-            resolver_args+=(
-              --run-id "${RELEASE_WORKFLOW_RUN_ID}"
-              --expected-git-sha "${RELEASE_WORKFLOW_HEAD_SHA}"
-            )
-          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             if [ "${GITHUB_REF_NAME}" != "main" ]; then
               echo "workflow_dispatch prod deploys must be run from main." >&2
               exit 1
@@ -403,13 +377,9 @@ jobs:
           validate_digest_ref "Resolved image" "${image_digest}"
 
           echo "Resolving deploy image from ${image_source}." >&2
-          gh run download "${selected_release_run_id}" \
-            --name control-plane-release \
-            --dir "${release_dir}"
-
-          manifest_path="${release_dir}/artifacts/release-manifest.json"
+          manifest_path="${RELEASE_MANIFEST_PATH}"
           if [ ! -s "${manifest_path}" ]; then
-            echo "Release artifact from run ${selected_release_run_id} did not contain artifacts/release-manifest.json." >&2
+            echo "release_manifest_path does not point to a readable release-manifest.json file." >&2
             exit 1
           fi
 
@@ -475,8 +445,7 @@ jobs:
       - name: Reconfirm selected release image before apply
         env:
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_MANIFEST_PATH: ${{ inputs.release_manifest_path }}
           SELECTED_IMAGE_DIGEST: ${{ steps.inputs.outputs.image_digest }}
           SELECTED_RELEASE_RUN_ID: ${{ steps.inputs.outputs.release_run_id }}
           SELECTED_CONTROL_PLANE_SHA: ${{ steps.inputs.outputs.control_plane_sha }}
@@ -494,11 +463,12 @@ jobs:
             --branch main
             --workflow release.yml
             --artifact control-plane-release
+            --manifest-path "${RELEASE_MANIFEST_PATH}"
             --image-repository "${RELEASE_IMAGE_REPOSITORY}"
             --run-id "${SELECTED_RELEASE_RUN_ID}"
             --expected-digest "${SELECTED_IMAGE_DIGEST}"
             --expected-git-sha "${SELECTED_CONTROL_PLANE_SHA}"
-            --github-output "${reconfirm_output}"
+            --actions-output "${reconfirm_output}"
           )
           if [ "${SELECTED_IMAGE_SOURCE}" = "guarded-rollback" ]; then
             resolver_args+=(--allow-rollback --max-age-days 14)
@@ -806,40 +776,17 @@ jobs:
             echo "ready_image=${ready_image}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub App token for jobs dispatch
-        if: ${{ steps.inputs.outputs.image_source != 'guarded-rollback' }}
-        id: jobs-app-token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        with:
-          app-id: ${{ vars.DISPATCH_APP_ID }}
-          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-
-      - name: Dispatch verified control-plane release to jobs
+      - name: Record jobs deploy handoff
         if: ${{ steps.inputs.outputs.image_source != 'guarded-rollback' }}
         env:
-          GH_TOKEN: ${{ steps.jobs-app-token.outputs.token }}
           IMAGE_DIGEST: ${{ steps.inputs.outputs.image_digest }}
           JOBS_REPOSITORY: ${{ vars.JOBS_REPOSITORY }}
         shell: bash
         run: |
           set -euo pipefail
           jobs_repo="${JOBS_REPOSITORY:-${GITHUB_REPOSITORY_OWNER}/asset-allocation-jobs}"
-          gh api "repos/${jobs_repo}/dispatches" \
-            --method POST \
-            --input - <<EOF
-          {
-            "event_type": "control_plane_released",
-            "client_payload": {
-              "control_plane_sha": "${{ steps.inputs.outputs.control_plane_sha }}",
-              "control_plane_version": "${{ steps.inputs.outputs.control_plane_version }}",
-              "image_digest": "${IMAGE_DIGEST}",
-              "contracts_version": "${{ steps.inputs.outputs.contracts_version }}",
-              "runtime_common_version": "${{ steps.inputs.outputs.runtime_common_version }}",
-              "release_run_id": "${{ steps.inputs.outputs.release_run_id }}"
-            }
-          }
-          EOF
+          echo "Automatic cross-repo dispatch is disabled for local Gitea."
+          echo "Run ${jobs_repo} deploy-prod.yml manually with image ${IMAGE_DIGEST} and the matching release manifest."
 
       - name: Write deployment summary
         shell: bash
@@ -872,7 +819,7 @@ jobs:
             if [ "${{ steps.inputs.outputs.image_source }}" = "guarded-rollback" ]; then
               echo "- Jobs dispatch: skipped for guarded rollback"
             else
-              echo "- Jobs dispatch: \`control_plane_released\` sent after prod verification"
+              echo "- Jobs handoff: \`control_plane_released\` must be run manually in local Gitea after prod verification"
             fi
             echo "- Image policy: normal deploys require an explicit release manifest run; rollbacks require explicit digest, source SHA, reason, and prod approval"
             echo "- Reason: \`${{ steps.inputs.outputs.reason }}\`"

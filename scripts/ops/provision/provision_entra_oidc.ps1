@@ -972,7 +972,7 @@ if ([string]::IsNullOrWhiteSpace($deployAzureClientId)) {
 $deployAzureClientId = $deployAzureClientId.Trim()
 $acrPullIdentityClientId = Resolve-ManagedIdentityClientId -IdentityName $AcrPullIdentityName -ResourceGroupName $ResourceGroup
 if ($deployAzureClientId -eq $acrPullIdentityClientId) {
-  throw "AZURE_CLIENT_ID points at the ACR pull managed identity '$AcrPullIdentityName'. Set AZURE_CLIENT_ID to the GitHub Actions Azure app registration client id before rerunning provision_entra_oidc.ps1."
+  throw "AZURE_CLIENT_ID points at the ACR pull managed identity '$AcrPullIdentityName'. Set AZURE_CLIENT_ID to the Gitea Actions Azure app registration client id before rerunning provision_entra_oidc.ps1."
 }
 
 $apiAudienceHint = Resolve-FirstCsvToken (Get-EnvValue -Key "API_OIDC_AUDIENCE" -Lines $envLines)

@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import re
 from pathlib import Path
@@ -28,7 +28,7 @@ def _role_definition_line(text: str, role_value: str) -> str:
 def test_control_plane_keeps_repo_local_env_bootstrap_scripts() -> None:
     repo_root = _repo_root()
     assert (repo_root / "scripts" / "setup-env.ps1").exists()
-    assert (repo_root / "scripts" / "sync-all-to-github.ps1").exists()
+    assert (repo_root / "scripts" / "sync-all-to-gitea.ps1").exists()
 
 
 def test_interactive_azure_orchestrator_wraps_existing_scripts() -> None:
@@ -86,11 +86,11 @@ def test_interactive_azure_orchestrator_offers_github_sync_for_env_web() -> None
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure_interactive.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert "Sync .env.web values to GitHub vars/secrets now?" in text, (
-        "interactive orchestrator must offer an optional GitHub sync step"
+    assert "Sync .env.web values to Gitea vars/secrets now?" in text, (
+        "interactive orchestrator must offer an optional Gitea sync step"
     )
-    assert "sync-all-to-github.ps1" in text, (
-        "interactive orchestrator must route GitHub sync through the shared helper"
+    assert "sync-all-to-gitea.ps1" in text, (
+        "interactive orchestrator must route Gitea sync through the shared helper"
     )
 
 
@@ -133,16 +133,16 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
         "Entra provisioner must persist the AI relay role requirement into the env file"
     )
     assert 'Get-EnvValueFirst -Keys @("AZURE_CLIENT_ID")' in text, (
-        "Entra provisioner must resolve the GitHub Actions Azure client id from env state"
+        "Entra provisioner must resolve the Gitea Actions Azure client id from env state"
     )
     assert 'Deploy Azure client ID:' in text, (
         "Entra provisioner should report which Azure deploy principal receives protected smoke access"
     )
     assert '$deploySpResult = Ensure-ServicePrincipal -AppId $deployAzureClientId' in text, (
-        "Entra provisioner must resolve the GitHub Actions deploy service principal"
+        "Entra provisioner must resolve the Gitea Actions deploy service principal"
     )
     assert '-PrincipalObjectId $deployServicePrincipal.id `' in text, (
-        "Entra provisioner must assign the API access app role to the GitHub Actions deploy principal"
+        "Entra provisioner must assign the API access app role to the Gitea Actions deploy principal"
     )
     assert "Resolve-ManagedIdentityClientId" in text, (
         "Entra provisioner must resolve the ACR pull managed identity client id so it can reject AZURE_CLIENT_ID drift"
@@ -150,7 +150,7 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     assert "$deployAzureClientId -eq $acrPullIdentityClientId" in text, (
         "Entra provisioner must fail when AZURE_CLIENT_ID points at the runtime ACR pull identity"
     )
-    assert "Set AZURE_CLIENT_ID to the GitHub Actions Azure app registration client id" in text, (
+    assert "Set AZURE_CLIENT_ID to the Gitea Actions Azure app registration client id" in text, (
         "Entra provisioner should explain how to fix an ACR-pull-versus-deploy-client-id mismatch"
     )
     assert 'logoutUrl = $PublicPostLogoutRedirectUri' in text, (
@@ -426,7 +426,7 @@ def test_shared_provisioner_grants_release_acr_rbac_to_github_oidc_principal() -
     text = script.read_text(encoding="utf-8")
 
     assert "function Ensure-GitHubActionsAcrReleaseRbac" in text, (
-        "Shared Azure provisioning must centralize release ACR RBAC for the GitHub OIDC service principal"
+        "Shared Azure provisioning must centralize release ACR RBAC for the Gitea Actions OIDC service principal"
     )
     assert "function Get-AcrRepositoryRoleName" in text, (
         "Shared Azure provisioning must choose the ACR push role from the registry permission mode"
@@ -756,7 +756,7 @@ def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_github() -> No
     text = script.read_text(encoding="utf-8")
 
     assert "function Sync-EnvWebToGitHub" in text, (
-        "Shared Azure provisioner must centralize .env.web GitHub synchronization"
+        "Shared Azure provisioner must centralize .env.web Gitea synchronization"
     )
     assert "EnvFile              = $envPath" in text, (
         "Shared Azure provisioner must pass the active env file through to the Postgres provisioner"
@@ -770,8 +770,8 @@ def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_github() -> No
     assert "StorageAutoGrow      = $PostgresStorageAutoGrow" in text, (
         "Shared Azure provisioner must pass the autogrow setting to the Postgres provisioner"
     )
-    assert 'Join-Path $repoRoot "scripts\\sync-all-to-github.ps1"' in text, (
-        "Shared Azure provisioner must sync GitHub vars/secrets through the repo-local helper"
+    assert 'Join-Path $repoRoot "scripts\\sync-all-to-gitea.ps1"' in text, (
+        "Shared Azure provisioner must sync Gitea vars/secrets through the repo-local helper"
     )
     assert "Sync-EnvWebToGitHub -EnvPath $envPath" in text, (
         "Shared Azure provisioner must sync GitHub after the Postgres step updates .env.web"

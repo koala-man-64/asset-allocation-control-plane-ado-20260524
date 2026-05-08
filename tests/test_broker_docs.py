@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from pathlib import Path
 
@@ -22,7 +22,7 @@ def test_schwab_control_plane_runbook_documents_trading_gates_and_recovery() -> 
     text = (_repo_root() / "docs" / "ops" / "schwab-control-plane.md").read_text(encoding="utf-8")
 
     assert "`SCHWAB_TRADING_ENABLED=true`" in text
-    assert "never written back to `.env`, `.env.web`, setup output, or GitHub sync input" in text
+    assert "never written back to `.env`, `.env.web`, setup output, or Gitea sync input" in text
     assert "`POST /api/providers/schwab/accounts/{account_number}/orders/preview`" in text
     assert "Do not add `response_type` or `state` to Schwab's authorize URL." in text
     assert "The manual complete route rejects missing, expired, or mismatched local state." in text

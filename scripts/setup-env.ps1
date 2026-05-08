@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$EnvFilePath = "",
     [switch]$DryRun,
     [string[]]$Set = @(),
@@ -56,7 +56,7 @@ function Parse-EnvFile {
 function Load-ContractRows {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path $Path)) { throw "Env contract not found at $Path" }
-    return @(Import-Csv -Path $Path | Where-Object { $_.template -eq "true" -and $_.github_storage -in @("var", "secret") })
+    return @(Import-Csv -Path $Path | Where-Object { $_.template -eq "true" -and $_.gitea_storage -in @("var", "secret") })
 }
 
 function ConvertFrom-SecureStringPlain {
@@ -584,24 +584,20 @@ function Assert-UiPasswordAuthConfiguration {
 
 function Get-GitHubRepoInfo {
     if ($null -eq $script:GitHubRepo) {
-        $repo = Invoke-JsonCommand -FilePath "gh" -ArgumentList @("repo", "view", "--json", "name,nameWithOwner,owner,defaultBranchRef")
-        if ($null -ne $repo) {
-            $script:GitHubRepo = $repo
-        } else {
-            $remote = Invoke-TextCommand -FilePath "git" -ArgumentList @("-C", $repoRoot, "config", "--get", "remote.origin.url")
-            $owner = ""
-            $name = ""
-            if ($remote -match "github\.com[:/](?<owner>[^/]+)/(?<repo>[^/.]+)(?:\.git)?$") {
-                $owner = $matches["owner"]
-                $name = $matches["repo"]
-            }
-            $nameWithOwner = if ($owner -and $name) { "$owner/$name" } else { "" }
-            $script:GitHubRepo = [pscustomobject]@{
-                name             = $name
-                nameWithOwner    = $nameWithOwner
-                owner            = [pscustomobject]@{ login = $owner }
-                defaultBranchRef = [pscustomobject]@{ name = "" }
-            }
+        $remote = Invoke-TextCommand -FilePath "git" -ArgumentList @("-C", $repoRoot, "config", "--get", "remote.origin.url")
+        $owner = ""
+        $name = ""
+        if ($remote -match "localhost:2222/(?<owner>[^/]+)/(?<repo>[^/.]+)(?:\.git)?$" -or
+            $remote -match "localhost:3000/(?<owner>[^/]+)/(?<repo>[^/.]+)(?:\.git)?$") {
+            $owner = $matches["owner"]
+            $name = $matches["repo"]
+        }
+        $nameWithOwner = if ($owner -and $name) { "$owner/$name" } else { "" }
+        $script:GitHubRepo = [pscustomobject]@{
+            name             = $name
+            nameWithOwner    = $nameWithOwner
+            owner            = [pscustomobject]@{ login = $owner }
+            defaultBranchRef = [pscustomobject]@{ name = "main" }
         }
     }
     return $script:GitHubRepo
@@ -609,21 +605,7 @@ function Get-GitHubRepoInfo {
 
 function Get-GitHubVariables {
     if ($null -eq $script:GitHubVariables) {
-        $map = @{}
-        $variables = Invoke-JsonCommand -FilePath "gh" -ArgumentList @("variable", "list", "--json", "name,value")
-        foreach ($entry in @($variables)) {
-            if ($null -eq $entry) { continue }
-            $name = if ($entry.PSObject.Properties["name"]) { [string]$entry.name } else { "" }
-            if ([string]::IsNullOrWhiteSpace($name)) { continue }
-            $value = if ($entry.PSObject.Properties["value"] -and $null -ne $entry.value) {
-                Normalize-QuotedScalarValue -Key $name -Value ([string]$entry.value) -Source "github"
-            }
-            else {
-                ""
-            }
-            $map[$name] = $value
-        }
-        $script:GitHubVariables = $map
+        $script:GitHubVariables = @{}
     }
     return $script:GitHubVariables
 }
@@ -639,15 +621,7 @@ function Get-GitHubVariableValue {
 
 function Get-GitHubSecretNames {
     if ($null -eq $script:GitHubSecretNames) {
-        $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $secrets = Invoke-JsonCommand -FilePath "gh" -ArgumentList @("secret", "list", "--json", "name")
-        foreach ($entry in @($secrets)) {
-            if ($null -eq $entry) { continue }
-            $name = if ($entry.PSObject.Properties["name"]) { [string]$entry.name } else { "" }
-            if ([string]::IsNullOrWhiteSpace($name)) { continue }
-            [void]$names.Add($name)
-        }
-        $script:GitHubSecretNames = $names
+        $script:GitHubSecretNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     }
     return ,$script:GitHubSecretNames
 }
@@ -714,7 +688,8 @@ function Get-GitOwner {
         }
         if ([string]::IsNullOrWhiteSpace($owner)) {
             $remote = Invoke-TextCommand -FilePath "git" -ArgumentList @("-C", $repoRoot, "config", "--get", "remote.origin.url")
-            if ($remote -match "github\.com[:/](?<owner>[^/]+)/(?<repo>[^/.]+)(?:\.git)?$") {
+            if ($remote -match "localhost:2222/(?<owner>[^/]+)/(?<repo>[^/.]+)(?:\.git)?$" -or
+                $remote -match "localhost:3000/(?<owner>[^/]+)/(?<repo>[^/.]+)(?:\.git)?$") {
                 $owner = $matches["owner"]
             }
         }
@@ -740,10 +715,7 @@ function Get-GitHubRepoDefaultBranch {
             $branch = [string]$currentRepo.defaultBranchRef.name
         }
         if ([string]::IsNullOrWhiteSpace($branch)) {
-            $repo = Invoke-JsonCommand -FilePath "gh" -ArgumentList @("repo", "view", $RepoSlug, "--json", "defaultBranchRef")
-            if ($repo -and $repo.defaultBranchRef -and $repo.defaultBranchRef.name) {
-                $branch = [string]$repo.defaultBranchRef.name
-            }
+            $branch = "main"
         }
         $script:GitHubRepoDefaultBranches[$RepoSlug] = $branch
     }
@@ -946,7 +918,7 @@ function Assert-DeployAzureClientIdIsNotAcrPullIdentity {
     if ([string]::IsNullOrWhiteSpace($acrPullClientId)) { return }
     if ($deployClientId -ne $acrPullClientId) { return }
 
-    throw "AZURE_CLIENT_ID points at the ACR pull managed identity '$acrPullIdentityName'. Set AZURE_CLIENT_ID to the GitHub Actions Azure app registration client id, not the runtime pull identity."
+    throw "AZURE_CLIENT_ID points at the ACR pull managed identity '$acrPullIdentityName'. Set AZURE_CLIENT_ID to the Gitea Actions Azure app registration client id, not the runtime pull identity."
 }
 
 function Get-ContainerAppRedirectUri {
@@ -1453,7 +1425,7 @@ $results = New-Object System.Collections.Generic.List[object]
 foreach ($row in $contractRows) {
     $name = $row.name
     $description = (($row.notes | Out-String).Trim())
-    $isSecret = $row.github_storage -eq "secret"
+    $isSecret = $row.gitea_storage -eq "secret"
     $requirement = Get-RequirementLevel -Name $name
     $defaultValue = if ($templateMap.ContainsKey($name)) { Normalize-EnvValueForKey -Name $name -Value $templateMap[$name] } else { "" }
 

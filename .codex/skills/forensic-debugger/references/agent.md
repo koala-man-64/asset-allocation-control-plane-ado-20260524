@@ -11,11 +11,11 @@ Use these commands/checks when the skill is invoked.
 - `kubectl logs <pod> -n <ns> --since=15m --tail=400` for incident window logs.
 - `kubectl get ingress,svc,netpol -n <ns>` for network exposure and policy boundaries.
 
-## CI / GitHub Actions
+## CI / Local Gitea Actions
 
-- Pull workflow run and step logs around failed job.
+- Pull workflow run and step logs from local Gitea around the failed job.
 - Compare recent workflow config changes (`.github/workflows/*.yml`) against last passing revision.
-- Confirm secrets, OIDC roles, runner image/version, and dependency cache behavior.
+- Confirm Gitea secrets, runner labels/image/version, and dependency cache behavior.
 - Check artifact retention and publish/download failures around the same timestamp.
 
 ## Networking, TLS, DNS

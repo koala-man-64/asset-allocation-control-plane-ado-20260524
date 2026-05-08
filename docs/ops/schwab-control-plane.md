@@ -1,4 +1,4 @@
-# Schwab Control Plane Runbook
+﻿# Schwab Control Plane Runbook
 
 This is local-only and does not require contracts repo routing.
 
@@ -54,11 +54,11 @@ Register this exact Schwab app callback URL:
 
 - `https://{asset-allocation-api-fqdn}/api/providers/schwab/connect/callback`
 
-Set `SCHWAB_APP_CALLBACK_URL` to that exact value in GitHub variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, or an internal-only API URL for cloud operation.
+Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Gitea variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, or an internal-only API URL for cloud operation.
 
 This exposes the full control-plane API ingress surface, not just Schwab OAuth. Keep normal OIDC/session auth enabled for protected routes, keep `allowInsecure=false`, and do not IP-allowlist the callback route; the browser request originates from the operator's device, not Schwab infrastructure.
 
-Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
+Credential migration note: the downloaded credential file is source-only for secure migration into Gitea secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
 Schwab's Trader API production authorize URL template is:
 
@@ -93,7 +93,7 @@ Manual code fallback:
 3. Copy the returned OAuth code from the callback URL
 4. `POST /api/providers/schwab/connect/complete` with `{"code":"...","state":"..."}`
 
-The browser callback accepts Schwab's no-state redirect by consuming the one active pending authorization row. The repository enforces one global active pending Schwab request because the callback may omit `state`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are written to the shared ADLS-backed token store and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. The scheduled job and API read paths refresh access tokens when they are within 15 minutes of expiry, so the 10-minute job cadence has before-expiry margin instead of waiting for expiration.
+The browser callback accepts Schwab's no-state redirect by consuming the one active pending authorization row. The repository enforces one global active pending Schwab request because the callback may omit `state`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are written to the shared ADLS-backed token store and never written back to `.env`, `.env.web`, setup output, or Gitea sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. The scheduled job and API read paths refresh access tokens when they are within 15 minutes of expiry, so the 10-minute job cadence has before-expiry margin instead of waiting for expiration.
 
 ## Refresh Job Behavior
 

@@ -19,7 +19,7 @@ function Write-Usage {
   @"
 Usage: validate_azure_permissions.ps1 [-Scenario <Standard|Release>] [-SubscriptionId <sub>] [-ResourceGroup <rg>] [-AcrName <name>] [-StorageAccountName <name>] [-LogAnalyticsWorkspaceName <name>] [-AcrPullIdentityName <name>] [-ApiRuntimeIdentityName <name>] [-AzureClientId <clientId>] [-EnvFile <path>]
 
-Validates the Azure RBAC permissions required for the GitHub Actions deploy workflow and
+Validates the Azure RBAC permissions required for the Gitea Actions deploy workflow and
 Container Apps managed identity operations, plus the Microsoft Graph read access needed by
 the Entra OIDC provisioner.
 "@
@@ -464,7 +464,7 @@ if ($Scenario -eq "Release") {
 
   $releaseAzureSpObjectId = ""
   if ([string]::IsNullOrWhiteSpace($AzureClientId)) {
-    Add-Result -Name "Azure client ID set" -Ok $false -Details "AZURE_CLIENT_ID not found in $envLabel or env." -Remediation "Set AZURE_CLIENT_ID to the GitHub Actions release service principal client ID."
+    Add-Result -Name "Azure client ID set" -Ok $false -Details "AZURE_CLIENT_ID not found in $envLabel or env." -Remediation "Set AZURE_CLIENT_ID to the Gitea Actions release service principal client ID."
   }
   else {
     Add-Result -Name "Azure client ID set" -Ok $true -Details $AzureClientId -Remediation ""
@@ -605,7 +605,7 @@ if (-not [string]::IsNullOrWhiteSpace($AzureClientId)) {
   }
 }
 else {
-  Add-Result -Name "Azure client ID set" -Ok $false -Details "AZURE_CLIENT_ID not found in $envLabel or env." -Remediation "Set AZURE_CLIENT_ID to the GitHub Actions service principal client ID." -Severity "Warning"
+  Add-Result -Name "Azure client ID set" -Ok $false -Details "AZURE_CLIENT_ID not found in $envLabel or env." -Remediation "Set AZURE_CLIENT_ID to the Gitea Actions service principal client ID." -Severity "Warning"
 }
 
 if (-not [string]::IsNullOrWhiteSpace($azureSpObjectId)) {
