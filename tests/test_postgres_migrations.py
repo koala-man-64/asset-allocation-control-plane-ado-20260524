@@ -499,6 +499,27 @@ def test_government_signals_migration_creates_serving_tables_and_mapping_state()
     assert "GRANT SELECT ON TABLE gold.government_signal_issuer_daily TO backtest_service;" in text
 
 
+def test_economic_catalyst_migration_creates_regime_dependency_tables() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0052_economic_catalyst_data.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS core.economic_catalyst_source_state" in text
+    assert "CREATE TABLE IF NOT EXISTS gold.economic_catalyst_events" in text
+    assert "CREATE TABLE IF NOT EXISTS gold.economic_catalyst_entity_daily" in text
+    assert "policy_event_count INTEGER NOT NULL DEFAULT 0" in text
+    assert "rates_event_count INTEGER NOT NULL DEFAULT 0" in text
+    assert "CREATE OR REPLACE VIEW gold.economic_catalyst_entity_daily_by_date AS" in text
+    assert "GRANT SELECT ON TABLE gold.economic_catalyst_entity_daily TO backtest_service;" in text
+
+
 def test_add_gold_market_liquidity_features_migration_rebuilds_view_and_adds_columns() -> None:
     repo_root = _repo_root()
     migration = (
