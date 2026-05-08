@@ -248,6 +248,25 @@ def test_list_transactions_returns_none_on_no_content(monkeypatch: pytest.Monkey
     assert payload is None
 
 
+def test_list_orders_returns_none_on_no_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = ETradeClient(_config(), timeout_seconds=1.0, read_retry_attempts=2, read_retry_base_delay_seconds=0.0)
+
+    class _FakeSession:
+        def request(self, **kwargs):
+            del kwargs
+            return _response(status_code=204, text="", reason="No Content")
+
+    monkeypatch.setattr(client, "_oauth_session", lambda **kwargs: _FakeSession())
+
+    payload = client.list_orders(
+        access_token="access-token",
+        access_token_secret="access-secret",
+        account_key="acct-key",
+    )
+
+    assert payload is None
+
+
 def test_get_transaction_details_forwards_store_id_and_handles_no_content(monkeypatch: pytest.MonkeyPatch) -> None:
     client = ETradeClient(_config(), timeout_seconds=1.0, read_retry_attempts=2, read_retry_base_delay_seconds=0.0)
     calls = {"count": 0}

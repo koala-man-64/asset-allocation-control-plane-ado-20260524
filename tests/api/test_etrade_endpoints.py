@@ -289,6 +289,33 @@ async def test_etrade_balance_route_allows_real_time_nav_opt_in(monkeypatch: pyt
 
 
 @pytest.mark.asyncio
+async def test_etrade_orders_route_returns_204(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-123",
+            claims={"roles": ["AssetAllocation.Access"]},
+        ),
+    )
+    app.state.etrade_gateway.list_orders = lambda **kwargs: None  # type: ignore[method-assign]
+
+    async with get_test_client(app) as client:
+        response = await client.get(
+            "/api/providers/etrade/orders",
+            params={"environment": "sandbox", "account_key": "acct-key"},
+            headers={"Authorization": "Bearer placeholder"},
+        )
+
+    assert response.status_code == 204
+    assert response.text == ""
+
+
+@pytest.mark.asyncio
 async def test_etrade_portfolio_route_returns_204(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
 

@@ -143,10 +143,41 @@ class FakeKalshiGateway:
         return {"balance": 123_45, "portfolio_value": 234_56, "updated_ts": 1_700_000_000}
 
 
+class FakeETradeGateway:
+    def get_session_state(self, *, environment: str) -> dict[str, Any]:
+        return {"configured": True, "connected": True}
+
+    def get_balance(self, *, environment: str, account_key: str, subject: str | None) -> dict[str, Any]:
+        return {
+            "BalanceResponse": {
+                "accountId": "1",
+                "Computed": {
+                    "cashAvailableForWithdrawal": "25000",
+                    "netAccountValue": "50000",
+                    "marginBuyingPower": "75000",
+                },
+            }
+        }
+
+    def get_portfolio(self, *, environment: str, account_key: str, subject: str | None) -> dict[str, Any] | None:
+        return {"PortfolioResponse": {"AccountPortfolio": []}}
+
+    def list_orders(
+        self,
+        *,
+        environment: str,
+        account_key: str,
+        subject: str | None,
+        status: str | None,
+    ) -> dict[str, Any] | None:
+        return None
+
+
 def _service(
     repo: FakeRepo,
     *,
     alpaca_gateway: FakeAlpacaGateway | None = None,
+    etrade_gateway: FakeETradeGateway | None = None,
     schwab_gateway: FakeSchwabGateway | None = None,
     kalshi_gateway: FakeKalshiGateway | None = None,
 ) -> BrokerAccountStatusRefreshService:
@@ -154,6 +185,7 @@ def _service(
         repo,  # type: ignore[arg-type]
         BrokerAccountStatusRefreshSettings(batch_size=10),
         alpaca_gateway=alpaca_gateway,  # type: ignore[arg-type]
+        etrade_gateway=etrade_gateway,  # type: ignore[arg-type]
         schwab_gateway=schwab_gateway,  # type: ignore[arg-type]
         kalshi_gateway=kalshi_gateway,  # type: ignore[arg-type]
     )
@@ -194,6 +226,25 @@ def test_oauth_missing_session_is_saved_as_reconnect_required() -> None:
     saved_account = repo.saved[0]["account"]
     assert saved_account.capabilities.canReadAccount is False
     assert "Reconnect required" in str(saved_account.readinessReason)
+
+
+def test_etrade_refresh_treats_no_open_orders_as_empty_order_set() -> None:
+    account = _account("etrade-sandbox", provider="etrade", environment="sandbox", can_read=False)
+    repo = FakeRepo([_record(account, provider_key="provider-key")])
+    service = _service(repo, etrade_gateway=FakeETradeGateway())
+
+    outcome = service.refresh_account("etrade-sandbox")
+
+    assert outcome.status == "completed"
+    saved = repo.saved[0]
+    assert saved["orders"] == []
+    saved_account = saved["account"]
+    assert saved_account.capabilities.canReadAccount is True
+    assert saved_account.openOrderCount == 0
+    assert saved_account.cash == 25_000
+    assert saved_account.buyingPower == 75_000
+    assert saved_account.equity == 50_000
+    assert saved_account.freshness.ordersState == "fresh"
 
 
 def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() -> None:
