@@ -132,7 +132,8 @@ function Ensure-VariableGroup {
         --project $Project `
         --query "[?name=='$Name']" `
         --output json
-    $existing = @($existingJson | ConvertFrom-Json)
+    $existingItems = @($existingJson | ConvertFrom-Json)
+    $existing = @($existingItems | Where-Object { $_ -and $_.name -eq $Name })
     if ($existing.Count -gt 0) {
         Write-Host "Variable group exists: $Name" -ForegroundColor Green
         return
@@ -181,7 +182,7 @@ function Test-ServiceConnection {
         --project $Project `
         --query "[?name=='$Name']" `
         --output json
-    $items = @($json | ConvertFrom-Json)
+    $items = @($json | ConvertFrom-Json | Where-Object { $_ -and $_.name -eq $Name })
     if ($items.Count -eq 0) {
         Write-Warning "Missing service connection '$Name'. Create it as workload identity federation and authorize only the pipelines that need it."
         return
@@ -197,7 +198,8 @@ function Ensure-Pipeline {
         --project $Project `
         --query "[?name=='$Name']" `
         --output json
-    $existing = @($existingJson | ConvertFrom-Json)
+    $existingItems = @($existingJson | ConvertFrom-Json)
+    $existing = @($existingItems | Where-Object { $_ -and $_.name -eq $Name })
     if ($existing.Count -gt 0) {
         Write-Host "Pipeline exists: $Name" -ForegroundColor Green
         return
