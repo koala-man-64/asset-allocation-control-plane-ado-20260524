@@ -38,9 +38,6 @@ AZURE_FOLDER_TARGETS,deploy_var,var,deploy_config,true,Canonical price-target fo
 API_APP_NAME,deploy_var,var,deploy_config,true,Control-plane Container App name.
 API_DEPLOY_MANIFEST,deploy_var,var,deploy_config,true,Manifest path used by deploy-prod.yml. Default is deploy/app_api.yaml for internal-only API; deploy/app_api_public.yaml is break-glass only.
 ALLOW_PUBLIC_API_INGRESS,deploy_var,var,deploy_config,true,Break-glass guard that must be true before deploy-prod.yml accepts deploy/app_api_public.yaml.
-OAUTH_CALLBACK_APP_NAME,deploy_var,var,deploy_config,true,Public OAuth callback Container App name used only for broker browser redirects.
-OAUTH_CALLBACK_DEPLOY_MANIFEST,deploy_var,var,deploy_config,true,Manifest path for the dedicated public OAuth callback Container App.
-ENABLE_PUBLIC_OAUTH_CALLBACK,deploy_var,var,deploy_config,true,Guard that must be true before deploy-prod.yml applies the external OAuth callback app.
 API_ROOT_PREFIX,deploy_var,var,deploy_config,true,Optional API root prefix.
 API_PUBLIC_BASE_URL,deploy_var,var,deploy_config,true,Absolute public API origin used to derive provider OAuth callback URLs when provider-specific callback overrides are unset.
 API_CSP,deploy_var,var,deploy_config,true,Control-plane CSP header.

@@ -261,18 +261,15 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert 'expected_prefix="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"' in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
-    assert "OAUTH_CALLBACK_APP_NAME: ${{ vars.OAUTH_CALLBACK_APP_NAME || 'asset-allocation-oauth-callback' }}" in text
-    assert "OAUTH_CALLBACK_DEPLOY_MANIFEST: ${{ vars.OAUTH_CALLBACK_DEPLOY_MANIFEST || 'deploy/app_oauth_callback.yaml' }}" in text
-    assert "ENABLE_PUBLIC_OAUTH_CALLBACK: ${{ vars.ENABLE_PUBLIC_OAUTH_CALLBACK || 'false' }}" in text
+    assert "OAUTH_CALLBACK_APP_NAME" not in text
+    assert "OAUTH_CALLBACK_DEPLOY_MANIFEST" not in text
+    assert "ENABLE_PUBLIC_OAUTH_CALLBACK" not in text
     assert "ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}" in text
     assert "python scripts/automation/render_control_plane_manifest.py \\" in text
     assert '--template "${API_DEPLOY_MANIFEST}" \\' in text
-    assert '--template "${OAUTH_CALLBACK_DEPLOY_MANIFEST}" \\' in text
     assert 'Refusing public API ingress manifest without ALLOW_PUBLIC_API_INGRESS=true.' in text
     assert 'Unsupported API_DEPLOY_MANIFEST' in text
-    assert "Unsupported OAUTH_CALLBACK_DEPLOY_MANIFEST" in text
     assert "--output rendered-control-plane.yaml" in text
-    assert "--output rendered-oauth-callback.yaml" in text
     assert 'echo "Expected HTTP ${expected}, got ${actual}: $*" >&2' in text
     assert 'expect_status 200 "https://${fqdn}/config.js"' in text
     assert 'expect_status 401 "https://${fqdn}/api/openapi.json"' in text
@@ -302,8 +299,7 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "properties.latestReadyRevisionName" in text
     assert 'verification_mode="internal-smoke-job"' in text
     assert 'test "${actual_image}" = "${{ steps.inputs.outputs.image_digest }}"' in text
-    assert "- name: Apply OAuth callback app manifest" in text
-    assert 'az containerapp update --name "${OAUTH_CALLBACK_APP_NAME}"' in text
+    assert "- name: Apply OAuth callback app manifest" not in text
     assert "echo \"actual_image=${actual_image}\"" in text
     assert "- name: Dispatch verified control-plane release to jobs" in text
     assert "control_plane_released" in text

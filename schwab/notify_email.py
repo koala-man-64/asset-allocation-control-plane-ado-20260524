@@ -56,7 +56,7 @@ class EmailNotifier:
                 "Open this Schwab authorization link on any browser, including your cellphone:\n\n"
                 f"{authorize_url}"
                 f"{expiry}\n\n"
-                "After Schwab login, the browser returns to the public OAuth callback app and stores the tokens."
+                "After Schwab login, the browser returns to the public control-plane API callback and stores the tokens."
             ),
         )
 
