@@ -347,7 +347,6 @@ class AiRelaySettings:
 
 @dataclass(frozen=True)
 class QuiverSettings:
-    enabled: bool = False
     api_key: Optional[str] = None
     base_url: str = "https://api.quiverquant.com"
     timeout_seconds: float = 30.0
@@ -360,7 +359,6 @@ class QuiverSettings:
     @staticmethod
     def from_env() -> "QuiverSettings":
         settings = QuiverSettings(
-            enabled=_get_optional_bool("QUIVER_ENABLED", default=False),
             api_key=_get_optional_str("QUIVER_API_KEY"),
             base_url=_get_optional_str("QUIVER_BASE_URL") or "https://api.quiverquant.com",
             timeout_seconds=_get_optional_float(
@@ -395,10 +393,7 @@ class QuiverSettings:
             ),
             required_roles=_split_csv(_get_optional_str("QUIVER_REQUIRED_ROLES")) or ["AssetAllocation.Quiver.Read"],
         )
-        if settings.enabled and not settings.api_key:
-            raise ValueError("QUIVER_API_KEY is required when QUIVER_ENABLED=true.")
         return QuiverSettings(
-            enabled=settings.enabled,
             api_key=settings.api_key,
             base_url=_validate_absolute_http_url(settings.base_url, env_name="QUIVER_BASE_URL"),
             timeout_seconds=settings.timeout_seconds,
@@ -465,7 +460,6 @@ class ResultsReconcileSettings:
 
 @dataclass(frozen=True)
 class ETradeSettings:
-    enabled: bool = False
     trading_enabled: bool = False
     callback_url: Optional[str] = None
     timeout_seconds: float = 15.0
@@ -497,7 +491,6 @@ class ETradeSettings:
         )
 
         settings = ETradeSettings(
-            enabled=_get_optional_bool("ETRADE_ENABLED", default=False),
             trading_enabled=_get_optional_bool("ETRADE_TRADING_ENABLED", default=False),
             callback_url=callback_url,
             timeout_seconds=_get_optional_float(
@@ -550,14 +543,11 @@ class ETradeSettings:
             live_consumer_key=_get_optional_str("ETRADE_LIVE_CONSUMER_KEY"),
             live_consumer_secret=_get_optional_str("ETRADE_LIVE_CONSUMER_SECRET"),
         )
-        if settings.trading_enabled and not settings.enabled:
-            raise ValueError("ETRADE_TRADING_ENABLED requires ETRADE_ENABLED=true.")
         return settings
 
 
 @dataclass(frozen=True)
 class SchwabSettings:
-    enabled: bool = False
     trading_enabled: bool = False
     callback_url: Optional[str] = None
     timeout_seconds: float = 30.0
@@ -583,7 +573,6 @@ class SchwabSettings:
         )
 
         settings = SchwabSettings(
-            enabled=_get_optional_bool("SCHWAB_ENABLED", default=False),
             trading_enabled=_get_optional_bool("SCHWAB_TRADING_ENABLED", default=False),
             callback_url=callback_url,
             timeout_seconds=_get_optional_float(
@@ -604,8 +593,6 @@ class SchwabSettings:
             client_id=_get_optional_str("SCHWAB_CLIENT_ID"),
             client_secret=_get_optional_str("SCHWAB_CLIENT_SECRET"),
         )
-        if settings.trading_enabled and not settings.enabled:
-            raise ValueError("SCHWAB_TRADING_ENABLED requires SCHWAB_ENABLED=true.")
         if bool(settings.client_id) != bool(settings.client_secret):
             raise ValueError("SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET are required together.")
         return settings
@@ -769,7 +756,6 @@ class AlpacaSettings:
 
 @dataclass(frozen=True)
 class KalshiSettings:
-    enabled: bool = False
     trading_enabled: bool = False
     timeout_seconds: float = 15.0
     read_retry_attempts: int = 2
@@ -794,7 +780,6 @@ class KalshiSettings:
     @staticmethod
     def from_env() -> "KalshiSettings":
         settings = KalshiSettings(
-            enabled=_get_optional_bool("KALSHI_ENABLED", default=False),
             trading_enabled=_get_optional_bool("KALSHI_TRADING_ENABLED", default=False),
             timeout_seconds=_get_optional_float(
                 "KALSHI_TIMEOUT_SECONDS",
@@ -827,15 +812,12 @@ class KalshiSettings:
             or "https://api.elections.kalshi.com/trade-api/v2",
         )
 
-        if settings.trading_enabled and not settings.enabled:
-            raise ValueError("KALSHI_TRADING_ENABLED requires KALSHI_ENABLED=true.")
         if bool(settings.demo_api_key_id) != bool(settings.demo_private_key_pem):
             raise ValueError("KALSHI_DEMO_API_KEY_ID and KALSHI_DEMO_PRIVATE_KEY_PEM are required together.")
         if bool(settings.live_api_key_id) != bool(settings.live_private_key_pem):
             raise ValueError("KALSHI_LIVE_API_KEY_ID and KALSHI_LIVE_PRIVATE_KEY_PEM are required together.")
 
         return KalshiSettings(
-            enabled=settings.enabled,
             trading_enabled=settings.trading_enabled,
             timeout_seconds=settings.timeout_seconds,
             read_retry_attempts=settings.read_retry_attempts,

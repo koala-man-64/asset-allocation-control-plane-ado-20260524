@@ -92,7 +92,6 @@ AI_RELAY_MAX_OUTPUT_TOKENS,deploy_var,var,deploy_config,true,Maximum completion 
 AI_RELAY_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Route-specific roles required to use the AI relay endpoint.
 AZURE_OPENAI_ENDPOINT,deploy_var,var,deploy_config,true,Azure OpenAI resource endpoint used when AI_RELAY_PROVIDER=azure_openai. Deploy resolves this from AZURE_OPENAI_ACCOUNT_NAME when unset.
 AZURE_OPENAI_TOKEN_SCOPE,deploy_var,var,deploy_config,true,Managed identity token scope for Azure OpenAI v1 API calls.
-QUIVER_ENABLED,deploy_var,var,deploy_config,true,Enable or disable the repo-local Quiver integration routes.
 QUIVER_BASE_URL,deploy_var,var,deploy_config,true,Quiver API base url.
 QUIVER_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound Quiver API requests.
 QUIVER_RATE_LIMIT_PER_MIN,deploy_var,var,deploy_config,true,Per-process Quiver request budget used by the control-plane client.
@@ -100,7 +99,6 @@ QUIVER_MAX_CONCURRENCY,deploy_var,var,deploy_config,true,Maximum concurrent outb
 QUIVER_MAX_RETRIES,deploy_var,var,deploy_config,true,Maximum retry attempts for retryable Quiver GET requests.
 QUIVER_BACKOFF_BASE_SECONDS,deploy_var,var,deploy_config,true,Base backoff in seconds between retryable Quiver GET requests.
 QUIVER_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Route-specific roles required for Quiver read access.
-ETRADE_ENABLED,deploy_var,var,deploy_config,true,Enable or disable the repo-local E*TRADE integration routes.
 ETRADE_TRADING_ENABLED,deploy_var,var,deploy_config,true,Separately enable or disable E*TRADE preview, place, and cancel operations.
 ETRADE_CALLBACK_URL,deploy_var,var,deploy_config,true,Optional explicit E*TRADE callback URL override. When unset, the API derives the callback from API_PUBLIC_BASE_URL plus the canonical E*TRADE callback path.
 ETRADE_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound E*TRADE API and OAuth requests.
@@ -112,7 +110,6 @@ ETRADE_IDLE_RENEW_SECONDS,deploy_var,var,deploy_config,true,Idle threshold in se
 ETRADE_SESSION_EXPIRY_GUARD_SECONDS,deploy_var,var,deploy_config,true,Safety guard window in seconds before Eastern-midnight token expiry where preview or trade requests are blocked.
 ETRADE_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Optional route-specific roles required for E*TRADE read access.
 ETRADE_TRADING_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Route-specific roles required for E*TRADE preview, place, and cancel access.
-SCHWAB_ENABLED,deploy_var,var,deploy_config,true,Enable or disable the repo-local Schwab integration routes.
 SCHWAB_TRADING_ENABLED,deploy_var,var,deploy_config,true,Separately enable or disable Schwab preview, place, replace, and cancel operations.
 SCHWAB_APP_CALLBACK_URL,deploy_var,var,deploy_config,true,Optional explicit Schwab callback URL override. When unset, the API derives the callback from API_PUBLIC_BASE_URL plus the canonical Schwab callback path.
 SCHWAB_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound Schwab OAuth and Trader API requests.
@@ -135,7 +132,6 @@ BROKER_ACCOUNT_STATUS_REFRESH_INTERVAL_SECONDS,deploy_var,var,deploy_config,true
 BROKER_ACCOUNT_STATUS_STALE_AFTER_SECONDS,deploy_var,var,deploy_config,true,Age in seconds after which cached broker account status is considered stale.
 BROKER_ACCOUNT_STATUS_REFRESH_BATCH_SIZE,deploy_var,var,deploy_config,true,Maximum number of broker accounts refreshed in one batch.
 BROKER_ACCOUNT_STATUS_REFRESH_ON_STARTUP,deploy_var,var,deploy_config,true,Refresh broker account status once during service startup.
-KALSHI_ENABLED,deploy_var,var,deploy_config,true,Enable or disable the repo-local Kalshi integration routes.
 KALSHI_TRADING_ENABLED,deploy_var,var,deploy_config,true,Separately enable or disable Kalshi create amend and cancel operations.
 KALSHI_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound Kalshi API requests.
 KALSHI_READ_RETRY_ATTEMPTS,deploy_var,var,deploy_config,true,Maximum retry attempts for retryable Kalshi read requests.

@@ -27,21 +27,8 @@ def _install_auth(monkeypatch: pytest.MonkeyPatch, app, roles: list[str] | None 
 
 
 @pytest.mark.asyncio
-async def test_kalshi_read_routes_return_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.get("/api/providers/kalshi/markets", params={"environment": "demo"})
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Kalshi integration is disabled."
-
-
-@pytest.mark.asyncio
 async def test_kalshi_market_route_calls_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
 
     app = create_app()
     _install_auth(monkeypatch, app)
@@ -68,7 +55,6 @@ async def test_kalshi_market_route_calls_gateway(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.asyncio
 async def test_kalshi_account_limits_route_calls_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
 
     app = create_app()
     _install_auth(monkeypatch, app)
@@ -94,26 +80,10 @@ async def test_kalshi_account_limits_route_calls_gateway(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-async def test_kalshi_account_limits_route_returns_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.get(
-            "/api/providers/kalshi/account/limits",
-            params={"environment": "live"},
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Kalshi integration is disabled."
-
-
-@pytest.mark.asyncio
 async def test_kalshi_account_limits_invalid_provider_response_returns_502(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
 
     app = create_app()
     _install_auth(monkeypatch, app)
@@ -136,7 +106,6 @@ async def test_kalshi_account_limits_invalid_provider_response_returns_502(
 
 @pytest.mark.asyncio
 async def test_kalshi_create_order_requires_trading_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_ENABLED", "false")
 
     app = create_app()
@@ -160,7 +129,6 @@ async def test_kalshi_create_order_requires_trading_enabled(monkeypatch: pytest.
 @pytest.mark.asyncio
 async def test_kalshi_create_order_requires_trade_role(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade")
 
@@ -188,7 +156,6 @@ async def test_kalshi_create_order_requires_trade_role(monkeypatch: pytest.Monke
 @pytest.mark.asyncio
 async def test_kalshi_create_order_normalizes_fixed_point_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade")
 

@@ -726,9 +726,7 @@ def test_ai_relay_smoke_tokens_are_documented_as_secrets() -> None:
 def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
     contract = contract_map()
     for name in (
-        "ETRADE_ENABLED",
         "ETRADE_TRADING_ENABLED",
-        "SCHWAB_ENABLED",
         "SCHWAB_TRADING_ENABLED",
         "SCHWAB_TIMEOUT_SECONDS",
         "SCHWAB_REQUIRED_ROLES",
@@ -737,7 +735,6 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "SCHWAB_TOKEN_STORE_CONTAINER",
         "SCHWAB_TOKEN_STORE_BLOB_NAME",
         "GMAIL_FROM_ADDRESS",
-        "KALSHI_ENABLED",
         "KALSHI_TRADING_ENABLED",
         "KALSHI_TIMEOUT_SECONDS",
         "KALSHI_READ_RETRY_ATTEMPTS",

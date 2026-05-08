@@ -22,7 +22,6 @@ Deferred for v2:
 
 Set the following environment variables before using the routes:
 
-- `SCHWAB_ENABLED=true`
 - `SCHWAB_CLIENT_ID`
 - `SCHWAB_CLIENT_SECRET`
 - `SCHWAB_APP_CALLBACK_URL` set to the public OAuth callback app URL

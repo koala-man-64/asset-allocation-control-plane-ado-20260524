@@ -270,7 +270,6 @@ def test_renderer_omits_empty_kalshi_secret_bindings(tmp_path: Path) -> None:
             overrides={
                 "AI_RELAY_ENABLED": "false",
                 "AI_RELAY_API_KEY": "",
-                "KALSHI_ENABLED": "false",
                 "KALSHI_TRADING_ENABLED": "false",
                 "KALSHI_DEMO_API_KEY_ID": "",
                 "KALSHI_DEMO_PRIVATE_KEY_PEM": "",
@@ -298,7 +297,7 @@ def test_renderer_omits_empty_kalshi_secret_bindings(tmp_path: Path) -> None:
     assert "KALSHI_DEMO_PRIVATE_KEY_PEM" not in env_names
     assert "KALSHI_LIVE_API_KEY_ID" not in env_names
     assert "KALSHI_LIVE_PRIVATE_KEY_PEM" not in env_names
-    assert _manifest_env_value(output.read_text(encoding="utf-8"), "KALSHI_ENABLED") == "false"
+    assert _manifest_env_value(output.read_text(encoding="utf-8"), "KALSHI_TRADING_ENABLED") == "false"
 
 
 def test_renderer_serializes_env_values_as_yaml_safe_strings(tmp_path: Path) -> None:

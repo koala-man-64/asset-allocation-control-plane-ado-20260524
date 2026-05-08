@@ -381,7 +381,6 @@ def test_deploy_workflow_includes_alpaca_runtime_env_and_secrets() -> None:
 
 def test_deploy_workflow_includes_etrade_and_schwab_runtime_env_and_secrets() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
-    assert "KALSHI_ENABLED: ${{ vars.KALSHI_ENABLED || 'false' }}" in text
     assert "KALSHI_TRADING_ENABLED: ${{ vars.KALSHI_TRADING_ENABLED || 'false' }}" in text
     assert "KALSHI_TIMEOUT_SECONDS: ${{ vars.KALSHI_TIMEOUT_SECONDS || '15' }}" in text
     assert "KALSHI_READ_RETRY_ATTEMPTS: ${{ vars.KALSHI_READ_RETRY_ATTEMPTS || '2' }}" in text
@@ -395,7 +394,6 @@ def test_deploy_workflow_includes_etrade_and_schwab_runtime_env_and_secrets() ->
     assert "KALSHI_LIVE_BASE_URL: ${{ vars.KALSHI_LIVE_BASE_URL || 'https://api.elections.kalshi.com/trade-api/v2' }}" in text
     assert "KALSHI_LIVE_API_KEY_ID: ${{ secrets.KALSHI_LIVE_API_KEY_ID }}" in text
     assert "KALSHI_LIVE_PRIVATE_KEY_PEM: ${{ secrets.KALSHI_LIVE_PRIVATE_KEY_PEM }}" in text
-    assert "ETRADE_ENABLED: ${{ vars.ETRADE_ENABLED || 'false' }}" in text
     assert "ETRADE_TRADING_ENABLED: ${{ vars.ETRADE_TRADING_ENABLED || 'false' }}" in text
     assert "ETRADE_TIMEOUT_SECONDS: ${{ vars.ETRADE_TIMEOUT_SECONDS || '15' }}" in text
     assert "ETRADE_TRADING_REQUIRED_ROLES: ${{ vars.ETRADE_TRADING_REQUIRED_ROLES || 'AssetAllocation.ETrade.Trade' }}" in text
@@ -403,7 +401,6 @@ def test_deploy_workflow_includes_etrade_and_schwab_runtime_env_and_secrets() ->
     assert "ETRADE_SANDBOX_CONSUMER_SECRET: ${{ secrets.ETRADE_SANDBOX_CONSUMER_SECRET }}" in text
     assert "ETRADE_LIVE_CONSUMER_KEY: ${{ secrets.ETRADE_LIVE_CONSUMER_KEY }}" in text
     assert "ETRADE_LIVE_CONSUMER_SECRET: ${{ secrets.ETRADE_LIVE_CONSUMER_SECRET }}" in text
-    assert "SCHWAB_ENABLED: ${{ vars.SCHWAB_ENABLED || 'false' }}" in text
     assert "SCHWAB_TRADING_ENABLED: ${{ vars.SCHWAB_TRADING_ENABLED || 'false' }}" in text
     assert "SCHWAB_TIMEOUT_SECONDS: ${{ vars.SCHWAB_TIMEOUT_SECONDS || '30' }}" in text
     assert "SCHWAB_PENDING_AUTH_TTL_SECONDS: ${{ vars.SCHWAB_PENDING_AUTH_TTL_SECONDS || '600' }}" in text

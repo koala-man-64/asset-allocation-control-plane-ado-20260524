@@ -213,16 +213,7 @@ def test_system_access_roles_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> 
     assert settings.system_access.purge_write_required_roles == ["Purge.One"]
 
 
-def test_quiver_requires_api_key_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("QUIVER_ENABLED", "true")
-    monkeypatch.delenv("QUIVER_API_KEY", raising=False)
-
-    with pytest.raises(ValueError, match="QUIVER_API_KEY is required"):
-        ServiceSettings.from_env()
-
-
 def test_quiver_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("QUIVER_ENABLED", "true")
     monkeypatch.setenv("QUIVER_API_KEY", "quiver-key")
     monkeypatch.setenv("QUIVER_BASE_URL", "https://api.quiverquant.com")
     monkeypatch.setenv("QUIVER_TIMEOUT_SECONDS", "45")
@@ -234,7 +225,6 @@ def test_quiver_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.quiver.enabled is True
     assert settings.quiver.api_key == "quiver-key"
     assert settings.quiver.base_url == "https://api.quiverquant.com"
     assert settings.quiver.timeout_seconds == pytest.approx(45.0)
@@ -258,7 +248,6 @@ def test_quiver_settings_reject_invalid_numeric_values(
     env_value: str,
     expected_message: str,
 ) -> None:
-    monkeypatch.setenv("QUIVER_ENABLED", "true")
     monkeypatch.setenv("QUIVER_API_KEY", "quiver-key")
     monkeypatch.setenv(env_name, env_value)
 
@@ -266,16 +255,15 @@ def test_quiver_settings_reject_invalid_numeric_values(
         ServiceSettings.from_env()
 
 
-def test_etrade_trading_requires_etrade_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_etrade_trading_flag_parses_without_integration_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
-    monkeypatch.delenv("ETRADE_ENABLED", raising=False)
 
-    with pytest.raises(ValueError, match="ETRADE_TRADING_ENABLED requires ETRADE_ENABLED=true."):
-        ServiceSettings.from_env()
+    settings = ServiceSettings.from_env()
+
+    assert settings.etrade.trading_enabled is True
 
 
 def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_CALLBACK_URL", "http://localhost:8000/api/providers/etrade/connect/callback")
     monkeypatch.setenv("ETRADE_TIMEOUT_SECONDS", "20")
@@ -294,7 +282,6 @@ def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.etrade.enabled is True
     assert settings.etrade.trading_enabled is True
     assert settings.etrade.callback_url == "http://localhost:8000/api/providers/etrade/connect/callback"
     assert settings.etrade.timeout_seconds == pytest.approx(20.0)
@@ -313,12 +300,12 @@ def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.etrade.live_consumer_secret == "live-secret"
 
 
-def test_schwab_trading_requires_schwab_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_schwab_trading_flag_parses_without_integration_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
-    monkeypatch.delenv("SCHWAB_ENABLED", raising=False)
 
-    with pytest.raises(ValueError, match="SCHWAB_TRADING_ENABLED requires SCHWAB_ENABLED=true."):
-        ServiceSettings.from_env()
+    settings = ServiceSettings.from_env()
+
+    assert settings.schwab.trading_enabled is True
 
 
 def test_schwab_settings_require_client_credentials_together(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -331,7 +318,6 @@ def test_schwab_settings_require_client_credentials_together(monkeypatch: pytest
 
 def test_schwab_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
-    monkeypatch.setenv("SCHWAB_ENABLED", "true")
     monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
     monkeypatch.setenv("SCHWAB_TIMEOUT_SECONDS", "45")
     monkeypatch.setenv("SCHWAB_REQUIRED_ROLES", "AssetAllocation.Schwab.Read")
@@ -343,7 +329,6 @@ def test_schwab_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.schwab.enabled is True
     assert settings.schwab.trading_enabled is True
     assert settings.schwab.callback_url == "https://api.example.com/api/providers/schwab/connect/callback"
     assert settings.schwab.timeout_seconds == pytest.approx(45.0)
@@ -419,16 +404,15 @@ def test_kalshi_settings_allow_unconfigured_environments(monkeypatch: pytest.Mon
     assert settings.kalshi.live_configured is False
 
 
-def test_kalshi_trading_requires_kalshi_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_kalshi_trading_flag_parses_without_integration_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
-    monkeypatch.delenv("KALSHI_ENABLED", raising=False)
 
-    with pytest.raises(ValueError, match="KALSHI_TRADING_ENABLED requires KALSHI_ENABLED=true."):
-        ServiceSettings.from_env()
+    settings = ServiceSettings.from_env()
+
+    assert settings.kalshi.trading_enabled is True
 
 
 def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TIMEOUT_SECONDS", "20")
     monkeypatch.setenv("KALSHI_READ_RETRY_ATTEMPTS", "3")
@@ -444,7 +428,6 @@ def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.kalshi.enabled is True
     assert settings.kalshi.trading_enabled is True
     assert settings.kalshi.timeout_seconds == pytest.approx(20.0)
     assert settings.kalshi.read_retry_attempts == 3
