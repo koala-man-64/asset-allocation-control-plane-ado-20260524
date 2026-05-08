@@ -24,7 +24,7 @@ Set the following environment variables before using the routes:
 
 - `SCHWAB_CLIENT_ID`
 - `SCHWAB_CLIENT_SECRET`
-- `SCHWAB_APP_CALLBACK_URL` set to the public OAuth callback app URL
+- `SCHWAB_APP_CALLBACK_URL` set to the public control-plane API callback URL
 - `POSTGRES_DSN`
 - `AZURE_STORAGE_ACCOUNT_NAME`
 - `GMAIL_FROM_ADDRESS`
@@ -43,19 +43,20 @@ Optional controls:
 
 ## Cloud Callback Architecture
 
-Do not expose the full control-plane API just to complete Schwab OAuth. The main API remains internal. Schwab browser redirects land on the dedicated public OAuth callback Container App:
+Schwab browser redirects land on the existing control-plane API. In cloud, that means the API Container App must have external HTTPS ingress enabled:
 
-- Container App: `asset-allocation-oauth-callback`
-- Manifest: `deploy/app_oauth_callback.yaml`
+- Container App: `asset-allocation-api`
+- Manifest: `deploy/app_api_public.yaml`
 - Route: `GET /api/providers/schwab/connect/callback`
-- Docs/OpenAPI: disabled
-- Account Operations, broker read/write, and system routes: not mounted
+- Required deploy guard: `ALLOW_PUBLIC_API_INGRESS=true`
 
-Deploy the callback app once with `ENABLE_PUBLIC_OAUTH_CALLBACK=true`, read its generated FQDN, and register this exact Schwab app callback URL:
+Register this exact Schwab app callback URL:
 
-- `https://{asset-allocation-oauth-callback-fqdn}/api/providers/schwab/connect/callback`
+- `https://{asset-allocation-api-fqdn}/api/providers/schwab/connect/callback`
 
-Set `SCHWAB_APP_CALLBACK_URL` to that exact value in GitHub variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, or the internal API URL for cloud operation.
+Set `SCHWAB_APP_CALLBACK_URL` to that exact value in GitHub variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, or an internal-only API URL for cloud operation.
+
+This exposes the full control-plane API ingress surface, not just Schwab OAuth. Keep normal OIDC/session auth enabled for protected routes, keep `allowInsecure=false`, and do not IP-allowlist the callback route; the browser request originates from the operator's device, not Schwab infrastructure.
 
 Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
@@ -73,8 +74,8 @@ Cloud cellphone/browser flow:
 2. The API or `schwab-token-refresh` job creates or reuses the single active row in `core.schwab_oauth_pending_authorizations`.
 3. The operator receives an email with the Schwab `authorize_url`.
 4. The operator opens the link on any browser, including a cellphone.
-5. Schwab redirects the browser to `GET /api/providers/schwab/connect/callback?code=...` on the public callback app.
-6. The callback app consumes the pending row, exchanges the code, and writes tokens to `schwab-oauth/tokens.json`.
+5. Schwab redirects the browser to `GET /api/providers/schwab/connect/callback?code=...` on the public control-plane API.
+6. The API callback route consumes the pending row, exchanges the code, and writes tokens to `schwab-oauth/tokens.json`.
 7. Verify with `GET /api/providers/schwab/session` or Account Operations.
 
 Manual API flow:
@@ -102,7 +103,7 @@ The browser callback accepts Schwab's no-state redirect by consuming the one act
 2. emails the operator the Schwab authorization link,
 3. exits with reauth-required status code `2`.
 
-The public callback app completes the browser redirect later and writes the shared token store.
+The public API callback route completes the browser redirect later and writes the shared token store.
 
 ## Local Bootstrap Break-Glass
 
@@ -119,7 +120,7 @@ One-time setup:
 Emergency local reauth:
 
 1. Prefer Account Operations or the scheduled refresh job email in cloud.
-2. If the public callback app is unavailable, run `python -m schwab.bootstrap_token` on the laptop.
+2. If the public API callback route is unavailable, run `python -m schwab.bootstrap_token` on the laptop.
 3. Complete Schwab consent in the browser.
 4. The API and scheduled refresh job use the updated token on their next read or 10-minute tick.
 

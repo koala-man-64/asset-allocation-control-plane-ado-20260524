@@ -68,9 +68,6 @@ jobs:
       API_APP_NAME: ${{ vars.API_APP_NAME || 'asset-allocation-api' }}
       API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}
       ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}
-      OAUTH_CALLBACK_APP_NAME: ${{ vars.OAUTH_CALLBACK_APP_NAME || 'asset-allocation-oauth-callback' }}
-      OAUTH_CALLBACK_DEPLOY_MANIFEST: ${{ vars.OAUTH_CALLBACK_DEPLOY_MANIFEST || 'deploy/app_oauth_callback.yaml' }}
-      ENABLE_PUBLIC_OAUTH_CALLBACK: ${{ vars.ENABLE_PUBLIC_OAUTH_CALLBACK || 'false' }}
       ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}
       AZURE_STORAGE_ACCOUNT_NAME: ${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
       AZURE_CONTAINER_BRONZE: ${{ vars.AZURE_CONTAINER_BRONZE }}
@@ -470,15 +467,6 @@ jobs:
           python scripts/automation/render_control_plane_manifest.py \
             --template "${API_DEPLOY_MANIFEST}" \
             --output rendered-control-plane.yaml
-          if [ "${ENABLE_PUBLIC_OAUTH_CALLBACK}" = "true" ]; then
-            if [ "${OAUTH_CALLBACK_DEPLOY_MANIFEST}" != "deploy/app_oauth_callback.yaml" ]; then
-              echo "Unsupported OAUTH_CALLBACK_DEPLOY_MANIFEST '${OAUTH_CALLBACK_DEPLOY_MANIFEST}'. Use deploy/app_oauth_callback.yaml." >&2
-              exit 1
-            fi
-            python scripts/automation/render_control_plane_manifest.py \
-              --template "${OAUTH_CALLBACK_DEPLOY_MANIFEST}" \
-              --output rendered-oauth-callback.yaml
-          fi
 
       - name: Reconfirm selected release image before apply
         env:
@@ -557,30 +545,6 @@ jobs:
             az containerapp update --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --yaml rendered-control-plane.yaml
           else
             az containerapp create --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --yaml rendered-control-plane.yaml
-          fi
-
-      - name: Apply OAuth callback app manifest
-        if: env.ENABLE_PUBLIC_OAUTH_CALLBACK == 'true'
-        env:
-          ACR_PULL_IDENTITY_RESOURCE_ID: ${{ steps.azure.outputs.identity_id }}
-          API_RUNTIME_IDENTITY_RESOURCE_ID: ${{ steps.azure.outputs.api_runtime_identity_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" > /dev/null 2>&1; then
-            az containerapp identity assign \
-              --name "${OAUTH_CALLBACK_APP_NAME}" \
-              --resource-group "${RESOURCE_GROUP}" \
-              --user-assigned "${ACR_PULL_IDENTITY_RESOURCE_ID}" \
-              --only-show-errors > /dev/null
-            az containerapp identity assign \
-              --name "${OAUTH_CALLBACK_APP_NAME}" \
-              --resource-group "${RESOURCE_GROUP}" \
-              --user-assigned "${API_RUNTIME_IDENTITY_RESOURCE_ID}" \
-              --only-show-errors > /dev/null
-            az containerapp update --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --yaml rendered-oauth-callback.yaml
-          else
-            az containerapp create --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --yaml rendered-oauth-callback.yaml
           fi
 
       - name: Verify deployed control-plane endpoints

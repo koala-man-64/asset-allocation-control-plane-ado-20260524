@@ -26,7 +26,7 @@ def test_schwab_control_plane_runbook_documents_trading_gates_and_recovery() -> 
     assert "`POST /api/providers/schwab/accounts/{account_number}/orders/preview`" in text
     assert "Do not add `response_type` or `state` to Schwab's authorize URL." in text
     assert "The manual complete route rejects missing, expired, or mismatched local state." in text
-    assert "https://{asset-allocation-oauth-callback-fqdn}/api/providers/schwab/connect/callback" in text
+    assert "https://{asset-allocation-api-fqdn}/api/providers/schwab/connect/callback" in text
     assert "downloaded credential file is source-only" in text
     assert "Do not resend the request blindly." in text
 

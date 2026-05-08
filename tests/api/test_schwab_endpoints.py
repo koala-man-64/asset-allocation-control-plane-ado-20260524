@@ -40,10 +40,10 @@ async def test_schwab_callback_route_is_unauthenticated(monkeypatch: pytest.Monk
         response = await client.get(
             "/api/providers/schwab/connect/callback",
             params={"code": "auth-code-123", "state": "opaque", "session": "session-1"},
-        )
+    )
 
     assert response.status_code == 200
-    assert response.json() == {"connected": True, "state": "opaque"}
+    assert "Schwab Connected" in response.text
     assert "auth-code-123" not in response.text
 
 
@@ -64,7 +64,7 @@ async def test_schwab_callback_route_allows_missing_state(monkeypatch: pytest.Mo
         )
 
     assert response.status_code == 200
-    assert response.json() == {"connected": True, "state": None}
+    assert "Schwab Connected" in response.text
     assert "auth-code-123" not in response.text
 
 
@@ -80,7 +80,8 @@ async def test_schwab_callback_route_rejects_unmatched_state(monkeypatch: pytest
         )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "The callback did not match an active Schwab authorization request."
+    assert "Schwab Connection Failed" in response.text
+    assert "auth-code-123" not in response.text
 
 
 @pytest.mark.asyncio
