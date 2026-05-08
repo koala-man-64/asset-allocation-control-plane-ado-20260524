@@ -39,7 +39,7 @@ Ensure every software task, incident, hotfix, refactor, release candidate, and r
 
 ## Repo-Local Codex Agents Available In This Repo
 
-- `actionmedic`: diagnose and repair failing GitHub Actions or stuck CI runs.
+- `actionmedic`: diagnose and repair failing Azure DevOps Pipeline or stuck CI runs.
 - `application-project-analyst-technical-explainer`: explain how the app, repo, workflows, and data flow work.
 - `architecture-review-agent`: review architecture for reliability, security, operability, and performance.
 - `business-partner-agent`: evaluate contracts, licensing, pricing, data rights, and business-side risk.
@@ -222,7 +222,7 @@ Use the incident path when:
 
 Apply these rules:
 
-- Use `actionmedic` when the primary issue is failing GitHub Actions or stuck CI runs.
+- Use `actionmedic` when the primary issue is failing Azure DevOps Pipeline or stuck CI runs.
 - Use `forensic-debugger` when the failure is unclear, cross-layer, intermittent, or evidence-first investigation is needed.
 - Use both `forensic-debugger` and `actionmedic` when CI failure and broader system uncertainty overlap.
 - Route implementation to `delivery-engineer-agent` after diagnosis.
@@ -266,7 +266,7 @@ Recommend cadence-based reviews so all relevant agents contribute over time with
 - Treating `project-workflow-auditor-agent` as the final release gate.
 - Skipping `db-steward` on schema, migration, or query-affecting work.
 - Skipping `cloud-security-vulnerability-expert` on security-sensitive changes.
-- Skipping `actionmedic` when GitHub Actions or CI is the clear issue.
+- Skipping `actionmedic` when Azure Pipelines or CI is the clear issue.
 - Skipping `forensic-debugger` when the failure is unknown and cross-layer.
 - Omitting `technical-writer-dev-advocate` without explicitly marking the workflow slot `N/A` with a reason.
 - Renaming or paraphrasing any repo-local agent names.
