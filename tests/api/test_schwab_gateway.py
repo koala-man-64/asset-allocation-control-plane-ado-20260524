@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from api.service.schwab_gateway import (
     SchwabGateway,
@@ -18,9 +18,10 @@ from schwab.token_store import StoredTokens
 
 
 class _FakeSchwabClient:
-    def __init__(self) -> None:
+    def __init__(self, *, fail_first_account_numbers: bool = True) -> None:
         self.calls: list[tuple[str, object]] = []
         self.account_number_attempts = 0
+        self.fail_first_account_numbers = fail_first_account_numbers
         self.place_error: Exception | None = None
 
     def close(self) -> None:
@@ -57,7 +58,7 @@ class _FakeSchwabClient:
     def get_account_numbers(self, *, access_token: str | None = None):
         self.account_number_attempts += 1
         self.calls.append(("get_account_numbers", access_token))
-        if self.account_number_attempts == 1:
+        if self.fail_first_account_numbers and self.account_number_attempts == 1:
             raise SchwabAuthError("expired")
         return [{"accountNumber": "123456789"}]
 
@@ -75,7 +76,6 @@ class _FakeSchwabClient:
 
 def _settings(**overrides) -> SchwabSettings:
     values = {
-        "enabled": True,
         "trading_enabled": True,
         "callback_url": "https://api.example.com/api/providers/schwab/connect/callback",
         "client_id": "client-id",
@@ -130,8 +130,14 @@ class _FakeTokenStore:
         return _LockedStore(self)
 
 
-def _stored_tokens(access: str = "access-token", refresh: str = "refresh-token") -> StoredTokens:
-    now = datetime.now(UTC)
+def _stored_tokens(
+    access: str = "access-token",
+    refresh: str = "refresh-token",
+    *,
+    obtained_at: datetime | None = None,
+    expires_in: int = 1800,
+) -> StoredTokens:
+    now = obtained_at or datetime.now(UTC)
     return StoredTokens.from_oauth_tokens(
         SchwabOAuthTokens(
             access_token=access,
@@ -139,7 +145,7 @@ def _stored_tokens(access: str = "access-token", refresh: str = "refresh-token")
             id_token="id-token",
             token_type="Bearer",
             scope="api",
-            expires_in=1800,
+            expires_in=expires_in,
             raw={},
         ),
         obtained_at=now,
@@ -232,6 +238,27 @@ def test_read_retries_once_after_auth_failure_when_refresh_token_exists() -> Non
         ("refresh_access_token", "refresh-token"),
         ("get_account_numbers", "refreshed-access"),
     ]
+
+
+def test_read_refreshes_near_expiry_before_calling_schwab() -> None:
+    client = _FakeSchwabClient(fail_first_account_numbers=False)
+    token_store = _FakeTokenStore(_stored_tokens(obtained_at=datetime.now(UTC) - timedelta(minutes=20)))
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=token_store,
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
+
+    response = gateway.get_account_numbers(subject="user-123")
+
+    assert response == [{"accountNumber": "123456789"}]
+    assert client.calls == [
+        ("refresh_access_token", "refresh-token"),
+        ("get_account_numbers", "refreshed-access"),
+    ]
+    assert token_store.stored is not None
+    assert token_store.stored.access_token == "refreshed-access"
 
 
 def test_write_maps_network_unknowns_to_ambiguous_outcome() -> None:

@@ -92,7 +92,7 @@ Manual code fallback:
 3. Copy the returned OAuth code from the callback URL
 4. `POST /api/providers/schwab/connect/complete` with `{"code":"...","state":"..."}`
 
-The browser callback accepts Schwab's no-state redirect by consuming the one active pending authorization row. The repository enforces one global active pending Schwab request because the callback may omit `state`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are written to the shared ADLS-backed token store and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. Subsequent calls refresh the access token from the shared refresh token when Schwab provides one.
+The browser callback accepts Schwab's no-state redirect by consuming the one active pending authorization row. The repository enforces one global active pending Schwab request because the callback may omit `state`. The manual complete route rejects missing, expired, or mismatched local state. Tokens are written to the shared ADLS-backed token store and never written back to `.env`, `.env.web`, setup output, or GitHub sync input. If a broker route is called without an active session, the API returns a reconnect-required response with a Schwab authorization URL. The scheduled job and API read paths refresh access tokens when they are within 15 minutes of expiry, so the 10-minute job cadence has before-expiry margin instead of waiting for expiration.
 
 ## Refresh Job Behavior
 

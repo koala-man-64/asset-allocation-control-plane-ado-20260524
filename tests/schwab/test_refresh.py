@@ -118,6 +118,20 @@ def test_refresh_daemon_refreshes_expired_access_token() -> None:
     assert store.tokens.refresh_token_obtained_at == obtained
 
 
+def test_refresh_daemon_refreshes_before_access_token_expires() -> None:
+    now = datetime(2026, 5, 6, 22, 16, tzinfo=UTC)
+    obtained = now - timedelta(minutes=16)
+    store = _MemoryStore(_stored(obtained_at=obtained, refresh_obtained_at=obtained))
+    client = _Client(_oauth("new-access"))
+
+    rc = RefreshDaemon(store, lambda: client, _Notifier(), now=lambda: now).run_once()
+
+    assert rc == 0
+    assert client.calls == ["refresh"]
+    assert store.tokens is not None
+    assert store.tokens.access_token == "new-access"
+
+
 def test_refresh_daemon_tracks_refresh_token_rotation() -> None:
     now = datetime(2026, 5, 6, 22, 31, tzinfo=UTC)
     obtained = now - timedelta(minutes=31)

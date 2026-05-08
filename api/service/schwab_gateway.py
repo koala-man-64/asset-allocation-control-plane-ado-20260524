@@ -22,6 +22,7 @@ from schwab.pending_auth import (
     SchwabPendingAuthorizationRepository,
 )
 from schwab.token_store import StoredTokens, TokenStore
+from schwab.token_policy import ACCESS_REFRESH_BUFFER_SECONDS
 
 logger = logging.getLogger("asset-allocation.api.schwab")
 
@@ -461,7 +462,11 @@ class SchwabGateway:
             self._pending_authorizations.expire(now=now)
 
         stored = self._load_stored_tokens()
-        if stored and stored.access_token and stored.access_expires_at > now:
+        if (
+            stored
+            and stored.access_token
+            and stored.access_expires_at - timedelta(seconds=ACCESS_REFRESH_BUFFER_SECONDS) > now
+        ):
             return stored.access_token
         if stored and stored.refresh_token:
             return self._refresh_access_token()

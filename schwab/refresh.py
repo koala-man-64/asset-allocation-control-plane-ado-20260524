@@ -14,6 +14,7 @@ from schwab.config import SchwabConfig
 from schwab.errors import SchwabAuthError, SchwabError, SchwabRateLimitError, SchwabServerError
 from schwab.notify_email import EmailNotifier
 from schwab.token_store import StoredTokens, TokenStore, TokenStoreError, TokenStoreLease, TokenStoreLeaseError
+from schwab.token_policy import ACCESS_REFRESH_BUFFER_SECONDS
 
 
 logger = logging.getLogger("asset-allocation.schwab.refresh")
@@ -31,7 +32,7 @@ class RefreshDaemon:
         notifier: EmailNotifier | None = None,
         auth_link_sender: "SchwabAuthLinkSender | None" = None,
         *,
-        access_buffer_seconds: int = 60,
+        access_buffer_seconds: int = ACCESS_REFRESH_BUFFER_SECONDS,
         refresh_warn_hours: int = 24,
         now: Callable[[], datetime] = utcnow,
     ) -> None:

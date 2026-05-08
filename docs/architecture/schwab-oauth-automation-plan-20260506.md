@@ -242,10 +242,10 @@ $ python -m schwab.bootstrap_token                Container App Job: schwab-toke
 - DoD: AC1-7 pass; manual end-to-end bootstrap with real Schwab redirect succeeds and writes `schwab-oauth/tokens.json`.
 
 ### AA-SCHWAB-OAUTH-REFRESH-1 — `schwab/refresh.py`
-- AC1: `RefreshDaemon(token_store, schwab_client_factory, notifier, *, access_buffer_seconds=60, refresh_warn_hours=24, now=utcnow)`.
+- AC1: `RefreshDaemon(token_store, schwab_client_factory, notifier, *, access_buffer_seconds=900, refresh_warn_hours=24, now=utcnow)`.
 - AC2: `run_once() -> int`: returns `0` no-op or successful refresh; `1` transient (network/5xx); `2` reauth-required (Schwab 401 OR `refresh_token_obtained_at + 7d <= now`).
 - AC3: Acquires blob lease for entire load → decide → refresh → save sequence.
-- AC4: Decide refresh: if `obtained_at + expires_in - access_buffer_seconds <= now`, call `client.refresh_access_token(stored.refresh_token)`.
+- AC4: Decide refresh: if `obtained_at + expires_in - access_buffer_seconds <= now`, call `client.refresh_access_token(stored.refresh_token)`. The default buffer is 15 minutes so a 10-minute job cadence refreshes before expiry with schedule margin.
 - AC5: After refresh, compare returned `refresh_token` to old; only update `refresh_token_obtained_at = now()` when string differs.
 - AC6: Warning: if `refresh_token_obtained_at + 7d - now <= refresh_warn_hours`, call `notifier.send_reauth_warning(hours)` subject to idempotency rule (skip if `last_warning_sent_at` < 12h ago AND threshold has not crossed downward, e.g., 24h → 6h); persist `last_warning_sent_at`.
 - AC7: Exit-2 path also fires `send_reauth_warning(0)` once.
