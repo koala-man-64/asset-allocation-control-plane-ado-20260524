@@ -25,9 +25,13 @@ on:
         description: Required reason for a guarded rollback.
         required: false
         type: string
-  repository_dispatch:
+  workflow_run:
+    workflows:
+      - Control Plane Release
     types:
-      - deploy_runtime
+      - completed
+    branches:
+      - main
 
 permissions:
   actions: read
@@ -41,16 +45,15 @@ concurrency:
 jobs:
   deploy-prod:
     name: deploy-prod
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-22.04
     environment:
       name: prod
     env:
-      DISPATCH_IMAGE_DIGEST: ${{ github.event.client_payload.image_digest }}
-      DISPATCH_CONTRACTS_VERSION: ${{ github.event.client_payload.contracts_version }}
-      DISPATCH_CONTROL_PLANE_SHA: ${{ github.event.client_payload.control_plane_sha }}
-      DISPATCH_RELEASE_RUN_ID: ${{ github.event.client_payload.release_run_id }}
-      DISPATCH_ROLLBACK: ${{ github.event.client_payload.rollback }}
-      DISPATCH_REASON: ${{ github.event.client_payload.reason }}
+      RELEASE_WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+      RELEASE_WORKFLOW_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      RELEASE_WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      RELEASE_WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
       MANUAL_RELEASE_RUN_ID: ${{ inputs.release_run_id }}
       MANUAL_ROLLBACK: ${{ inputs.rollback }}
       MANUAL_ROLLBACK_IMAGE_DIGEST: ${{ inputs.rollback_image_digest }}
@@ -344,25 +347,24 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
           )
 
-          if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
-            contracts_version="${DISPATCH_CONTRACTS_VERSION}"
-            reason="${DISPATCH_REASON}"
-
-            : "${DISPATCH_IMAGE_DIGEST:?repository_dispatch client_payload.image_digest is required}"
-            : "${DISPATCH_CONTRACTS_VERSION:?repository_dispatch client_payload.contracts_version is required}"
-            : "${DISPATCH_RELEASE_RUN_ID:?repository_dispatch client_payload.release_run_id is required}"
-            : "${DISPATCH_CONTROL_PLANE_SHA:?repository_dispatch client_payload.control_plane_sha is required}"
-            : "${DISPATCH_REASON:?repository_dispatch client_payload.reason is required}"
-            validate_digest_ref "repository_dispatch client_payload.image_digest" "${DISPATCH_IMAGE_DIGEST}"
-            resolver_args+=(
-              --run-id "${DISPATCH_RELEASE_RUN_ID}"
-              --expected-digest "${DISPATCH_IMAGE_DIGEST}"
-              --expected-git-sha "${DISPATCH_CONTROL_PLANE_SHA}"
-            )
-            if is_true "${DISPATCH_ROLLBACK}"; then
-              resolver_args+=(--allow-rollback --max-age-days 14)
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
+            if [ "${RELEASE_WORKFLOW_CONCLUSION}" != "success" ]; then
+              echo "Control Plane Release workflow_run conclusion must be success." >&2
+              exit 1
             fi
-          else
+            if [ "${RELEASE_WORKFLOW_HEAD_BRANCH}" != "main" ]; then
+              echo "Control Plane Release workflow_run must come from main." >&2
+              exit 1
+            fi
+
+            : "${RELEASE_WORKFLOW_RUN_ID:?workflow_run release run id is required}"
+            : "${RELEASE_WORKFLOW_HEAD_SHA:?workflow_run release head_sha is required}"
+            reason="workflow_run release run ${RELEASE_WORKFLOW_RUN_ID} completed for ${RELEASE_WORKFLOW_HEAD_SHA}"
+            resolver_args+=(
+              --run-id "${RELEASE_WORKFLOW_RUN_ID}"
+              --expected-git-sha "${RELEASE_WORKFLOW_HEAD_SHA}"
+            )
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             if [ "${GITHUB_REF_NAME}" != "main" ]; then
               echo "workflow_dispatch prod deploys must be run from main." >&2
               exit 1
@@ -383,6 +385,9 @@ jobs:
               resolver_args+=(--run-id "${MANUAL_RELEASE_RUN_ID}")
               reason="workflow_dispatch release run ${MANUAL_RELEASE_RUN_ID} by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
             fi
+          else
+            echo "Unsupported deploy trigger: ${GITHUB_EVENT_NAME}" >&2
+            exit 1
           fi
 
           "${resolver_args[@]}"
@@ -428,9 +433,8 @@ jobs:
             --latest-release-run-id "${selected_release_run_id}"
             --latest-release-sha "${control_plane_sha}"
             --event-name "${GITHUB_EVENT_NAME}"
-            --dispatch-image-digest "${DISPATCH_IMAGE_DIGEST}"
             --dispatch-contracts-version "${contracts_version}"
-            --dispatch-reason "${reason}"
+            --workflow-run-reason "${reason}"
             --manual-reason "${reason}"
           )
           if [ "${image_source}" = "guarded-rollback" ]; then

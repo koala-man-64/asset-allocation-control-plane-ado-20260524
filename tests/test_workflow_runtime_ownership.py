@@ -61,6 +61,7 @@ def _validator_args(tmp_path: Path, **overrides: str) -> argparse.Namespace:
         "dispatch_image_digest": "registry.azurecr.io/asset-allocation-api@sha256:" + "b" * 64,
         "dispatch_contracts_version": "3.17.0",
         "dispatch_reason": "release dispatch",
+        "workflow_run_reason": "",
         "manual_reason": "",
         "selected_image_digest": "",
         "allow_rollback": False,
@@ -78,6 +79,23 @@ def test_latest_release_image_validator_rejects_stale_dispatch_digest(tmp_path: 
 def test_latest_release_image_validator_rejects_contract_version_mismatch(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="contracts_version does not match"):
         validate(_validator_args(tmp_path, dispatch_contracts_version="3.16.0"))
+
+
+def test_latest_release_image_validator_accepts_workflow_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    validate(
+        _validator_args(
+            tmp_path,
+            event_name="workflow_run",
+            dispatch_image_digest="",
+            dispatch_contracts_version="",
+            dispatch_reason="",
+            workflow_run_reason="release workflow completed",
+        )
+    )
+
+    output = capsys.readouterr().out
+    assert "trigger_source=workflow_run Control Plane Release" in output
+    assert "reason=release workflow completed" in output
 
 
 def test_control_plane_has_only_current_runtime_workflows() -> None:
@@ -206,21 +224,19 @@ def test_release_workflow_runs_preflight_before_export_and_build() -> None:
     assert "-Scenario Release" in text
 
 
-def test_release_workflow_dispatches_control_plane_prod_and_defers_jobs() -> None:
+def test_release_workflow_allows_deploy_workflow_run_and_defers_jobs() -> None:
     text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "- name: Validate release source branch" in text
-    assert "- name: Dispatch released API image to control-plane prod deploy" in text
-    assert 'gh api "repos/${GITHUB_REPOSITORY}/dispatches" \\' in text
-    assert '"event_type": "deploy_runtime",' in text
-    assert '"image_digest": "${IMAGE_DIGEST}"' in text
-    assert '"release_run_id": "${GITHUB_RUN_ID}"' in text
-    assert '"control_plane_sha": "${GITHUB_SHA}"' in text
-    assert '"contracts_version": "${{ steps.shared.outputs.contracts_version }}"' in text
-    assert '"rollback": "false"' in text
-    assert '"reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"' in text
-    assert '"release_git_sha": "${GITHUB_SHA}"' not in text
+    assert "- name: Dispatch released API image to control-plane prod deploy" not in text
+    assert 'gh api "repos/${GITHUB_REPOSITORY}/dispatches" \\' not in text
+    assert '"event_type": "deploy_runtime",' not in text
+    assert "DISPATCH_APP_ID" not in text
+    assert "DISPATCH_APP_PRIVATE_KEY" not in text
     assert "- name: Dispatch control-plane release to jobs" not in text
-    assert 'echo "- Downstream dispatch: \\`deploy_runtime\\` to control-plane prod deploy"' in text
+    assert (
+        'echo "- Prod deploy: \\`deploy-prod.yml\\` runs after this release workflow completes successfully"'
+        in text
+    )
     assert 'echo "- Jobs dispatch: deferred to \\`deploy-prod.yml\\` after prod verification succeeds"' in text
 
 
@@ -232,22 +248,25 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "rollback_image_digest:" in text
     assert "rollback_control_plane_sha:" in text
     assert "rollback_reason:" in text
-    assert ': "${DISPATCH_IMAGE_DIGEST:?repository_dispatch client_payload.image_digest is required}"' in text
-    assert ': "${DISPATCH_CONTRACTS_VERSION:?repository_dispatch client_payload.contracts_version is required}"' in text
-    assert ': "${DISPATCH_RELEASE_RUN_ID:?repository_dispatch client_payload.release_run_id is required}"' in text
-    assert ': "${DISPATCH_CONTROL_PLANE_SHA:?repository_dispatch client_payload.control_plane_sha is required}"' in text
-    assert ': "${DISPATCH_REASON:?repository_dispatch client_payload.reason is required}"' in text
+    assert "workflow_run:" in text
+    assert "- Control Plane Release" in text
+    assert "- completed" in text
+    assert "github.event.workflow_run.conclusion == 'success'" in text
+    assert "repository_dispatch:" not in text
+    assert ': "${RELEASE_WORKFLOW_RUN_ID:?workflow_run release run id is required}"' in text
+    assert ': "${RELEASE_WORKFLOW_HEAD_SHA:?workflow_run release head_sha is required}"' in text
     assert ': "${MANUAL_RELEASE_RUN_ID:?workflow_dispatch release_run_id is required for a normal deploy}"' in text
     assert ': "${MANUAL_ROLLBACK_IMAGE_DIGEST:?workflow_dispatch rollback_image_digest is required when rollback=true}"' in text
     assert ': "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA:?workflow_dispatch rollback_control_plane_sha is required when rollback=true}"' in text
     assert ': "${MANUAL_ROLLBACK_REASON:?workflow_dispatch rollback_reason is required when rollback=true}"' in text
     assert "DISPATCH_RELEASE_GIT_SHA" not in text
+    assert "DISPATCH_IMAGE_DIGEST" not in text
+    assert "DISPATCH_RELEASE_RUN_ID" not in text
     assert "python scripts/workflows/resolve_release_image_digest.py" in text
     assert "--artifact control-plane-release" in text
     assert '--image-repository "${RELEASE_IMAGE_REPOSITORY}"' in text
-    assert '--run-id "${DISPATCH_RELEASE_RUN_ID}"' in text
-    assert '--expected-digest "${DISPATCH_IMAGE_DIGEST}"' in text
-    assert '--expected-git-sha "${DISPATCH_CONTROL_PLANE_SHA}"' in text
+    assert '--run-id "${RELEASE_WORKFLOW_RUN_ID}"' in text
+    assert '--expected-git-sha "${RELEASE_WORKFLOW_HEAD_SHA}"' in text
     assert '--run-id "${MANUAL_RELEASE_RUN_ID}"' in text
     assert '--expected-digest "${MANUAL_ROLLBACK_IMAGE_DIGEST}"' in text
     assert '--expected-git-sha "${MANUAL_ROLLBACK_CONTROL_PLANE_SHA}"' in text
