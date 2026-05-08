@@ -50,8 +50,6 @@ properties:
         value: "${API_ROOT_PREFIX}"
       - name: SCHWAB_APP_CALLBACK_URL
         value: "${SCHWAB_APP_CALLBACK_URL}"
-      - name: SCHWAB_ENABLED
-        value: "${SCHWAB_ENABLED}"
       - name: SCHWAB_TIMEOUT_SECONDS
         value: "${SCHWAB_TIMEOUT_SECONDS}"
       - name: SCHWAB_PENDING_AUTH_TTL_SECONDS

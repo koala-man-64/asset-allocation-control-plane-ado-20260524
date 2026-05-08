@@ -69,7 +69,6 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "ALPACA_LIVE_TRADING_BASE_URL",
         "ALPACA_LIVE_API_KEY_ID",
         "ALPACA_LIVE_SECRET_KEY",
-        "KALSHI_ENABLED",
         "KALSHI_TRADING_ENABLED",
         "KALSHI_TIMEOUT_SECONDS",
         "KALSHI_READ_RETRY_ATTEMPTS",
@@ -82,7 +81,6 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "KALSHI_LIVE_BASE_URL",
         "KALSHI_LIVE_API_KEY_ID",
         "KALSHI_LIVE_PRIVATE_KEY_PEM",
-        "ETRADE_ENABLED",
         "ETRADE_TRADING_ENABLED",
         "ETRADE_CALLBACK_URL",
         "ETRADE_TIMEOUT_SECONDS",
@@ -98,7 +96,6 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "ETRADE_SANDBOX_CONSUMER_SECRET",
         "ETRADE_LIVE_CONSUMER_KEY",
         "ETRADE_LIVE_CONSUMER_SECRET",
-        "SCHWAB_ENABLED",
         "SCHWAB_TRADING_ENABLED",
         "SCHWAB_APP_CALLBACK_URL",
         "SCHWAB_TIMEOUT_SECONDS",
@@ -247,3 +244,4 @@ def test_oauth_callback_manifest_is_the_only_intentional_external_callback_surfa
     } <= env_names
     assert "API_OIDC_ISSUER" not in env_names
     assert "GMAIL_APP_PASSWORD" not in env_names
+    assert "SCHWAB_ENABLED" not in env_names

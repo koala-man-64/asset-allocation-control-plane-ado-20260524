@@ -22,7 +22,6 @@ Deferred for v2:
 
 Set the following environment variables before using the routes:
 
-- `ETRADE_ENABLED=true`
 - `ETRADE_TRADING_ENABLED=true` only when preview, place, and cancel should be allowed
 - `ETRADE_SANDBOX_CONSUMER_KEY`
 - `ETRADE_SANDBOX_CONSUMER_SECRET`

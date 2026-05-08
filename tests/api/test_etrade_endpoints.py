@@ -14,20 +14,7 @@ def _configure_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_etrade_read_routes_return_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.get("/api/providers/etrade/accounts?environment=sandbox")
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "E*TRADE integration is disabled."
-
-
-@pytest.mark.asyncio
 async def test_etrade_preview_route_requires_trading_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_ENABLED", "false")
 
     app = create_app()
@@ -55,7 +42,6 @@ async def test_etrade_preview_route_requires_trading_enabled(monkeypatch: pytest
 @pytest.mark.asyncio
 async def test_etrade_preview_route_requires_trade_role(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_REQUIRED_ROLES", "AssetAllocation.ETrade.Trade")
 
@@ -94,8 +80,6 @@ async def test_etrade_preview_route_requires_trade_role(monkeypatch: pytest.Monk
 
 @pytest.mark.asyncio
 async def test_etrade_callback_route_completes_without_outer_auth(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
-
     app = create_app()
     app.state.etrade_gateway.complete_connect_from_callback = lambda **kwargs: {  # type: ignore[method-assign]
         "environment": "sandbox",
@@ -114,9 +98,8 @@ async def test_etrade_callback_route_completes_without_outer_auth(monkeypatch: p
 
 
 @pytest.mark.asyncio
-async def test_etrade_callback_url_route_returns_resolved_url_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_etrade_callback_url_route_returns_resolved_url(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "false")
     monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
 
     app = create_app()
@@ -170,7 +153,6 @@ async def test_etrade_callback_url_route_returns_503_when_unresolved(monkeypatch
 @pytest.mark.asyncio
 async def test_etrade_preview_route_calls_gateway_when_role_present(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_REQUIRED_ROLES", "AssetAllocation.ETrade.Trade")
 
@@ -215,7 +197,6 @@ async def test_etrade_preview_route_calls_gateway_when_role_present(monkeypatch:
 @pytest.mark.asyncio
 async def test_etrade_accounts_route_returns_204(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
 
     app = create_app()
     install_auth_stub(
@@ -243,7 +224,6 @@ async def test_etrade_accounts_route_returns_204(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.asyncio
 async def test_etrade_balance_route_defaults_real_time_nav_to_false(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
 
     app = create_app()
     install_auth_stub(
@@ -278,7 +258,6 @@ async def test_etrade_balance_route_defaults_real_time_nav_to_false(monkeypatch:
 @pytest.mark.asyncio
 async def test_etrade_balance_route_allows_real_time_nav_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
 
     app = create_app()
     install_auth_stub(
@@ -312,7 +291,6 @@ async def test_etrade_balance_route_allows_real_time_nav_opt_in(monkeypatch: pyt
 @pytest.mark.asyncio
 async def test_etrade_portfolio_route_returns_204(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
 
     app = create_app()
     install_auth_stub(
@@ -340,7 +318,6 @@ async def test_etrade_portfolio_route_returns_204(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.asyncio
 async def test_etrade_transactions_route_uses_read_access_only(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_REQUIRED_ROLES", "AssetAllocation.ETrade.Trade")
 
@@ -396,7 +373,6 @@ async def test_etrade_transactions_route_uses_read_access_only(monkeypatch: pyte
 @pytest.mark.asyncio
 async def test_etrade_transaction_details_route_returns_204(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_ENABLED", "true")
 
     app = create_app()
     install_auth_stub(

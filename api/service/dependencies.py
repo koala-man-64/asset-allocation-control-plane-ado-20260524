@@ -373,27 +373,9 @@ def require_purge_write_access(request: Request) -> AuthContext:
     return auth_context
 
 
-def require_quiver_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_quiver_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).quiver
-    if require_enabled and not settings.enabled:
-        logger.warning(
-            "Quiver integration disabled: provider=quiver request_id=%s path=%s caller_job=%s",
-            _request_id(request),
-            request.url.path,
-            request.headers.get("X-Caller-Job", "") or "n/a",
-            extra={
-                "context": {
-                    "provider": "quiver",
-                    "provider_event": "disabled",
-                    "request_id": _request_id(request),
-                    "path": request.url.path,
-                    "caller_job": request.headers.get("X-Caller-Job", "") or "n/a",
-                }
-            },
-        )
-        raise HTTPException(status_code=503, detail="Quiver integration is disabled.")
-
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -403,12 +385,9 @@ def require_quiver_access(request: Request, *, require_enabled: bool = True) -> 
     return auth_context
 
 
-def require_etrade_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_etrade_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).etrade
-    if require_enabled and not settings.enabled:
-        raise HTTPException(status_code=503, detail="E*TRADE integration is disabled.")
-
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -433,12 +412,9 @@ def require_etrade_trade_access(request: Request) -> AuthContext:
     return auth_context
 
 
-def require_schwab_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_schwab_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).schwab
-    if require_enabled and not settings.enabled:
-        raise HTTPException(status_code=503, detail="Schwab integration is disabled.")
-
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -487,11 +463,9 @@ def require_alpaca_trade_access(request: Request) -> AuthContext:
     return auth_context
 
 
-def require_kalshi_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_kalshi_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).kalshi
-    if require_enabled and not settings.enabled:
-        raise HTTPException(status_code=503, detail="Kalshi integration is disabled.")
     _require_configured_roles(
         request=request,
         auth_context=auth_context,

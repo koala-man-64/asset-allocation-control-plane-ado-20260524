@@ -21,7 +21,6 @@ Deferred for v2:
 
 Set the following environment variables before using the routes:
 
-- `KALSHI_ENABLED=true`
 - `KALSHI_DEMO_API_KEY_ID` and `KALSHI_DEMO_PRIVATE_KEY_PEM` for paper account onboarding and demo portfolio reads
 - `KALSHI_LIVE_API_KEY_ID` and `KALSHI_LIVE_PRIVATE_KEY_PEM` for live authenticated routes
 

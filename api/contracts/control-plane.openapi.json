@@ -33642,16 +33642,6 @@
               "title": "Environment",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -33732,16 +33722,6 @@
             "schema": {
               "default": false,
               "title": "Real Time Nav",
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
               "type": "boolean"
             }
           }
@@ -33916,16 +33896,6 @@
               ],
               "title": "View"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -34080,16 +34050,6 @@
               ],
               "title": "Transactiongroup"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -34170,16 +34130,6 @@
                 }
               ],
               "title": "Storeid"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -34287,18 +34237,6 @@
     "/api/providers/etrade/connect/complete": {
       "post": {
         "operationId": "etrade_connect_complete_api_providers_etrade_connect_complete_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -34338,18 +34276,6 @@
     "/api/providers/etrade/connect/start": {
       "post": {
         "operationId": "etrade_connect_start_api_providers_etrade_connect_start_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -34389,18 +34315,6 @@
     "/api/providers/etrade/disconnect": {
       "post": {
         "operationId": "etrade_disconnect_api_providers_etrade_disconnect_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -34608,16 +34522,6 @@
                 }
               ],
               "title": "Marketsession"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -34837,16 +34741,6 @@
               "title": "Skipminioptionscheck",
               "type": "boolean"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -34898,16 +34792,6 @@
               ],
               "title": "Environment"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -34951,16 +34835,6 @@
               ],
               "title": "Environment",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -35018,16 +34892,6 @@
               "minimum": 0,
               "title": "Subaccount",
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -35231,16 +35095,6 @@
               ],
               "title": "Mve Filter"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -35295,16 +35149,6 @@
               ],
               "title": "Environment",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -35372,16 +35216,6 @@
               "minimum": 0,
               "title": "Depth",
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -35554,16 +35388,6 @@
               ],
               "title": "Subaccount"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -35692,16 +35516,6 @@
               "title": "Subaccount",
               "type": "integer"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -35827,16 +35641,6 @@
               "title": "Environment",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -35943,16 +35747,6 @@
               ],
               "title": "Environment",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -36086,16 +35880,6 @@
               "minimum": 0,
               "title": "Subaccount",
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -38118,18 +37902,6 @@
     "/api/providers/schwab/account-numbers": {
       "get": {
         "operationId": "schwab_account_numbers_api_providers_schwab_account_numbers_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -38140,16 +37912,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Schwab Account Numbers",
@@ -38176,16 +37938,6 @@
                 }
               ],
               "title": "Fields"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -38245,16 +37997,6 @@
               ],
               "title": "Fields"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -38296,16 +38038,6 @@
             "schema": {
               "title": "Account Number",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -38414,16 +38146,6 @@
                 }
               ],
               "title": "Status"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -38627,16 +38349,6 @@
               "title": "Order Id",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -38737,16 +38449,6 @@
             "schema": {
               "title": "Account Number",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -38854,16 +38556,6 @@
               ],
               "title": "Symbol"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -38914,16 +38606,6 @@
             "schema": {
               "title": "Transaction Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
             }
           }
         ],
@@ -39055,18 +38737,6 @@
     "/api/providers/schwab/connect/complete": {
       "post": {
         "operationId": "schwab_connect_complete_api_providers_schwab_connect_complete_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -39108,18 +38778,6 @@
     "/api/providers/schwab/connect/start": {
       "post": {
         "operationId": "schwab_connect_start_api_providers_schwab_connect_start_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -39130,16 +38788,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Schwab Connect Start",
@@ -39151,18 +38799,6 @@
     "/api/providers/schwab/disconnect": {
       "post": {
         "operationId": "schwab_disconnect_api_providers_schwab_disconnect_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -39173,16 +38809,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Schwab Disconnect",
@@ -39260,16 +38886,6 @@
               ],
               "title": "Status"
             }
-          },
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -39303,18 +38919,6 @@
     "/api/providers/schwab/session": {
       "get": {
         "operationId": "schwab_session_api_providers_schwab_session_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -39325,16 +38929,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Schwab Session",
@@ -39346,18 +38940,6 @@
     "/api/providers/schwab/user-preference": {
       "get": {
         "operationId": "schwab_user_preference_api_providers_schwab_user_preference_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "require_enabled",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Require Enabled",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -39368,16 +38950,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Schwab User Preference",
