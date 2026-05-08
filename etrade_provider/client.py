@@ -309,8 +309,8 @@ class ETradeClient:
         access_token_secret: str,
         account_key: str,
         params: Optional[Mapping[str, Any]] = None,
-    ) -> dict[str, Any]:
-        return self._request_json(
+    ) -> Optional[dict[str, Any]]:
+        return self._request_optional_json(
             "GET",
             f"/v1/accounts/{account_key}/orders",
             access_token=access_token,

@@ -423,7 +423,7 @@ def etrade_quotes(
     return JSONResponse(response, headers={"Cache-Control": "no-store"})
 
 
-@router.get("/orders")
+@router.get("/orders", responses={204: {"description": "No Content"}})
 def etrade_orders(
     environment: ETradeEnvironment = Query(...),
     account_key: str = Query(..., min_length=1, alias="account_key"),
@@ -438,7 +438,7 @@ def etrade_orders(
     market_session: Optional[str] = Query(default=None, alias="marketSession"),
     auth_context: AuthContext = Depends(require_etrade_access),
     gateway: ETradeGateway = Depends(_get_gateway),
-) -> JSONResponse:
+) -> Response:
     try:
         response = gateway.list_orders(
             environment=environment,
@@ -457,6 +457,8 @@ def etrade_orders(
     except Exception as exc:
         _handle_etrade_error(exc)
         raise
+    if response is None:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
     return JSONResponse(response, headers={"Cache-Control": "no-store"})
 
 
