@@ -1,0 +1,98 @@
+name: control-plane-deploy-prod-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger: none
+pr: none
+
+resources:
+  pipelines:
+    - pipeline: controlPlaneRelease
+      source: asset-allocation-control-plane-release
+      trigger:
+        branches:
+          include:
+            - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - group: vg-aa-prod-shared
+  - group: vg-aa-prod-control-plane
+  - group: vg-aa-prod-secrets-runtime
+  - name: IMAGE_REPOSITORY
+    value: asset-allocation-api
+  - name: PYTHON_VERSION
+    value: "3.14"
+
+stages:
+  - stage: DeployProd
+    displayName: Deploy control-plane production
+    jobs:
+      - deployment: DeployControlPlane
+        displayName: Deploy API Container App by digest
+        environment: prod-control-plane
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - download: controlPlaneRelease
+                  artifact: control-plane-release
+
+                - task: UsePythonVersion@0
+                  inputs:
+                    versionSpec: "$(PYTHON_VERSION)"
+
+                - script: |
+                    set -euo pipefail
+                    manifest="$(Pipeline.Workspace)/controlPlaneRelease/control-plane-release/release-manifest.json"
+                    python - <<'PY' "${manifest}"
+                    import json
+                    import os
+                    import sys
+                    from pathlib import Path
+                    manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+                    digest = str(manifest.get("image_digest") or "")
+                    if "@sha256:" not in digest:
+                        raise SystemExit(f"release-manifest.json image_digest is not immutable: {digest!r}")
+                    print(f"##vso[task.setvariable variable=IMAGE_DIGEST]{digest}")
+                    print(f"##vso[task.setvariable variable=RELEASE_SOURCE_SHA]{manifest['source_sha']}")
+                    PY
+                  displayName: Read release manifest
+
+                - task: AzureCLI@2
+                  displayName: Render, deploy, and verify API app
+                  inputs:
+                    azureSubscription: sc-asset-allocation-prod-deploy
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      : "${RESOURCE_GROUP:?Set RESOURCE_GROUP.}"
+                      : "${API_APP_NAME:?Set API_APP_NAME.}"
+                      mkdir -p artifacts/deploy-support
+                      previous_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv || true)"
+                      printf '{"previousImage": "%s"}\n' "${previous_image}" > artifacts/deploy-support/previous-control-plane-image.json
+                      export API_IMAGE="${IMAGE_DIGEST}"
+                      python scripts/automation/render_control_plane_manifest.py \
+                        --template deploy/app_api.yaml \
+                        --output artifacts/deploy-support/app_api.rendered.yaml
+                      az containerapp update \
+                        --name "${API_APP_NAME}" \
+                        --resource-group "${RESOURCE_GROUP}" \
+                        --yaml artifacts/deploy-support/app_api.rendered.yaml
+                      actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
+                      test "${actual_image}" = "${IMAGE_DIGEST}"
+                      fqdn="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.fqdn" -o tsv)"
+                      curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"
+                      curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"
+
+                - script: |
+                    set -euo pipefail
+                    python scripts/azure-devops/assert_clean_artifacts.py artifacts/deploy-support
+                  displayName: Verify deployment evidence contains no secrets
+
+                - publish: artifacts/deploy-support
+                  artifact: control-plane-deploy-evidence
+                  condition: always()

@@ -7,7 +7,7 @@ Flow:
 1. Review `docs/ops/env-contract.csv`.
 2. Run `powershell -ExecutionPolicy Bypass -File scripts/setup-env.ps1`.
 3. Inspect the preview or generated `.env.web`.
-4. Run `powershell -ExecutionPolicy Bypass -File scripts/sync-all-to-github.ps1`.
+4. Run `powershell -ExecutionPolicy Bypass -File scripts/sync-all-to-azure-devops.ps1`.
 
 Rules:
 
@@ -34,7 +34,7 @@ Rules:
 - `API_CORS_ALLOW_ORIGINS` should not stay blank in deployed environments. `scripts/setup-env.ps1` derives it from `UI_PUBLIC_HOSTNAME` when present, otherwise from the effective UI redirect origin and finally the live UI Container App ingress FQDN.
 - `UI_AUTH_PROVIDER=oidc` is the standard deployed browser mode. `UI_AUTH_PROVIDER=password` is break-glass only and requires `UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true`, `UI_SHARED_PASSWORD_HASH`, `UI_BREAK_GLASS_PASSWORD_ROLES`, `UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS`, and `UI_BREAK_GLASS_PASSWORD_EXPIRES_AT`.
 - The parallel private runtime is controlled through the `ACA_*`, `PRIVATE_ENDPOINT_*`, `NAT_*`, `*_VNET_NAME`, and `UI_PUBLIC_HOSTNAME` vars in the env contract so the VNet-backed substrate and stable UI hostname stay explicit in source control.
-- `scripts/sync-all-to-github.ps1` reads only `.env.web` and this repo-local env contract, and fails fast if AI relay is enabled without the required AI key or role surface.
+- `scripts/sync-all-to-azure-devops.ps1` reads only `.env.web` and this repo-local env contract, and fails fast if AI relay is enabled without the required AI key or role surface.
 
 Operational ownership:
 

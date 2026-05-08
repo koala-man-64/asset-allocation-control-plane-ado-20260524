@@ -81,16 +81,16 @@ def test_interactive_azure_orchestrator_uses_child_powershell_processes() -> Non
     )
 
 
-def test_interactive_azure_orchestrator_offers_github_sync_for_env_web() -> None:
+def test_interactive_azure_orchestrator_offers_azure_devops_sync_for_env_web() -> None:
     repo_root = _repo_root()
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure_interactive.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert "Sync .env.web values to GitHub vars/secrets now?" in text, (
-        "interactive orchestrator must offer an optional GitHub sync step"
+    assert "Sync .env.web values to Azure DevOps variables now?" in text, (
+        "interactive orchestrator must offer an optional env sync step"
     )
-    assert "sync-all-to-github.ps1" in text, (
-        "interactive orchestrator must route GitHub sync through the shared helper"
+    assert "sync-all-to-azure-devops.ps1" in text, (
+        "interactive orchestrator must route Azure DevOps sync through the shared helper"
     )
 
 
@@ -750,13 +750,13 @@ def test_postgres_provisioner_persists_env_outputs() -> None:
     )
 
 
-def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_github() -> None:
+def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_azure_devops() -> None:
     repo_root = _repo_root()
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert "function Sync-EnvWebToGitHub" in text, (
-        "Shared Azure provisioner must centralize .env.web GitHub synchronization"
+    assert "function Sync-EnvWebToAzureDevOps" in text, (
+        "Shared Azure provisioner must centralize .env.web synchronization"
     )
     assert "EnvFile              = $envPath" in text, (
         "Shared Azure provisioner must pass the active env file through to the Postgres provisioner"
@@ -770,11 +770,11 @@ def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_github() -> No
     assert "StorageAutoGrow      = $PostgresStorageAutoGrow" in text, (
         "Shared Azure provisioner must pass the autogrow setting to the Postgres provisioner"
     )
-    assert 'Join-Path $repoRoot "scripts\\sync-all-to-github.ps1"' in text, (
-        "Shared Azure provisioner must sync GitHub vars/secrets through the repo-local helper"
+    assert 'Join-Path $repoRoot "scripts\\sync-all-to-azure-devops.ps1"' in text, (
+        "Shared Azure provisioner must sync Azure DevOps variables through the repo-local helper"
     )
-    assert "Sync-EnvWebToGitHub -EnvPath $envPath" in text, (
-        "Shared Azure provisioner must sync GitHub after the Postgres step updates .env.web"
+    assert "Sync-EnvWebToAzureDevOps -EnvPath $envPath" in text, (
+        "Shared Azure provisioner must sync Azure DevOps after the Postgres step updates .env.web"
     )
     assert "Configure-AiRelayBootstrap" in text, (
         "Shared Azure provisioner must expose the AI relay bootstrap helper"

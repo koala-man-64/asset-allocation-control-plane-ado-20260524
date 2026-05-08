@@ -56,7 +56,7 @@ function Parse-EnvFile {
 function Load-ContractRows {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path $Path)) { throw "Env contract not found at $Path" }
-    return @(Import-Csv -Path $Path | Where-Object { $_.template -eq "true" -and $_.github_storage -in @("var", "secret") })
+    return @(Import-Csv -Path $Path | Where-Object { $_.template -eq "true" -and $_.ado_storage -in @("variable", "keyvault", "secret") })
 }
 
 function ConvertFrom-SecureStringPlain {
@@ -1348,8 +1348,10 @@ function Resolve-DiscoveredValue {
         }
         "CONTRACTS_REF" {
             $slug = Get-RepoSlug -RepoName "asset-allocation-contracts"
-            $branch = Get-GitHubRepoDefaultBranch -RepoSlug $slug
-            if (-not [string]::IsNullOrWhiteSpace($branch)) { return (New-Resolution -Key $Key -Value $branch -Source "github") }
+            if (-not [string]::IsNullOrWhiteSpace($slug)) {
+                $branch = Get-GitHubRepoDefaultBranch -RepoSlug $slug
+                if (-not [string]::IsNullOrWhiteSpace($branch)) { return (New-Resolution -Key $Key -Value $branch -Source "github") }
+            }
         }
         "JOBS_REPOSITORY" {
             $slug = Get-RepoSlug -RepoName "asset-allocation-jobs"
@@ -1453,7 +1455,7 @@ $results = New-Object System.Collections.Generic.List[object]
 foreach ($row in $contractRows) {
     $name = $row.name
     $description = (($row.notes | Out-String).Trim())
-    $isSecret = $row.github_storage -eq "secret"
+    $isSecret = $row.ado_storage -in @("keyvault", "secret")
     $requirement = Get-RequirementLevel -Name $name
     $defaultValue = if ($templateMap.ContainsKey($name)) { Normalize-EnvValueForKey -Name $name -Value $templateMap[$name] } else { "" }
 

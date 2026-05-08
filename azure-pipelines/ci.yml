@@ -1,0 +1,60 @@
+name: control-plane-ci-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
+  PYTHON_VERSION: "3.14"
+
+stages:
+  - stage: Validate
+    displayName: Validate control-plane
+    jobs:
+      - job: Python
+        displayName: Python API quality and tests
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(PYTHON_VERSION)"
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python -m pip install --upgrade pip
+              python -m pip install -r requirements-dev.lock.txt
+              python -m pip install -e .
+            displayName: Install dependencies
+
+          - script: |
+              set -euo pipefail
+              python -m ruff check .
+              python -m pytest -q
+            displayName: Run ruff and pytest
+
+      - job: DockerApi
+        displayName: Docker API image build
+        steps:
+          - checkout: self
+
+          - script: |
+              set -euo pipefail
+              docker build --pull --file Dockerfile.asset_allocation_api --tag asset-allocation-api:ci .
+            displayName: Build API image

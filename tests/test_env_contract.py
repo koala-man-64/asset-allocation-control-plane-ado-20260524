@@ -12,7 +12,7 @@ from api.service.password_auth import verify_password_hash
 
 
 ALLOWED_CLASSES = {"deploy_var", "secret"}
-ALLOWED_STORAGE = {"var", "secret"}
+ALLOWED_STORAGE = {"variable", "secret", "keyvault", "feed"}
 ALLOWED_SOURCES = {"deploy_config", "secret_store"}
 WORKFLOW_VAR_PATTERN = re.compile(r"\bvars\.([A-Z][A-Z0-9_]+)\b")
 WORKFLOW_SECRET_PATTERN = re.compile(r"\bsecrets\.([A-Z][A-Z0-9_]+)\b")
@@ -56,7 +56,7 @@ def build_contract_env_values(overrides: dict[str, str] | None = None) -> dict[s
         template_value = template_values.get(name, "")
         if template_value:
             values[name] = template_value
-        elif row["github_storage"] == "secret":
+        elif row["ado_storage"] in {"secret", "keyvault"}:
             values[name] = f"{name.lower()}-secret"
         else:
             values[name] = f"{name.lower()}-value"
@@ -133,7 +133,7 @@ def test_contract_rows_are_well_formed() -> None:
     assert len(names) == len(set(names))
     for row in rows:
         assert row["class"] in ALLOWED_CLASSES
-        assert row["github_storage"] in ALLOWED_STORAGE
+        assert row["ado_storage"] in ALLOWED_STORAGE
         assert row["source_of_truth"] in ALLOWED_SOURCES
         assert row["template"] == "true"
 
@@ -146,14 +146,14 @@ def test_workflow_refs_are_documented() -> None:
     contract = contract_map()
     for name in workflow_refs(WORKFLOW_VAR_PATTERN):
         assert name in contract
-        assert contract[name]["github_storage"] == "var"
+        assert contract[name]["ado_storage"] in {"variable", "feed"}
 
     for name in workflow_refs(WORKFLOW_SECRET_PATTERN):
         assert name in contract
-        assert contract[name]["github_storage"] == "secret"
+        assert contract[name]["ado_storage"] in {"secret", "keyvault", "feed"}
 
 
-def test_deploy_workflow_maps_auth_session_config_to_correct_github_storage() -> None:
+def test_deploy_workflow_maps_auth_session_config_to_correct_ado_storage() -> None:
     text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
 
     assert "API_AUTH_SESSION_MODE: ${{ vars.API_AUTH_SESSION_MODE || 'cookie' }}" in text
@@ -240,10 +240,10 @@ def test_setup_env_uses_github_and_runtime_discovery_paths() -> None:
 
 def test_postgres_bootstrap_keys_are_part_of_env_contract() -> None:
     contract = contract_map()
-    assert contract["POSTGRES_SERVER_NAME"]["github_storage"] == "var"
-    assert contract["POSTGRES_DATABASE_NAME"]["github_storage"] == "var"
-    assert contract["POSTGRES_ADMIN_USER"]["github_storage"] == "var"
-    assert contract["POSTGRES_ADMIN_PASSWORD"]["github_storage"] == "secret"
+    assert contract["POSTGRES_SERVER_NAME"]["ado_storage"] == "variable"
+    assert contract["POSTGRES_DATABASE_NAME"]["ado_storage"] == "variable"
+    assert contract["POSTGRES_ADMIN_USER"]["ado_storage"] == "variable"
+    assert contract["POSTGRES_ADMIN_PASSWORD"]["ado_storage"] in {"secret", "keyvault"}
 
 
 def test_setup_env_can_read_dispatch_private_key_from_file(tmp_path: Path) -> None:
@@ -719,8 +719,8 @@ def test_setup_env_treats_existing_placeholder_values_as_unset(tmp_path: Path) -
 
 def test_ai_relay_smoke_tokens_are_documented_as_secrets() -> None:
     contract = contract_map()
-    assert contract["AI_RELAY_SMOKE_BEARER_TOKEN"]["github_storage"] == "secret"
-    assert contract["AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN"]["github_storage"] == "secret"
+    assert contract["AI_RELAY_SMOKE_BEARER_TOKEN"]["ado_storage"] in {"secret", "keyvault"}
+    assert contract["AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN"]["ado_storage"] in {"secret", "keyvault"}
 
 
 def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
@@ -746,7 +746,7 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "KALSHI_DEMO_BASE_URL",
         "KALSHI_LIVE_BASE_URL",
     ):
-        assert contract[name]["github_storage"] == "var"
+        assert contract[name]["ado_storage"] in {"variable", "feed"}
 
     for name in (
         "ETRADE_SANDBOX_CONSUMER_KEY",
@@ -761,7 +761,7 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "SCHWAB_CLIENT_SECRET",
         "GMAIL_APP_PASSWORD",
     ):
-        assert contract[name]["github_storage"] == "secret"
+        assert contract[name]["ado_storage"] in {"secret", "keyvault", "feed"}
 
     assert "SCHWAB_ACCESS_TOKEN" not in contract
     assert "SCHWAB_REFRESH_TOKEN" not in contract
@@ -942,9 +942,9 @@ else:
     assert all(record["name"] != "API_PUBLIC_BASE_URL" for record in records)
     assert all(record["name"] != "ETRADE_CALLBACK_URL" for record in records)
     assert all(record["name"] != "SYMBOL_ENRICHMENT_ALLOWED_JOBS" for record in records)
-    assert "Skipping empty var: API_PUBLIC_BASE_URL" in combined_output
-    assert "Skipping empty var: ETRADE_CALLBACK_URL" in combined_output
-    assert "Skipping empty var: SYMBOL_ENRICHMENT_ALLOWED_JOBS" in combined_output
+    assert "Skipping empty variable: API_PUBLIC_BASE_URL" in combined_output
+    assert "Skipping empty variable: ETRADE_CALLBACK_URL" in combined_output
+    assert "Skipping empty variable: SYMBOL_ENRICHMENT_ALLOWED_JOBS" in combined_output
     assert "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from .env.web before GitHub sync." in combined_output
     assert "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from .env.web before GitHub sync." in combined_output
     assert "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from .env.web before GitHub sync." in combined_output

@@ -38,7 +38,7 @@ Provisioning scripts under `ops/provision/` also mutate shared Azure resources a
 - Env bootstrap: `pwsh ./scripts/setup-env.ps1`
 - Git hook installer: `python scripts/dev/install_git_hooks.py`
 If you change FastAPI request or response models, including imported shared Pydantic models, treat that as an OpenAPI contract change. Regenerate `api/contracts/*` and keep the regenerated files in the same commit as the route or model change.
-- GitHub sync: `pwsh ./scripts/sync-all-to-github.ps1`
+- GitHub sync: `pwsh ./scripts/sync-all-to-azure-devops.ps1`
 - Shared Azure provision: `pwsh ./scripts/ops/provision/provision_azure.ps1`
 - Entra OIDC provision: `pwsh ./scripts/ops/provision/provision_entra_oidc.ps1`
 - Postgres migrations: `pwsh ./scripts/ops/data/apply_postgres_migrations.ps1`
@@ -47,4 +47,4 @@ If you change FastAPI request or response models, including imported shared Pyda
 By default it grants the operator baseline/read-oriented roles only. Add `-GrantOperatorAdminRoles` for
 operational write roles, and add `-GrantOperatorDestructiveRoles` only for purge-approved operator accounts.
 
-When `AI_RELAY_ENABLED=true`, `scripts/setup-env.ps1` requires `AI_RELAY_REQUIRED_ROLES`. With `AI_RELAY_PROVIDER=openai`, it requires `AI_RELAY_API_KEY` unless the repo already has that GitHub secret configured. With `AI_RELAY_PROVIDER=azure_openai`, it requires `AZURE_OPENAI_ENDPOINT` and leaves `AI_RELAY_API_KEY` optional. `scripts/sync-all-to-github.ps1` preserves existing remote secrets when the local `.env.web` entry is blank.
+When `AI_RELAY_ENABLED=true`, `scripts/setup-env.ps1` requires `AI_RELAY_REQUIRED_ROLES`. With `AI_RELAY_PROVIDER=openai`, it requires `AI_RELAY_API_KEY` unless the repo already has that GitHub secret configured. With `AI_RELAY_PROVIDER=azure_openai`, it requires `AZURE_OPENAI_ENDPOINT` and leaves `AI_RELAY_API_KEY` optional. `scripts/sync-all-to-azure-devops.ps1` preserves existing remote secrets when the local `.env.web` entry is blank.

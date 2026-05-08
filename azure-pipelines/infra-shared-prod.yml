@@ -1,0 +1,43 @@
+name: control-plane-infra-shared-prod-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - group: vg-aa-prod-shared
+  - group: vg-aa-prod-control-plane
+
+stages:
+  - stage: DeploySharedInfra
+    displayName: Deploy shared production infrastructure
+    jobs:
+      - deployment: SharedInfra
+        displayName: Deploy prod infra
+        environment: prod-infra
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: Validate and deploy Bicep
+                  inputs:
+                    azureSubscription: sc-asset-allocation-prod-infra
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      : "${RESOURCE_GROUP:?Set RESOURCE_GROUP in vg-aa-prod-shared.}"
+                      : "${AZURE_LOCATION:?Set AZURE_LOCATION in vg-aa-prod-shared.}"
+                      az deployment group validate \
+                        --resource-group "${RESOURCE_GROUP}" \
+                        --template-file deploy/cost_guardrails.bicep \
+                        --parameters @deploy/cost_guardrails.json
+                      az deployment group create \
+                        --resource-group "${RESOURCE_GROUP}" \
+                        --template-file deploy/cost_guardrails.bicep \
+                        --parameters @deploy/cost_guardrails.json

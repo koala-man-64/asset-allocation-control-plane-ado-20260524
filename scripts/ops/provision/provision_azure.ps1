@@ -1667,7 +1667,7 @@ function Assert-CommandExists {
   }
 }
 
-function Sync-EnvWebToGitHub {
+function Sync-EnvWebToAzureDevOps {
   param([Parameter(Mandatory = $true)][string]$EnvPath)
 
   if ((Split-Path -Leaf $EnvPath) -ine ".env.web") {
@@ -1675,17 +1675,17 @@ function Sync-EnvWebToGitHub {
     return
   }
 
-  $syncScript = Join-Path $repoRoot "scripts\sync-all-to-github.ps1"
+  $syncScript = Join-Path $repoRoot "scripts\sync-all-to-azure-devops.ps1"
   if (-not (Test-Path $syncScript)) {
-    throw "GitHub sync script not found at $syncScript"
+    throw "Azure DevOps sync script not found at $syncScript"
   }
 
   Assert-CommandExists -Name "gh"
 
-  Write-Host "Syncing .env.web values to GitHub vars/secrets..." -ForegroundColor Cyan
+  Write-Host "Syncing .env.web values to Azure DevOps variables..." -ForegroundColor Cyan
   & $syncScript
   if (-not $?) {
-    throw "GitHub vars/secrets sync failed."
+    throw "Azure DevOps variable sync failed."
   }
 }
 
@@ -2060,7 +2060,7 @@ if ($ProvisionPostgres) {
     $envLines = Get-Content $envPath
   }
 
-  Sync-EnvWebToGitHub -EnvPath $envPath
+  Sync-EnvWebToAzureDevOps -EnvPath $envPath
 }
 
 $doStorage = Get-YesNo ("Ensure storage account exists: {0}?" -f $StorageAccountName) $true
@@ -2924,7 +2924,7 @@ $aiRelayBootstrapApplied = Configure-AiRelayBootstrap `
   -ContainerAppName $ApiContainerAppName `
   -AzureOpenAiEndpoint $azureOpenAiEndpointForBootstrap
 if ($aiRelayBootstrapApplied) {
-  Sync-EnvWebToGitHub -EnvPath $envPath
+  Sync-EnvWebToAzureDevOps -EnvPath $envPath
 }
 
 $outputs = [ordered]@{

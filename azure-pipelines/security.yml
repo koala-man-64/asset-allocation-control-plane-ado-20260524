@@ -1,0 +1,59 @@
+name: control-plane-security-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+schedules:
+  - cron: "0 9 * * 1"
+    displayName: Weekly control-plane security scan
+    branches:
+      include:
+        - main
+    always: true
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
+  PYTHON_VERSION: "3.14"
+
+stages:
+  - stage: Security
+    displayName: Security scans
+    jobs:
+      - job: PythonAudit
+        displayName: Python dependency audit
+        steps:
+          - checkout: self
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "$(PYTHON_VERSION)"
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python -m pip install --upgrade pip
+              python -m pip install pip-audit
+              mkdir -p artifacts
+              pip-audit -r requirements.lock.txt --format json -o artifacts/pip-audit-runtime.json || true
+              pip-audit -r requirements-dev.lock.txt --format json -o artifacts/pip-audit-dev.json || true
+              pip-audit --strict -r requirements.lock.txt
+              pip-audit --strict -r requirements-dev.lock.txt
+            displayName: Run pip-audit
+
+          - publish: artifacts
+            artifact: control-plane-security
+            condition: always()
