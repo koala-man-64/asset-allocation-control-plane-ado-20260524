@@ -58,8 +58,6 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
           ACR_NAME: ${{ vars.ACR_NAME }}
-          DISPATCH_APP_ID: ${{ vars.DISPATCH_APP_ID }}
-          DISPATCH_APP_PRIVATE_KEY: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -69,9 +67,7 @@ jobs:
             AZURE_TENANT_ID \
             AZURE_SUBSCRIPTION_ID \
             RESOURCE_GROUP \
-            ACR_NAME \
-            DISPATCH_APP_ID \
-            DISPATCH_APP_PRIVATE_KEY
+            ACR_NAME
           do
             if [ -z "${!name}" ]; then
               missing+=("${name}")
@@ -284,37 +280,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Create GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        with:
-          app-id: ${{ vars.DISPATCH_APP_ID }}
-          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-
-      - name: Dispatch released API image to control-plane prod deploy
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          IMAGE_DIGEST: ${{ steps.image.outputs.image_digest }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
-            --method POST \
-            --input - <<EOF
-          {
-            "event_type": "deploy_runtime",
-            "client_payload": {
-              "image_digest": "${IMAGE_DIGEST}",
-              "release_run_id": "${GITHUB_RUN_ID}",
-              "control_plane_sha": "${GITHUB_SHA}",
-              "contracts_version": "${{ steps.shared.outputs.contracts_version }}",
-              "rollback": "false",
-              "reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"
-            }
-          }
-          EOF
-
       - name: Write release summary
         env:
           IMAGE_DIGEST: ${{ steps.image.outputs.image_digest }}
@@ -327,6 +292,6 @@ jobs:
             echo "- Contracts: \`${{ steps.shared.outputs.contracts_version }}\`"
             echo "- Runtime common: \`${{ steps.shared.outputs.runtime_common_version }}\`"
             echo "- Manifest: \`artifacts/release-manifest.json\`"
-            echo "- Downstream dispatch: \`deploy_runtime\` to control-plane prod deploy"
+            echo "- Prod deploy: \`deploy-prod.yml\` runs after this release workflow completes successfully"
             echo "- Jobs dispatch: deferred to \`deploy-prod.yml\` after prod verification succeeds"
           } >> "${GITHUB_STEP_SUMMARY}"

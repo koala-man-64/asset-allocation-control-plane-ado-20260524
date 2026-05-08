@@ -144,6 +144,11 @@ def validate(args: argparse.Namespace) -> None:
         reason = args.manual_reason.strip()
         if not reason:
             _fail("workflow_dispatch deploy reason is required.")
+    elif args.event_name == "workflow_run":
+        trigger_source = "workflow_run Control Plane Release"
+        reason = args.workflow_run_reason.strip()
+        if not reason:
+            _fail("workflow_run deploy reason is required.")
     else:
         _fail(f"Unsupported deploy trigger: {args.event_name!r}.")
 
@@ -182,6 +187,7 @@ def main() -> int:
     parser.add_argument("--dispatch-image-digest", default="")
     parser.add_argument("--dispatch-contracts-version", default="")
     parser.add_argument("--dispatch-reason", default="")
+    parser.add_argument("--workflow-run-reason", default="")
     parser.add_argument("--manual-reason", default="")
     parser.add_argument("--selected-image-digest", default="")
     parser.add_argument("--allow-rollback", action="store_true")
