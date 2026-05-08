@@ -15,7 +15,6 @@ Deferred for v2:
 
 - multi-leg option orders and spreads
 - change-order APIs
-- persistent encrypted broker session storage
 - background order polling
 
 ## Required Configuration
@@ -28,6 +27,9 @@ Set the following environment variables before using the routes:
 - `ETRADE_LIVE_CONSUMER_KEY`
 - `ETRADE_LIVE_CONSUMER_SECRET`
 - `ETRADE_CALLBACK_URL` if you want browser callback completion instead of manual verifier entry
+- `ETRADE_TOKEN_STORE_CONTAINER` (default `etrade-oauth`)
+- `ETRADE_TOKEN_STORE_BLOB_NAME` (default `tokens.json`)
+- `AZURE_STORAGE_ACCOUNT_NAME` for managed-identity storage access in cloud, or `AZURE_STORAGE_CONNECTION_STRING` for local break-glass runs
 
 Optional safety controls:
 
@@ -83,13 +85,20 @@ Manual verifier fallback:
 
 ## Session Semantics
 
-The gateway keeps broker tokens in memory only.
+The gateway persists E*TRADE OAuth request tokens and access-token sessions in the ADLS-backed token store. Token material is not written to Postgres, `.env`, `.env.web`, setup output, or GitHub sync input.
 
 - Request tokens expire after 5 minutes.
 - Access tokens go inactive after 2 hours of no API activity.
 - Access tokens expire at midnight US Eastern and must be reacquired after that.
 - Read calls renew idle sessions automatically when safe to do so.
 - Preview, place, and cancel are blocked when the session is idle or too close to the Eastern-midnight expiry guard window.
+- Existing pre-durable in-memory sessions cannot be migrated; reconnect E*TRADE once after deploying the durable-token-store change.
+
+Verify the durable token-store blob after the first successful connect:
+
+```powershell
+az storage blob show --account-name assetallocstorage001 --container-name etrade-oauth --name tokens.json --auth-mode login
+```
 
 Official references:
 

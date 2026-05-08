@@ -1652,6 +1652,14 @@ if ($StorageContainers -notcontains $schwabTokenStoreContainer) {
   $StorageContainers += $schwabTokenStoreContainer
 }
 
+$etradeTokenStoreContainer = Get-EnvValue -Key "ETRADE_TOKEN_STORE_CONTAINER"
+if ([string]::IsNullOrWhiteSpace($etradeTokenStoreContainer)) {
+  $etradeTokenStoreContainer = "etrade-oauth"
+}
+if ($StorageContainers -notcontains $etradeTokenStoreContainer) {
+  $StorageContainers += $etradeTokenStoreContainer
+}
+
 function Assert-CommandExists {
   param([Parameter(Mandatory = $true)][string]$Name)
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {

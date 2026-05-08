@@ -4,10 +4,10 @@ import hashlib
 import logging
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal, Mapping, Optional
+from typing import Any, Callable, Literal, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 from api.service.settings import ETradeSettings
@@ -21,6 +21,13 @@ from etrade_provider import (
     ETradeNotConfiguredError,
     ETradeSessionExpiredError,
     ETradeValidationError,
+)
+from etrade_provider.token_store import (
+    ETradeTokenStore,
+    ETradeTokenStoreError,
+    StoredBrokerSession,
+    StoredETradeOAuthState,
+    StoredPendingAuth,
 )
 
 logger = logging.getLogger("asset-allocation.api.etrade")
@@ -75,6 +82,54 @@ class _BrokerSessionState:
     expires_at: datetime
     last_activity_at: datetime
     renewed_at: Optional[datetime] = None
+
+
+def _pending_from_stored(stored: StoredPendingAuth) -> _PendingAuthState:
+    return _PendingAuthState(
+        environment=stored.environment,
+        request_token=stored.request_token,
+        request_token_secret=stored.request_token_secret,
+        authorize_url=stored.authorize_url,
+        callback_confirmed=stored.callback_confirmed,
+        created_at=stored.created_at,
+        expires_at=stored.expires_at,
+    )
+
+
+def _stored_from_pending(pending: _PendingAuthState) -> StoredPendingAuth:
+    return StoredPendingAuth(
+        environment=pending.environment,
+        request_token=pending.request_token,
+        request_token_secret=pending.request_token_secret,
+        authorize_url=pending.authorize_url,
+        callback_confirmed=pending.callback_confirmed,
+        created_at=pending.created_at,
+        expires_at=pending.expires_at,
+    )
+
+
+def _session_from_stored(stored: StoredBrokerSession) -> _BrokerSessionState:
+    return _BrokerSessionState(
+        environment=stored.environment,
+        access_token=stored.access_token,
+        access_token_secret=stored.access_token_secret,
+        created_at=stored.created_at,
+        expires_at=stored.expires_at,
+        last_activity_at=stored.last_activity_at,
+        renewed_at=stored.renewed_at,
+    )
+
+
+def _stored_from_session(session: _BrokerSessionState) -> StoredBrokerSession:
+    return StoredBrokerSession(
+        environment=session.environment,
+        access_token=session.access_token,
+        access_token_secret=session.access_token_secret,
+        created_at=session.created_at,
+        expires_at=session.expires_at,
+        last_activity_at=session.last_activity_at,
+        renewed_at=session.renewed_at,
+    )
 
 
 @dataclass
@@ -222,13 +277,21 @@ def _generate_client_order_id() -> str:
 
 
 class ETradeGateway:
-    def __init__(self, settings: ETradeSettings) -> None:
+    def __init__(
+        self,
+        settings: ETradeSettings,
+        *,
+        token_store: ETradeTokenStore | None = None,
+        token_store_factory: Callable[[], ETradeTokenStore] | None = None,
+    ) -> None:
         self._settings = settings
         self._lock = threading.RLock()
         self._pending_auth: dict[ETradeEnvironment, _PendingAuthState] = {}
         self._sessions: dict[ETradeEnvironment, _BrokerSessionState] = {}
         self._preview_cache: dict[str, _PreviewCacheEntry] = {}
         self._clients = self._build_clients(settings)
+        self._token_store = token_store
+        self._token_store_factory = token_store_factory or ETradeTokenStore
 
     @staticmethod
     def _build_clients(settings: ETradeSettings) -> dict[ETradeEnvironment, ETradeClient]:
@@ -265,11 +328,6 @@ class ETradeGateway:
         }
 
     def close(self) -> None:
-        for environment in _SUPPORTED_ENVIRONMENTS:
-            try:
-                self.disconnect(environment=environment)
-            except Exception:
-                logger.debug("E*TRADE disconnect during shutdown failed for %s.", environment, exc_info=True)
         with self._lock:
             self._pending_auth.clear()
             self._sessions.clear()
@@ -295,9 +353,7 @@ class ETradeGateway:
             created_at=now,
             expires_at=now + timedelta(seconds=self._settings.pending_auth_ttl_seconds),
         )
-        with self._lock:
-            self._purge_expired_locked(now)
-            self._pending_auth[env] = pending
+        self._save_pending_auth(pending, now=now)
         response = {
             "environment": env,
             "authorize_url": pending.authorize_url,
@@ -313,9 +369,7 @@ class ETradeGateway:
         verifier_value = str(verifier or "").strip()
         if not verifier_value:
             raise ETradeValidationError("verifier is required.")
-        with self._lock:
-            self._purge_expired_locked(_utc_now())
-            pending = self._pending_auth.get(env)
+        pending = self._pending_state(env, now=_utc_now())
         if pending is None:
             raise ETradeValidationError(f"No pending E*TRADE connect flow exists for {env}.")
         return self._finish_connect(pending=pending, verifier=verifier_value)
@@ -326,18 +380,14 @@ class ETradeGateway:
         if not request_token_value or not verifier_value:
             raise ETradeValidationError("oauth_token and oauth_verifier are required.")
 
-        with self._lock:
-            self._purge_expired_locked(_utc_now())
-            pending = next(
-                (entry for entry in self._pending_auth.values() if entry.request_token == request_token_value),
-                None,
-            )
+        pending = self._pending_state_for_request_token(request_token_value, now=_utc_now())
         if pending is None:
             raise ETradeValidationError("The callback did not match an active E*TRADE authorization request.")
         return self._finish_connect(pending=pending, verifier=verifier_value)
 
     def get_session_state(self, *, environment: Optional[str] = None) -> dict[str, Any]:
         now = _utc_now()
+        self._refresh_oauth_cache(now)
         with self._lock:
             self._purge_expired_locked(now)
             if environment is not None:
@@ -350,11 +400,10 @@ class ETradeGateway:
     def disconnect(self, *, environment: str) -> dict[str, Any]:
         env = _normalize_environment(environment)
         with self._lock:
-            session = self._sessions.pop(env, None)
-            self._pending_auth.pop(env, None)
             preview_ids = [preview_id for preview_id, entry in self._preview_cache.items() if entry.environment == env]
             for preview_id in preview_ids:
                 self._preview_cache.pop(preview_id, None)
+        session = self._clear_oauth_state(env)
 
         revoked = False
         if session is not None:
@@ -666,9 +715,7 @@ class ETradeGateway:
         with self._lock:
             self._purge_expired_locked(now)
             self._preview_cache[preview_id] = cache_entry
-            current = self._sessions.get(env)
-            if current is not None:
-                current.last_activity_at = now
+        self._touch_session(env, touched_at=now)
 
         self._log_audit_event(
             action="preview",
@@ -714,9 +761,7 @@ class ETradeGateway:
         now = _utc_now()
         with self._lock:
             self._preview_cache.pop(preview_id_value, None)
-            current = self._sessions.get(env)
-            if current is not None:
-                current.last_activity_at = now
+        self._touch_session(env, touched_at=now)
 
         self._log_audit_event(
             action="place",
@@ -757,10 +802,7 @@ class ETradeGateway:
             raise ETradeSessionExpiredError("E*TRADE rejected the broker session. Reconnect required.") from exc
 
         now = _utc_now()
-        with self._lock:
-            current = self._sessions.get(env)
-            if current is not None:
-                current.last_activity_at = now
+        self._touch_session(env, touched_at=now)
 
         self._log_audit_event(
             action="cancel",
@@ -795,10 +837,13 @@ class ETradeGateway:
             expires_at=_next_eastern_midnight(now),
             last_activity_at=now,
         )
+        self._save_completed_session(pending=pending, session=session, now=now)
         with self._lock:
-            self._pending_auth.pop(pending.environment, None)
-            self._sessions[pending.environment] = session
-            preview_ids = [preview_id for preview_id, entry in self._preview_cache.items() if entry.environment == pending.environment]
+            preview_ids = [
+                preview_id
+                for preview_id, entry in self._preview_cache.items()
+                if entry.environment == pending.environment
+            ]
             for preview_id in preview_ids:
                 self._preview_cache.pop(preview_id, None)
         return {
@@ -807,6 +852,141 @@ class ETradeGateway:
             "expires_at": _isoformat_or_none(session.expires_at),
             "last_activity_at": _isoformat_or_none(session.last_activity_at),
         }
+
+    def _get_token_store(self) -> ETradeTokenStore:
+        if self._token_store is None:
+            self._token_store = self._token_store_factory()
+        return self._token_store
+
+    @staticmethod
+    def _token_store_error(exc: ETradeTokenStoreError) -> ETradeApiError:
+        return ETradeApiError(
+            "E*TRADE OAuth token store is unavailable.",
+            code="token_store_error",
+            status_code=503,
+            payload={"error_type": type(exc).__name__},
+        )
+
+    def _apply_oauth_state(self, state: StoredETradeOAuthState) -> None:
+        with self._lock:
+            self._pending_auth = {
+                environment: _pending_from_stored(entry)
+                for environment, entry in state.pending.items()
+            }
+            self._sessions = {
+                environment: _session_from_stored(entry)
+                for environment, entry in state.sessions.items()
+            }
+
+    def _refresh_oauth_cache(self, now: datetime) -> StoredETradeOAuthState:
+        try:
+            state = self._get_token_store().purge_expired(now=now)
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(state)
+        return state
+
+    def _save_pending_auth(self, pending: _PendingAuthState, *, now: datetime) -> None:
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load().without_expired(now)
+                pending_entries = dict(state.pending)
+                pending_entries[pending.environment] = _stored_from_pending(pending)
+                next_state = StoredETradeOAuthState(
+                    pending=pending_entries,
+                    sessions=dict(state.sessions),
+                )
+                locked.save_state(next_state)
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+
+    def _pending_state(self, environment: ETradeEnvironment, *, now: datetime) -> _PendingAuthState | None:
+        state = self._refresh_oauth_cache(now)
+        pending = state.pending.get(environment)
+        return _pending_from_stored(pending) if pending is not None else None
+
+    def _pending_state_for_request_token(self, request_token: str, *, now: datetime) -> _PendingAuthState | None:
+        state = self._refresh_oauth_cache(now)
+        for pending in state.pending.values():
+            if pending.request_token == request_token:
+                return _pending_from_stored(pending)
+        return None
+
+    def _save_completed_session(
+        self,
+        *,
+        pending: _PendingAuthState,
+        session: _BrokerSessionState,
+        now: datetime,
+    ) -> None:
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load().without_expired(now)
+                active_pending = state.pending.get(pending.environment)
+                if active_pending is None or active_pending.request_token != pending.request_token:
+                    raise ETradeValidationError("The E*TRADE authorization request is no longer active.")
+                pending_entries = dict(state.pending)
+                pending_entries.pop(pending.environment, None)
+                sessions = dict(state.sessions)
+                sessions[session.environment] = _stored_from_session(session)
+                next_state = StoredETradeOAuthState(pending=pending_entries, sessions=sessions)
+                locked.save_state(next_state)
+        except ETradeValidationError:
+            raise
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+
+    def _session_state(self, environment: ETradeEnvironment, *, now: datetime) -> _BrokerSessionState | None:
+        state = self._refresh_oauth_cache(now)
+        session = state.sessions.get(environment)
+        return _session_from_stored(session) if session is not None else None
+
+    def _save_session(self, session: _BrokerSessionState, *, now: datetime) -> None:
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load().without_expired(now)
+                sessions = dict(state.sessions)
+                sessions[session.environment] = _stored_from_session(session)
+                next_state = StoredETradeOAuthState(pending=dict(state.pending), sessions=sessions)
+                locked.save_state(next_state)
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+
+    def _touch_session(self, environment: ETradeEnvironment, *, touched_at: datetime) -> None:
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load().without_expired(touched_at)
+                stored = state.sessions.get(environment)
+                if stored is None:
+                    self._apply_oauth_state(state)
+                    return
+                sessions = dict(state.sessions)
+                sessions[environment] = replace(stored, last_activity_at=touched_at)
+                next_state = StoredETradeOAuthState(pending=dict(state.pending), sessions=sessions)
+                locked.save_state(next_state)
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+
+    def _clear_oauth_state(self, environment: ETradeEnvironment) -> _BrokerSessionState | None:
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load()
+                stored_session = state.sessions.get(environment)
+                pending_entries = dict(state.pending)
+                sessions = dict(state.sessions)
+                pending_entries.pop(environment, None)
+                sessions.pop(environment, None)
+                next_state = StoredETradeOAuthState(pending=pending_entries, sessions=sessions)
+                if next_state != state:
+                    locked.save_state(next_state)
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+        return _session_from_stored(stored_session) if stored_session is not None else None
 
     def _client_for(self, environment: ETradeEnvironment) -> ETradeClient:
         client = self._clients.get(environment)
@@ -855,22 +1035,20 @@ class ETradeGateway:
             self._sessions.pop(env, None)
 
     def _clear_session(self, environment: ETradeEnvironment) -> None:
+        self._clear_oauth_state(environment)
         with self._lock:
-            self._sessions.pop(environment, None)
             preview_ids = [preview_id for preview_id, entry in self._preview_cache.items() if entry.environment == environment]
             for preview_id in preview_ids:
                 self._preview_cache.pop(preview_id, None)
 
     def _session_for_read(self, environment: ETradeEnvironment) -> _BrokerSessionState:
         now = _utc_now()
-        with self._lock:
-            self._purge_expired_locked(now)
-            session = self._sessions.get(environment)
-            if session is None:
-                raise ETradeSessionExpiredError("No active E*TRADE broker session exists. Connect first.")
-            idle_seconds = (now - session.last_activity_at).total_seconds()
-            time_to_expiry_seconds = (session.expires_at - now).total_seconds()
-            needs_renew = idle_seconds >= self._settings.idle_renew_seconds
+        session = self._session_state(environment, now=now)
+        if session is None:
+            raise ETradeSessionExpiredError("No active E*TRADE broker session exists. Connect first.")
+        idle_seconds = (now - session.last_activity_at).total_seconds()
+        time_to_expiry_seconds = (session.expires_at - now).total_seconds()
+        needs_renew = idle_seconds >= self._settings.idle_renew_seconds
 
         if needs_renew:
             if time_to_expiry_seconds <= self._settings.session_expiry_guard_seconds:
@@ -887,32 +1065,26 @@ class ETradeGateway:
                 self._clear_session(environment)
                 raise ETradeSessionExpiredError("Failed to renew the idle E*TRADE broker session. Reconnect required.") from exc
             renewed_at = _utc_now()
-            with self._lock:
-                current = self._sessions.get(environment)
-                if current is not None:
-                    current.last_activity_at = renewed_at
-                    current.renewed_at = renewed_at
-                    session = current
+            session = replace(session, last_activity_at=renewed_at, renewed_at=renewed_at)
+            self._save_session(session, now=renewed_at)
         return session
 
     def _session_for_write(self, environment: ETradeEnvironment) -> _BrokerSessionState:
         now = _utc_now()
-        with self._lock:
-            self._purge_expired_locked(now)
-            session = self._sessions.get(environment)
-            if session is None:
-                raise ETradeSessionExpiredError("No active E*TRADE broker session exists. Connect first.")
-            time_to_expiry_seconds = (session.expires_at - now).total_seconds()
-            if time_to_expiry_seconds <= self._settings.session_expiry_guard_seconds:
-                raise ETradeSessionExpiredError(
-                    "The E*TRADE broker session is too close to midnight Eastern expiry. Reconnect before previewing or trading."
-                )
-            idle_seconds = (now - session.last_activity_at).total_seconds()
-            if idle_seconds >= self._settings.idle_renew_seconds:
-                raise ETradeInactiveSessionError(
-                    "The E*TRADE broker session has been idle for over two hours. Issue a read request to renew it or reconnect before trading."
-                )
-            return session
+        session = self._session_state(environment, now=now)
+        if session is None:
+            raise ETradeSessionExpiredError("No active E*TRADE broker session exists. Connect first.")
+        time_to_expiry_seconds = (session.expires_at - now).total_seconds()
+        if time_to_expiry_seconds <= self._settings.session_expiry_guard_seconds:
+            raise ETradeSessionExpiredError(
+                "The E*TRADE broker session is too close to midnight Eastern expiry. Reconnect before previewing or trading."
+            )
+        idle_seconds = (now - session.last_activity_at).total_seconds()
+        if idle_seconds >= self._settings.idle_renew_seconds:
+            raise ETradeInactiveSessionError(
+                "The E*TRADE broker session has been idle for over two hours. Issue a read request to renew it or reconnect before trading."
+            )
+        return session
 
     def _execute_read(
         self,
@@ -929,10 +1101,7 @@ class ETradeGateway:
         except ETradeBrokerAuthError as exc:
             self._clear_session(environment)
             raise ETradeSessionExpiredError("E*TRADE rejected the broker session. Reconnect required.") from exc
-        with self._lock:
-            current = self._sessions.get(environment)
-            if current is not None:
-                current.last_activity_at = _utc_now()
+        self._touch_session(environment, touched_at=_utc_now())
         return payload
 
     def _execute_optional_read(
@@ -950,10 +1119,7 @@ class ETradeGateway:
         except ETradeBrokerAuthError as exc:
             self._clear_session(environment)
             raise ETradeSessionExpiredError("E*TRADE rejected the broker session. Reconnect required.") from exc
-        with self._lock:
-            current = self._sessions.get(environment)
-            if current is not None:
-                current.last_activity_at = _utc_now()
+        self._touch_session(environment, touched_at=_utc_now())
         return payload
 
     def _normalize_order_request(self, order: Mapping[str, Any]) -> dict[str, Any]:

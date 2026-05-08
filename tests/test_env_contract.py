@@ -727,6 +727,8 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
     contract = contract_map()
     for name in (
         "ETRADE_TRADING_ENABLED",
+        "ETRADE_TOKEN_STORE_CONTAINER",
+        "ETRADE_TOKEN_STORE_BLOB_NAME",
         "SCHWAB_TRADING_ENABLED",
         "SCHWAB_TIMEOUT_SECONDS",
         "SCHWAB_REQUIRED_ROLES",

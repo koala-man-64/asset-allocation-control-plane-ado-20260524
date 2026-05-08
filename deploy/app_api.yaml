@@ -164,6 +164,10 @@ properties:
         value: "${API_PUBLIC_BASE_URL}"
       - name: ETRADE_CALLBACK_URL
         value: "${ETRADE_CALLBACK_URL}"
+      - name: ETRADE_TOKEN_STORE_CONTAINER
+        value: "${ETRADE_TOKEN_STORE_CONTAINER}"
+      - name: ETRADE_TOKEN_STORE_BLOB_NAME
+        value: "${ETRADE_TOKEN_STORE_BLOB_NAME}"
       - name: ETRADE_TRADING_ENABLED
         value: "${ETRADE_TRADING_ENABLED}"
       - name: ETRADE_TIMEOUT_SECONDS

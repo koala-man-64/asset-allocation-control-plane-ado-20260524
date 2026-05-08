@@ -95,6 +95,8 @@ jobs:
           SCHWAB_CLIENT_ID=${{ secrets.SCHWAB_CLIENT_ID }}
           SCHWAB_CLIENT_SECRET=${{ secrets.SCHWAB_CLIENT_SECRET }}
           SCHWAB_APP_CALLBACK_URL=${{ vars.SCHWAB_APP_CALLBACK_URL }}
+          ETRADE_TOKEN_STORE_CONTAINER=${{ vars.ETRADE_TOKEN_STORE_CONTAINER || 'etrade-oauth' }}
+          ETRADE_TOKEN_STORE_BLOB_NAME=${{ vars.ETRADE_TOKEN_STORE_BLOB_NAME || 'tokens.json' }}
           SCHWAB_REAUTH_NOTIFY_TO=${{ vars.SCHWAB_REAUTH_NOTIFY_TO || 'rdprokes@gmail.com' }}
           SCHWAB_TOKEN_STORE_CONTAINER=${{ vars.SCHWAB_TOKEN_STORE_CONTAINER || 'schwab-oauth' }}
           SCHWAB_TOKEN_STORE_BLOB_NAME=${{ vars.SCHWAB_TOKEN_STORE_BLOB_NAME || 'tokens.json' }}

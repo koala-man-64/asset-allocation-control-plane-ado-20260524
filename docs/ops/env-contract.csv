@@ -101,6 +101,8 @@ QUIVER_BACKOFF_BASE_SECONDS,deploy_var,var,deploy_config,true,Base backoff in se
 QUIVER_REQUIRED_ROLES,deploy_var,var,deploy_config,true,Route-specific roles required for Quiver read access.
 ETRADE_TRADING_ENABLED,deploy_var,var,deploy_config,true,Separately enable or disable E*TRADE preview, place, and cancel operations.
 ETRADE_CALLBACK_URL,deploy_var,var,deploy_config,true,Optional explicit E*TRADE callback URL override. When unset, the API derives the callback from API_PUBLIC_BASE_URL plus the canonical E*TRADE callback path.
+ETRADE_TOKEN_STORE_CONTAINER,deploy_var,var,deploy_config,true,ADLS-backed container used for the shared E*TRADE OAuth token store.
+ETRADE_TOKEN_STORE_BLOB_NAME,deploy_var,var,deploy_config,true,Blob name used for the shared E*TRADE OAuth token JSON document.
 ETRADE_TIMEOUT_SECONDS,deploy_var,var,deploy_config,true,Timeout in seconds for outbound E*TRADE API and OAuth requests.
 ETRADE_READ_RETRY_ATTEMPTS,deploy_var,var,deploy_config,true,Maximum read retry attempts for retryable E*TRADE read failures.
 ETRADE_READ_RETRY_BASE_DELAY_SECONDS,deploy_var,var,deploy_config,true,Base backoff in seconds between E*TRADE read retries.

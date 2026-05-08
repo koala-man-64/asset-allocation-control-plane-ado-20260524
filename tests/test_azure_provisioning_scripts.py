@@ -499,6 +499,8 @@ def test_shared_provisioner_configures_schwab_token_refresh_job() -> None:
     assert '"--cron-expression", "*/10 * * * *"' in text
     assert '"--args", "-m", "scripts.ops.schwab_refresh"' in text
     assert "SCHWAB_TOKEN_STORE_CONTAINER=$SchwabTokenStoreContainer" in text
+    assert '$etradeTokenStoreContainer = Get-EnvValue -Key "ETRADE_TOKEN_STORE_CONTAINER"' in text
+    assert '$etradeTokenStoreContainer = "etrade-oauth"' in text
     assert "POSTGRES_DSN=secretref:backtest-pg-dsn" in text
     assert "AZURE_CLIENT_ID=$JobControlIdentityClientId" in text
     assert "SCHWAB_PENDING_AUTH_TTL_SECONDS=$SchwabPendingAuthTtlSeconds" in text

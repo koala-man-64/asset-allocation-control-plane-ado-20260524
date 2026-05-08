@@ -83,6 +83,8 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "KALSHI_LIVE_PRIVATE_KEY_PEM",
         "ETRADE_TRADING_ENABLED",
         "ETRADE_CALLBACK_URL",
+        "ETRADE_TOKEN_STORE_CONTAINER",
+        "ETRADE_TOKEN_STORE_BLOB_NAME",
         "ETRADE_TIMEOUT_SECONDS",
         "ETRADE_READ_RETRY_ATTEMPTS",
         "ETRADE_READ_RETRY_BASE_DELAY_SECONDS",
