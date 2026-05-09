@@ -12,7 +12,7 @@ Control-plane owns the production API image, shared Azure infrastructure pipelin
 
 ## Required Azure DevOps Resources
 
-Create these once with `scripts/azure-devops/bootstrap-project.ps1`:
+Create these once with `scripts/azure-devops/bootstrap-project.ps1`.
 
 - Feed: `asset-allocation-packages`
 - Variable groups: `vg-aa-prod-shared`, `vg-aa-prod-control-plane`, `vg-aa-prod-jobs`, `vg-aa-prod-ui`, `vg-aa-packaging`
@@ -25,6 +25,18 @@ Service connections must use workload identity federation where Azure DevOps and
 - `sc-asset-allocation-prod-deploy`
 - `sc-asset-allocation-prod-infra`
 - `sc-asset-allocation-package-publish`
+
+To provision the Azure-side production Key Vault, managed identities, workload identity federation service connections, federated credentials, RBAC assignments, and linked Key Vault variable groups, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/azure-devops/bootstrap-project.ps1 `
+  -ProvisionAzureResources `
+  -CreatePipelines
+```
+
+The default production vault name is `kv-aa-prod-rdprokes`; pass `-KeyVaultName` if a different globally unique vault name is required. Bootstrap creates a non-sensitive `bootstrap-placeholder` secret so Azure DevOps can create linked Key Vault variable groups before real production secrets are loaded.
+
+The script is idempotent. By default, service connections are not authorized for every pipeline; authorize only the pipelines that use each connection, or pass `-AuthorizeServiceConnectionsForAllPipelines` during bootstrap when the project security model intentionally allows that broader access.
 
 ## Release and Deploy Contract
 
