@@ -42,13 +42,31 @@ stages:
 
                 - script: |
                     set -euo pipefail
-                    python -m pip install --upgrade pip
-                    python -m pip install -r requirements-dev.lock.txt
-                    python -m pip install -e .
-                    python -m ruff check .
-                    python -m pytest -q
-                    python scripts/automation/export_contract_artifacts.py
+                    REPO_PATH="$(Build.SourcesDirectory)" \
+                    INSTALL_DEV_LOCKFILE=true \
+                    RUN_PIP_CHECK=true \
+                      bash scripts/azure-devops/install-control-plane-python.sh
+                    REPO_PATH="$(Build.SourcesDirectory)" \
+                      bash scripts/azure-devops/run-control-plane-validation.sh
                   displayName: Release validation
+                  env:
+                    TEST_MODE: "1"
+                    LOG_FORMAT: TEXT
+                    LOG_LEVEL: INFO
+                    AZURE_STORAGE_ACCOUNT_NAME: localdev
+                    AZURE_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key;EndpointSuffix=core.windows.net
+                    AZURE_CONTAINER_COMMON: common
+                    AZURE_CONTAINER_BRONZE: bronze
+                    AZURE_CONTAINER_SILVER: silver
+                    AZURE_CONTAINER_GOLD: gold
+                    AZURE_CONTAINER_PLATINUM: platinum
+                    AZURE_FOLDER_MARKET: market-data
+                    AZURE_FOLDER_FINANCE: finance-data
+                    AZURE_FOLDER_EARNINGS: earnings-data
+                    AZURE_FOLDER_TARGETS: price-target-data
+                    ALPHA_VANTAGE_API_KEY: test
+                    MASSIVE_API_KEY: test
+                    POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable
 
                 - task: AzureCLI@2
                   displayName: Build and push immutable API image
@@ -63,12 +81,15 @@ stages:
                       registry="$(az acr show --name "${ACR_NAME}" --resource-group "${RESOURCE_GROUP}" --query loginServer -o tsv)"
                       image_ref="${registry}/${IMAGE_REPOSITORY}:${BUILD_SOURCEVERSION}"
                       az acr login --name "${ACR_NAME}"
-                      DOCKER_BUILDKIT=1 docker build --pull \
-                        --file Dockerfile.asset_allocation_api \
-                        --label "org.opencontainers.image.source=${BUILD_REPOSITORY_URI}" \
-                        --label "org.opencontainers.image.revision=${BUILD_SOURCEVERSION}" \
-                        --tag "${image_ref}" \
-                        .
+                      eval "$(python scripts/repo/dependency_governance.py emit-shared-versions)"
+                      IMAGE_TAG="${image_ref}" \
+                      REPO_PATH="${BUILD_SOURCESDIRECTORY}" \
+                      OCI_SOURCE="${BUILD_REPOSITORY_URI}" \
+                      OCI_REVISION="${BUILD_SOURCEVERSION}" \
+                      CONTRACTS_VERSION="${contracts_version}" \
+                      RUNTIME_COMMON_VERSION="${runtime_common_version}" \
+                      NO_CACHE=true \
+                        bash scripts/azure-devops/build-control-plane-api-image.sh
                       docker push "${image_ref}"
                       image_digest="$(docker inspect --format='{{index .RepoDigests 0}}' "${image_ref}")"
                       test -n "${image_digest}"

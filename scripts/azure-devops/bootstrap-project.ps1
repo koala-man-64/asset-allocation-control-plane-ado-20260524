@@ -802,4 +802,4 @@ if ($CreatePipelines) {
 }
 
 Write-Host ""
-Write-Host "Next: configure environment approvals/checks, branch policies, feed permissions, and service-connection pipeline authorization in Azure DevOps before production cutover." -ForegroundColor Cyan
+Write-Host "Next: run scripts/azure-devops/finalize-migration-cutover.ps1 to sync local env values, populate Key Vault-backed groups, authorize protected resources, and configure environment checks plus branch policies." -ForegroundColor Cyan

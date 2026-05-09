@@ -38,23 +38,49 @@ stages:
 
           - script: |
               set -euo pipefail
-              python -m pip install --upgrade pip
-              python -m pip install -r requirements-dev.lock.txt
-              python -m pip install -e .
+              REPO_PATH="$(Build.SourcesDirectory)" \
+              INSTALL_DEV_LOCKFILE=true \
+              RUN_PIP_CHECK=true \
+                bash scripts/azure-devops/install-control-plane-python.sh
             displayName: Install dependencies
 
           - script: |
               set -euo pipefail
-              python -m ruff check .
-              python -m pytest -q
-            displayName: Run ruff and pytest
+              REPO_PATH="$(Build.SourcesDirectory)" \
+                bash scripts/azure-devops/run-control-plane-validation.sh
+            displayName: Run control-plane validation
+            env:
+              TEST_MODE: "1"
+              LOG_FORMAT: TEXT
+              LOG_LEVEL: INFO
+              AZURE_STORAGE_ACCOUNT_NAME: localdev
+              AZURE_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key;EndpointSuffix=core.windows.net
+              AZURE_CONTAINER_COMMON: common
+              AZURE_CONTAINER_BRONZE: bronze
+              AZURE_CONTAINER_SILVER: silver
+              AZURE_CONTAINER_GOLD: gold
+              AZURE_CONTAINER_PLATINUM: platinum
+              AZURE_FOLDER_MARKET: market-data
+              AZURE_FOLDER_FINANCE: finance-data
+              AZURE_FOLDER_EARNINGS: earnings-data
+              AZURE_FOLDER_TARGETS: price-target-data
+              ALPHA_VANTAGE_API_KEY: test
+              MASSIVE_API_KEY: test
+              POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable
 
       - job: DockerApi
         displayName: Docker API image build
         steps:
           - checkout: self
 
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
           - script: |
               set -euo pipefail
-              docker build --pull --file Dockerfile.asset_allocation_api --tag asset-allocation-api:ci .
+              IMAGE_TAG=asset-allocation-api:ci \
+              REPO_PATH="$(Build.SourcesDirectory)" \
+                bash scripts/azure-devops/build-control-plane-api-image.sh
             displayName: Build API image

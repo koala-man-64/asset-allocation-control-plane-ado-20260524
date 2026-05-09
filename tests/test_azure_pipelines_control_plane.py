@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path: str) -> str:
+    return (REPO_ROOT / path).read_text(encoding="utf-8")
+
+
+def test_azure_ci_installs_first_party_shared_packages_without_dependency_resolution() -> None:
+    ci = read("azure-pipelines/ci.yml")
+    install_script = read("scripts/azure-devops/install-control-plane-python.sh")
+
+    assert "bash scripts/azure-devops/install-control-plane-python.sh" in ci
+    assert "RUN_PIP_CHECK=true" in ci
+    assert "python -m pip install -e ." not in ci
+    assert "check-shared-compat" in install_script
+    assert "--allow-newer-contracts" in install_script
+    assert "python -m pip install --no-deps -r" in install_script
+    assert 'python -m pip install -e "${repo_path}" --no-deps' in install_script
+    assert "pip-check" in install_script
+
+
+def test_azure_ci_and_release_run_tests_in_local_test_mode() -> None:
+    ci = read("azure-pipelines/ci.yml")
+    release = read("azure-pipelines/release.yml")
+
+    for text in (ci, release):
+        assert 'TEST_MODE: "1"' in text
+        assert "AZURE_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=https;AccountName=test;" in text
+        assert "POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable" in text
+        assert "ALPHA_VANTAGE_API_KEY: test" in text
+        assert "MASSIVE_API_KEY: test" in text
+
+
+def test_azure_ci_and_release_use_bounded_control_plane_validation() -> None:
+    ci = read("azure-pipelines/ci.yml")
+    release = read("azure-pipelines/release.yml")
+    validation_script = read("scripts/azure-devops/run-control-plane-validation.sh")
+
+    assert "bash scripts/azure-devops/run-control-plane-validation.sh" in ci
+    assert "bash scripts/azure-devops/run-control-plane-validation.sh" in release
+    assert "python -m pytest -q" not in ci
+    assert "python -m pytest -q" not in release
+    assert "python scripts/automation/run_quality_gate.py lint-python" in validation_script
+    assert "python scripts/automation/run_quality_gate.py test-fast-api" in validation_script
+    assert "python scripts/automation/run_quality_gate.py contract-artifacts" in validation_script
+    assert "tests/test_azure_devops_finalize_cutover.py" in validation_script
+    assert "tests/test_azure_pipelines_control_plane.py" in validation_script
+    assert "python -m build --wheel --sdist" in validation_script
+
+
+def test_azure_ci_builds_api_image_from_expected_parent_context_with_feed_auth() -> None:
+    ci = read("azure-pipelines/ci.yml")
+    build_script = read("scripts/azure-devops/build-control-plane-api-image.sh")
+
+    assert "displayName: Docker API image build" in ci
+    assert "PipAuthenticate@1" in ci
+    assert "bash scripts/azure-devops/build-control-plane-api-image.sh" in ci
+    assert "docker build --pull --file Dockerfile.asset_allocation_api" not in ci
+    assert 'repo_context_name="${REPO_CONTEXT_NAME:-asset-allocation-control-plane}"' in build_script
+    assert '--secret "id=pipconfig,src=${pip_config_path}"' in build_script
+    assert 'DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}" docker build' in build_script
+
+
+def test_azure_release_reuses_ci_install_and_docker_build_helpers() -> None:
+    release = read("azure-pipelines/release.yml")
+
+    assert "bash scripts/azure-devops/install-control-plane-python.sh" in release
+    assert "bash scripts/azure-devops/build-control-plane-api-image.sh" in release
+    assert "python -m pip install -e ." not in release
+    assert "emit-shared-versions" in release
+    assert 'CONTRACTS_VERSION="${contracts_version}"' in release
+    assert 'RUNTIME_COMMON_VERSION="${runtime_common_version}"' in release

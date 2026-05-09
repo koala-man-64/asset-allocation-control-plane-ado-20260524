@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "azure-devops" / "finalize-migration-cutover.ps1"
+
+
+def test_finalize_cutover_manages_required_azure_devops_resources() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    for variable_group in [
+        "vg-aa-prod-shared",
+        "vg-aa-prod-control-plane",
+        "vg-aa-prod-jobs",
+        "vg-aa-prod-ui",
+        "vg-aa-packaging",
+        "vg-aa-prod-secrets-runtime",
+        "vg-aa-prod-secrets-packaging",
+        "vg-aa-prod-secrets-crossrepo",
+    ]:
+        assert variable_group in text
+
+    for service_connection in [
+        "sc-asset-allocation-prod-acr-push",
+        "sc-asset-allocation-prod-deploy",
+        "sc-asset-allocation-prod-infra",
+        "sc-asset-allocation-package-publish",
+    ]:
+        assert service_connection in text
+
+    for environment in [
+        "prod-package-release",
+        "prod-acr-release",
+        "prod-infra",
+        "prod-control-plane",
+        "prod-jobs",
+        "prod-ui",
+        "prod-rollback",
+    ]:
+        assert environment in text
+
+
+def test_finalize_cutover_is_azure_devops_and_key_vault_oriented() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    assert "keyvault" in text.lower()
+    assert "pipelinePermissions" in text
+    assert "pipelineschecks" in text
+    assert "policy" in text
+    assert "gh secret" not in text
+    assert "gh variable" not in text
+    assert "npm.pkg.github.com" not in text

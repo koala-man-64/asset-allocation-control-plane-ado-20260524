@@ -38,6 +38,17 @@ The default production vault name is `kv-aa-prod-rdprokes`; pass `-KeyVaultName`
 
 The script is idempotent. By default, service connections are not authorized for every pipeline; authorize only the pipelines that use each connection, or pass `-AuthorizeServiceConnectionsForAllPipelines` during bootstrap when the project security model intentionally allows that broader access.
 
+After bootstrap, finalize cutover from the local repo `.env` files:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/azure-devops/finalize-migration-cutover.ps1 `
+  -IgnoreUndocumentedKeys
+```
+
+`finalize-migration-cutover.ps1` is the Azure DevOps equivalent of the old GitHub env sync. It creates any missing variable groups, syncs `variable` values into Azure DevOps variable groups, syncs `secret`/`keyvault` values into Key Vault without printing values, selects those secrets in the Key Vault-backed variable groups, authorizes the exact pipelines that need each service connection / variable group / environment, adds production environment approval, branch-control, and exclusive-lock checks, and configures `main` branch policies for all five asset-allocation repos.
+
+Use `-ProvisionAzureResources -CreatePipelines` when running the finalize script against a freshly created project that has not already run bootstrap with those switches. Use `-DryRun` to verify mapping and REST payloads without changing Azure DevOps or Key Vault.
+
 ## Release and Deploy Contract
 
 Release publishes an immutable image digest in `release-manifest.json`. Deploy pipelines read the manifest, deploy by digest, capture the previous image, verify the live image digest, run health checks, and publish deployment evidence.
