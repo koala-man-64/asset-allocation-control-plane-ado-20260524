@@ -61,6 +61,7 @@ $RepoSpecs = @(
         VariableGroup = "vg-aa-packaging"
         SecretGroups = @("vg-aa-prod-secrets-packaging", "vg-aa-prod-secrets-crossrepo")
         BuildPolicyPipeline = "asset-allocation-contracts-ci"
+        SecurityPolicyPipeline = "asset-allocation-contracts-security"
     },
     @{
         Repo = "asset-allocation-runtime-common"
@@ -68,6 +69,7 @@ $RepoSpecs = @(
         VariableGroup = "vg-aa-packaging"
         SecretGroups = @("vg-aa-prod-secrets-packaging", "vg-aa-prod-secrets-crossrepo")
         BuildPolicyPipeline = "asset-allocation-runtime-common-ci"
+        SecurityPolicyPipeline = "asset-allocation-runtime-common-security"
     },
     @{
         Repo = "asset-allocation-control-plane"
@@ -75,6 +77,7 @@ $RepoSpecs = @(
         VariableGroup = "vg-aa-prod-control-plane"
         SecretGroups = @("vg-aa-prod-secrets-runtime")
         BuildPolicyPipeline = "asset-allocation-control-plane-ci"
+        SecurityPolicyPipeline = "asset-allocation-control-plane-security"
     },
     @{
         Repo = "asset-allocation-jobs"
@@ -89,6 +92,7 @@ $RepoSpecs = @(
         VariableGroup = "vg-aa-prod-ui"
         SecretGroups = @("vg-aa-prod-secrets-runtime")
         BuildPolicyPipeline = "asset-allocation-ui-ci"
+        SecurityPolicyPipeline = "asset-allocation-ui-security"
     }
 )
 
@@ -975,10 +979,22 @@ function Ensure-BranchPolicies {
     foreach ($repoSpec in $RepoSpecs) {
         $repoName = $repoSpec.Repo
         if (-not $script:RepoByName.ContainsKey($repoName)) { throw "Repo '$repoName' not found in Azure DevOps." }
-        if (-not $script:PipelineByName.ContainsKey($repoSpec.BuildPolicyPipeline)) { throw "Pipeline '$($repoSpec.BuildPolicyPipeline)' not found." }
         $repoId = $script:RepoByName[$repoName].id
         $scope = @((New-PolicyScope -RepoId $repoId))
-        $buildPipelineId = [int]$script:PipelineByName[$repoSpec.BuildPolicyPipeline].id
+        $buildPolicySpecs = @(
+            @{
+                PipelineName = $repoSpec.BuildPolicyPipeline
+                PolicyName = "$repoName main build validation"
+                DisplayName = "$repoName PR validation"
+            }
+        )
+        if ($repoSpec.ContainsKey("SecurityPolicyPipeline") -and -not [string]::IsNullOrWhiteSpace($repoSpec.SecurityPolicyPipeline)) {
+            $buildPolicySpecs += @{
+                PipelineName = $repoSpec.SecurityPolicyPipeline
+                PolicyName = "$repoName main security validation"
+                DisplayName = "$repoName PR security validation"
+            }
+        }
 
         Ensure-PolicyConfiguration -PolicyName "$repoName main minimum reviewers" -Body @{
             isEnabled = $true
@@ -997,18 +1013,22 @@ function Ensure-BranchPolicies {
             }
         }
 
-        Ensure-PolicyConfiguration -PolicyName "$repoName main build validation" -Body @{
-            isEnabled = $true
-            isBlocking = $true
-            type = @{ id = $PolicyTypeIds.BuildValidation }
-            settings = @{
-                buildDefinitionId = $buildPipelineId
-                displayName = "$repoName PR validation"
-                manualQueueOnly = $false
-                queueOnSourceUpdateOnly = $true
-                validDuration = 720
-                filenamePatterns = @()
-                scope = $scope
+        foreach ($buildPolicySpec in $buildPolicySpecs) {
+            if (-not $script:PipelineByName.ContainsKey($buildPolicySpec.PipelineName)) { throw "Pipeline '$($buildPolicySpec.PipelineName)' not found." }
+            $buildPipelineId = [int]$script:PipelineByName[$buildPolicySpec.PipelineName].id
+            Ensure-PolicyConfiguration -PolicyName $buildPolicySpec.PolicyName -Body @{
+                isEnabled = $true
+                isBlocking = $true
+                type = @{ id = $PolicyTypeIds.BuildValidation }
+                settings = @{
+                    buildDefinitionId = $buildPipelineId
+                    displayName = $buildPolicySpec.DisplayName
+                    manualQueueOnly = $false
+                    queueOnSourceUpdateOnly = $true
+                    validDuration = 720
+                    filenamePatterns = @()
+                    scope = $scope
+                }
             }
         }
 

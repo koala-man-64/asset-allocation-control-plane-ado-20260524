@@ -45,13 +45,18 @@ stages:
 
           - script: |
               set -euo pipefail
+              PIP_AUDIT_VERSION="2.10.0"
+              PIP_AUDIT_WHEEL="pip_audit-${PIP_AUDIT_VERSION}-py3-none-any.whl"
+              PIP_AUDIT_SHA256="16e02093872fac97580303f0848fa3ad64f7ecf600736ea7835a2b24de49613f"
               python -m pip install --upgrade pip
-              python -m pip install pip-audit
+              python -m pip download --only-binary=:all: --no-deps "pip-audit==${PIP_AUDIT_VERSION}" -d .pip-audit-wheel
+              echo "${PIP_AUDIT_SHA256}  .pip-audit-wheel/${PIP_AUDIT_WHEEL}" | sha256sum -c -
+              python -m pip install ".pip-audit-wheel/${PIP_AUDIT_WHEEL}"
               mkdir -p artifacts
-              pip-audit -r requirements.lock.txt --format json -o artifacts/pip-audit-runtime.json || true
-              pip-audit -r requirements-dev.lock.txt --format json -o artifacts/pip-audit-dev.json || true
-              pip-audit --strict -r requirements.lock.txt
-              pip-audit --strict -r requirements-dev.lock.txt
+              python -m pip_audit -r requirements.lock.txt --format json -o artifacts/pip-audit-runtime.json || true
+              python -m pip_audit -r requirements-dev.lock.txt --format json -o artifacts/pip-audit-dev.json || true
+              python -m pip_audit --strict -r requirements.lock.txt
+              python -m pip_audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt
             displayName: Run pip-audit
 
           - publish: artifacts

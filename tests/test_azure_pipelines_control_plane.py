@@ -75,3 +75,21 @@ def test_azure_release_reuses_ci_install_and_docker_build_helpers() -> None:
     assert "emit-shared-versions" in release
     assert 'CONTRACTS_VERSION="${contracts_version}"' in release
     assert 'RUNTIME_COMMON_VERSION="${runtime_common_version}"' in release
+
+
+def test_azure_security_pins_and_verifies_pip_audit_like_github() -> None:
+    security = read("azure-pipelines/security.yml")
+    github_security = read(".github/workflows/security.yml")
+
+    assert 'PIP_AUDIT_VERSION="2.10.0"' in security
+    assert 'PIP_AUDIT_WHEEL="pip_audit-${PIP_AUDIT_VERSION}-py3-none-any.whl"' in security
+    assert "16e02093872fac97580303f0848fa3ad64f7ecf600736ea7835a2b24de49613f" in security
+    assert "sha256sum -c -" in security
+    assert 'python -m pip download --only-binary=:all: --no-deps "pip-audit==${PIP_AUDIT_VERSION}"' in security
+    assert 'python -m pip install ".pip-audit-wheel/${PIP_AUDIT_WHEEL}"' in security
+
+    assert "artifacts/pip-audit-runtime.json" in security
+    assert "artifacts/pip-audit-dev.json" in security
+    assert "python -m pip_audit --strict -r requirements.lock.txt" in security
+    assert "python -m pip_audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt" in security
+    assert "pip-audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt" in github_security

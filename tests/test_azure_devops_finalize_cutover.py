@@ -52,3 +52,23 @@ def test_finalize_cutover_is_azure_devops_and_key_vault_oriented() -> None:
     assert "gh secret" not in text
     assert "gh variable" not in text
     assert "npm.pkg.github.com" not in text
+
+
+def test_finalize_cutover_creates_security_build_validations_when_available() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    for security_pipeline in [
+        "asset-allocation-contracts-security",
+        "asset-allocation-runtime-common-security",
+        "asset-allocation-control-plane-security",
+        "asset-allocation-ui-security",
+    ]:
+        assert f'SecurityPolicyPipeline = "{security_pipeline}"' in text
+
+    assert "asset-allocation-jobs-security" not in text
+    assert "$buildPolicySpecs" in text
+    assert "$repoName main security validation" in text
+    assert "$repoName PR security validation" in text
+    assert "manualQueueOnly = $false" in text
+    assert "queueOnSourceUpdateOnly = $true" in text
+    assert "refName = \"refs/heads/main\"" in text
