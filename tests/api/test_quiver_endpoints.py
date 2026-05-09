@@ -87,6 +87,30 @@ _ROUTE_CASES = [
         id="historical-gov-contracts-all",
     ),
     pytest.param(
+        "/api/providers/quiver/live/wall-street-bets?count_all=true&date_from=2026-01-01&date_to=2026-01-31",
+        "get_live_wall_street_bets",
+        {"count_all": True, "date_from": "2026-01-01", "date_to": "2026-01-31"},
+        id="live-wall-street-bets",
+    ),
+    pytest.param(
+        "/api/providers/quiver/historical/wall-street-bets/gme",
+        "get_historical_wall_street_bets",
+        {"ticker": "GME"},
+        id="historical-wall-street-bets",
+    ),
+    pytest.param(
+        "/api/providers/quiver/live/patents",
+        "get_live_patents",
+        {},
+        id="live-patents",
+    ),
+    pytest.param(
+        "/api/providers/quiver/historical/patents/ibm",
+        "get_historical_patents",
+        {"ticker": "IBM"},
+        id="historical-patents",
+    ),
+    pytest.param(
         "/api/providers/quiver/live/insiders"
         "?ticker=aapl&date=2026-03-31&uploaded=2026-04-01&limit_codes=true&page=3&page_size=25",
         "get_live_insiders",
@@ -210,6 +234,49 @@ _VALIDATION_CASES = [
         "Invalid date='2026/03/31'",
         id="invalid-date-format",
     ),
+    pytest.param(
+        "/api/providers/quiver/live/wall-street-bets?count_all=yes",
+        400,
+        "count_all must be 'true' or 'false'",
+        id="invalid-wall-street-bets-count-all",
+    ),
+    pytest.param(
+        "/api/providers/quiver/live/wall-street-bets?date_from=2026-02-01&date_to=2026-01-31",
+        400,
+        "'date_from' must be <= 'date_to'.",
+        id="invalid-wall-street-bets-date-range",
+    ),
+]
+
+_GATEWAY_METHOD_CASES = [
+    pytest.param(
+        "get_live_wall_street_bets",
+        {"count_all": True, "date_from": "2026-01-01", "date_to": "2026-01-31"},
+        "/beta/live/wallstreetbets",
+        {"count_all": True, "date_from": "2026-01-01", "date_to": "2026-01-31"},
+        id="gateway-live-wall-street-bets",
+    ),
+    pytest.param(
+        "get_historical_wall_street_bets",
+        {"ticker": "GME"},
+        "/beta/historical/wallstreetbets/GME",
+        None,
+        id="gateway-historical-wall-street-bets",
+    ),
+    pytest.param(
+        "get_live_patents",
+        {},
+        "/beta/live/allpatents",
+        None,
+        id="gateway-live-patents",
+    ),
+    pytest.param(
+        "get_historical_patents",
+        {"ticker": "IBM"},
+        "/beta/historical/allpatents/IBM",
+        None,
+        id="gateway-historical-patents",
+    ),
 ]
 
 
@@ -256,6 +323,30 @@ async def test_quiver_routes_reject_invalid_inputs(
 
     assert resp.status_code == expected_status
     assert expected_detail in resp.json()["detail"]
+
+
+@pytest.mark.parametrize(("method_name", "kwargs", "expected_path", "expected_params"), _GATEWAY_METHOD_CASES)
+def test_quiver_gateway_methods_map_to_upstream_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    method_name: str,
+    kwargs: dict[str, object],
+    expected_path: str,
+    expected_params: dict[str, object] | None,
+) -> None:
+    observed: dict[str, object] = {}
+
+    class _FakeClient:
+        def get_json(self, path, params=None):
+            observed["path"] = path
+            observed["params"] = params
+            return [{"ok": True}]
+
+    monkeypatch.setattr(QuiverGateway, "get_client", lambda self: _FakeClient())
+
+    payload = getattr(QuiverGateway(), method_name)(**kwargs)
+
+    assert payload == [{"ok": True}]
+    assert observed == {"path": expected_path, "params": expected_params}
 
 
 @pytest.mark.asyncio

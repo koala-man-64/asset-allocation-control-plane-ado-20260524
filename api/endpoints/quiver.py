@@ -321,6 +321,91 @@ def get_historical_gov_contracts_all(
     return _json_response(payload)
 
 
+@router.get("/live/wall-street-bets")
+def get_live_wall_street_bets(
+    request: Request,
+    count_all: Optional[str] = Query(default=None),
+    date_from: Optional[str] = Query(default=None),
+    date_to: Optional[str] = Query(default=None),
+    gateway: QuiverGateway = Depends(_get_gateway),
+) -> JSONResponse:
+    require_quiver_access(request)
+    parsed_from = _parse_iso_date(date_from, field_name="date_from")
+    parsed_to = _parse_iso_date(date_to, field_name="date_to")
+    if parsed_from and parsed_to and parsed_from > parsed_to:
+        raise HTTPException(status_code=400, detail="'date_from' must be <= 'date_to'.")
+    try:
+        with quiver_caller_context(
+            caller_job=request.headers.get("X-Caller-Job"),
+            caller_execution=request.headers.get("X-Caller-Execution"),
+        ):
+            payload = gateway.get_live_wall_street_bets(
+                count_all=_parse_strict_bool(count_all, field_name="count_all"),
+                date_from=parsed_from,
+                date_to=parsed_to,
+            )
+    except Exception as exc:
+        _handle_quiver_error(exc)
+        raise
+    return _json_response(payload)
+
+
+@router.get("/historical/wall-street-bets/{ticker}")
+def get_historical_wall_street_bets(
+    request: Request,
+    ticker: str,
+    gateway: QuiverGateway = Depends(_get_gateway),
+) -> JSONResponse:
+    require_quiver_access(request)
+    try:
+        with quiver_caller_context(
+            caller_job=request.headers.get("X-Caller-Job"),
+            caller_execution=request.headers.get("X-Caller-Execution"),
+        ):
+            payload = gateway.get_historical_wall_street_bets(ticker=_parse_ticker(ticker))
+    except Exception as exc:
+        _handle_quiver_error(exc)
+        raise
+    return _json_response(payload)
+
+
+@router.get("/live/patents")
+def get_live_patents(
+    request: Request,
+    gateway: QuiverGateway = Depends(_get_gateway),
+) -> JSONResponse:
+    require_quiver_access(request)
+    try:
+        with quiver_caller_context(
+            caller_job=request.headers.get("X-Caller-Job"),
+            caller_execution=request.headers.get("X-Caller-Execution"),
+        ):
+            payload = gateway.get_live_patents()
+    except Exception as exc:
+        _handle_quiver_error(exc)
+        raise
+    return _json_response(payload)
+
+
+@router.get("/historical/patents/{ticker}")
+def get_historical_patents(
+    request: Request,
+    ticker: str,
+    gateway: QuiverGateway = Depends(_get_gateway),
+) -> JSONResponse:
+    require_quiver_access(request)
+    try:
+        with quiver_caller_context(
+            caller_job=request.headers.get("X-Caller-Job"),
+            caller_execution=request.headers.get("X-Caller-Execution"),
+        ):
+            payload = gateway.get_historical_patents(ticker=_parse_ticker(ticker))
+    except Exception as exc:
+        _handle_quiver_error(exc)
+        raise
+    return _json_response(payload)
+
+
 @router.get("/live/insiders")
 def get_live_insiders(
     request: Request,

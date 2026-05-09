@@ -242,6 +242,27 @@ class QuiverGateway:
     def get_historical_gov_contracts_all(self, *, ticker: str) -> Any:
         return self._get(f"/beta/historical/govcontractsall/{ticker}")
 
+    def get_live_wall_street_bets(
+        self,
+        *,
+        count_all: bool | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> Any:
+        return self._get(
+            "/beta/live/wallstreetbets",
+            params={"count_all": count_all, "date_from": date_from, "date_to": date_to},
+        )
+
+    def get_historical_wall_street_bets(self, *, ticker: str) -> Any:
+        return self._get(f"/beta/historical/wallstreetbets/{ticker}")
+
+    def get_live_patents(self) -> Any:
+        return self._get("/beta/live/allpatents")
+
+    def get_historical_patents(self, *, ticker: str) -> Any:
+        return self._get(f"/beta/historical/allpatents/{ticker}")
+
     def get_live_insiders(
         self,
         *,

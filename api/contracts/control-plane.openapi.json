@@ -36921,6 +36921,46 @@
         ]
       }
     },
+    "/api/providers/quiver/historical/patents/{ticker}": {
+      "get": {
+        "operationId": "get_historical_patents_api_providers_quiver_historical_patents__ticker__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker",
+            "required": true,
+            "schema": {
+              "title": "Ticker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Historical Patents",
+        "tags": [
+          "Quiver"
+        ]
+      }
+    },
     "/api/providers/quiver/historical/senate-trading/{ticker}": {
       "get": {
         "operationId": "get_historical_senate_trading_api_providers_quiver_historical_senate_trading__ticker__get",
@@ -36956,6 +36996,46 @@
           }
         },
         "summary": "Get Historical Senate Trading",
+        "tags": [
+          "Quiver"
+        ]
+      }
+    },
+    "/api/providers/quiver/historical/wall-street-bets/{ticker}": {
+      "get": {
+        "operationId": "get_historical_wall_street_bets_api_providers_quiver_historical_wall_street_bets__ticker__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker",
+            "required": true,
+            "schema": {
+              "title": "Ticker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Historical Wall Street Bets",
         "tags": [
           "Quiver"
         ]
@@ -37505,6 +37585,25 @@
         ]
       }
     },
+    "/api/providers/quiver/live/patents": {
+      "get": {
+        "operationId": "get_live_patents_api_providers_quiver_live_patents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Live Patents",
+        "tags": [
+          "Quiver"
+        ]
+      }
+    },
     "/api/providers/quiver/live/sec13f": {
       "get": {
         "operationId": "get_live_sec13f_api_providers_quiver_live_sec13f_get",
@@ -37897,6 +37996,85 @@
           }
         },
         "summary": "Get Live Senate Trading",
+        "tags": [
+          "Quiver"
+        ]
+      }
+    },
+    "/api/providers/quiver/live/wall-street-bets": {
+      "get": {
+        "operationId": "get_live_wall_street_bets_api_providers_quiver_live_wall_street_bets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "count_all",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Count All"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Live Wall Street Bets",
         "tags": [
           "Quiver"
         ]
