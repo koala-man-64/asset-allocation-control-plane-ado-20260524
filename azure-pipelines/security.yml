@@ -53,10 +53,10 @@ stages:
               echo "${PIP_AUDIT_SHA256}  .pip-audit-wheel/${PIP_AUDIT_WHEEL}" | sha256sum -c -
               python -m pip install ".pip-audit-wheel/${PIP_AUDIT_WHEEL}"
               mkdir -p artifacts
-              python -m pip_audit -r requirements.lock.txt --format json -o artifacts/pip-audit-runtime.json || true
-              python -m pip_audit -r requirements-dev.lock.txt --format json -o artifacts/pip-audit-dev.json || true
-              python -m pip_audit --strict -r requirements.lock.txt
-              python -m pip_audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt
+              python -m pip_audit --disable-pip --no-deps -r requirements.lock.txt --format json -o artifacts/pip-audit-runtime.json || true
+              python -m pip_audit --disable-pip --no-deps -r requirements-dev.lock.txt --format json -o artifacts/pip-audit-dev.json || true
+              python -m pip_audit --strict --disable-pip --no-deps -r requirements.lock.txt
+              python -m pip_audit --strict --disable-pip --no-deps --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt
             displayName: Run pip-audit
 
           - publish: artifacts

@@ -90,6 +90,9 @@ def test_azure_security_pins_and_verifies_pip_audit_like_github() -> None:
 
     assert "artifacts/pip-audit-runtime.json" in security
     assert "artifacts/pip-audit-dev.json" in security
-    assert "python -m pip_audit --strict -r requirements.lock.txt" in security
-    assert "python -m pip_audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt" in security
+    assert "python -m pip_audit --strict --disable-pip --no-deps -r requirements.lock.txt" in security
+    assert (
+        "python -m pip_audit --strict --disable-pip --no-deps "
+        "--ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt"
+    ) in security
     assert "pip-audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt" in github_security
