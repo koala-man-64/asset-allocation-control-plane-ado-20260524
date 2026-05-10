@@ -43,8 +43,8 @@ stages:
                 - script: |
                     set -euo pipefail
                     export API_AUTH_SESSION_MODE=bearer
+                    export UI_AUTH_PROVIDER=disabled
                     export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
-                    unset UI_AUTH_PROVIDER
                     unset UI_SHARED_PASSWORD_HASH
                     unset UI_BREAK_GLASS_PASSWORD_ROLES
                     unset UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS
@@ -75,7 +75,12 @@ stages:
                     MASSIVE_API_KEY: test
                     POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable
                     API_AUTH_SESSION_MODE: bearer
+                    UI_AUTH_PROVIDER: disabled
                     UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED: "false"
+                    UI_SHARED_PASSWORD_HASH: ""
+                    UI_BREAK_GLASS_PASSWORD_ROLES: ""
+                    UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS: ""
+                    UI_BREAK_GLASS_PASSWORD_EXPIRES_AT: ""
 
                 - task: AzureCLI@2
                   displayName: Build and push immutable API image
