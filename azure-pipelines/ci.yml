@@ -11,7 +11,9 @@ pr:
       - main
 
 pool:
-  vmImage: ubuntu-latest
+  name: local-docker-agents
+  demands:
+    - Agent.OS -equals Linux
 
 variables:
   AZURE_ARTIFACTS_PROJECT_FEED: AdaptiveAssetAllocation/asset-allocation-packages
@@ -27,9 +29,21 @@ stages:
           - checkout: self
             fetchDepth: 0
 
-          - task: UsePythonVersion@0
-            inputs:
-              versionSpec: "$(PYTHON_VERSION)"
+          - script: |
+              set -euo pipefail
+              echo "Agent.Name=${AGENT_NAME:-unknown}"
+              echo "Agent.OS=${AGENT_OS:-unknown}"
+              python --version
+              python - <<'PY'
+              import os
+              import sys
+
+              expected = os.environ.get("PYTHON_VERSION", "3.14").removesuffix(".x")
+              actual = f"{sys.version_info.major}.{sys.version_info.minor}"
+              if actual != expected:
+                  raise SystemExit(f"Expected Python {expected}.x, got {sys.version.split()[0]}")
+              PY
+            displayName: Validate local Python toolchain
 
           - task: PipAuthenticate@1
             inputs:
@@ -38,6 +52,8 @@ stages:
 
           - script: |
               set -euo pipefail
+              python -m venv "$(Pipeline.Workspace)/control-plane-ci-venv"
+              . "$(Pipeline.Workspace)/control-plane-ci-venv/bin/activate"
               REPO_PATH="$(Build.SourcesDirectory)" \
               INSTALL_DEV_LOCKFILE=true \
               RUN_PIP_CHECK=true \
@@ -46,6 +62,7 @@ stages:
 
           - script: |
               set -euo pipefail
+              . "$(Pipeline.Workspace)/control-plane-ci-venv/bin/activate"
               REPO_PATH="$(Build.SourcesDirectory)" \
                 bash scripts/azure-devops/run-control-plane-validation.sh
             displayName: Run control-plane validation
@@ -72,6 +89,14 @@ stages:
         displayName: Docker API image build
         steps:
           - checkout: self
+
+          - script: |
+              set -euo pipefail
+              echo "Agent.Name=${AGENT_NAME:-unknown}"
+              echo "Agent.OS=${AGENT_OS:-unknown}"
+              docker --version
+              docker info
+            displayName: Validate local Docker toolchain
 
           - task: PipAuthenticate@1
             inputs:
