@@ -45,6 +45,16 @@ stages:
                     export API_AUTH_SESSION_MODE=bearer
                     export UI_AUTH_PROVIDER=disabled
                     export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
+                    unset API_OIDC_ISSUER
+                    unset API_OIDC_AUDIENCE
+                    unset API_OIDC_JWKS_URL
+                    unset API_OIDC_REQUIRED_SCOPES
+                    unset API_OIDC_REQUIRED_ROLES
+                    unset UI_OIDC_AUTHORITY
+                    unset UI_OIDC_CLIENT_ID
+                    unset UI_OIDC_SCOPES
+                    unset UI_OIDC_REDIRECT_URI
+                    unset UI_OIDC_POST_LOGOUT_REDIRECT_URI
                     unset UI_SHARED_PASSWORD_HASH
                     unset UI_BREAK_GLASS_PASSWORD_ROLES
                     unset UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS
@@ -75,7 +85,17 @@ stages:
                     MASSIVE_API_KEY: test
                     POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable
                     API_AUTH_SESSION_MODE: bearer
+                    API_OIDC_ISSUER: ""
+                    API_OIDC_AUDIENCE: ""
+                    API_OIDC_JWKS_URL: ""
+                    API_OIDC_REQUIRED_SCOPES: ""
+                    API_OIDC_REQUIRED_ROLES: ""
                     UI_AUTH_PROVIDER: disabled
+                    UI_OIDC_AUTHORITY: ""
+                    UI_OIDC_CLIENT_ID: ""
+                    UI_OIDC_SCOPES: ""
+                    UI_OIDC_REDIRECT_URI: ""
+                    UI_OIDC_POST_LOGOUT_REDIRECT_URI: ""
                     UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED: "false"
                     UI_SHARED_PASSWORD_HASH: ""
                     UI_BREAK_GLASS_PASSWORD_ROLES: ""

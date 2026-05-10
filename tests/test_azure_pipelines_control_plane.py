@@ -38,8 +38,12 @@ def test_azure_ci_and_release_run_tests_in_local_test_mode() -> None:
     assert "export API_AUTH_SESSION_MODE=bearer" in release
     assert "export UI_AUTH_PROVIDER=disabled" in release
     assert "export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false" in release
+    assert "unset API_OIDC_ISSUER" in release
+    assert "unset UI_OIDC_CLIENT_ID" in release
     assert "unset UI_SHARED_PASSWORD_HASH" in release
+    assert 'API_OIDC_ISSUER: ""' in release
     assert "UI_AUTH_PROVIDER: disabled" in release
+    assert 'UI_OIDC_CLIENT_ID: ""' in release
     assert 'UI_SHARED_PASSWORD_HASH: ""' in release
 
 
