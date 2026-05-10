@@ -35,7 +35,7 @@ if ([string]::IsNullOrWhiteSpace($StartDate)) {
 
 if ([string]::IsNullOrWhiteSpace($EndDate)) {
   $startDateTime = [datetime]::Parse($StartDate).ToUniversalTime()
-  $EndDate = ConvertTo-UtcDateString ($startDateTime.AddYears(10))
+  $EndDate = ConvertTo-UtcDateString ($startDateTime.AddYears(5))
 }
 
 $budgetDefinitions = @(

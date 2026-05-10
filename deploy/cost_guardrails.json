@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.41.2.15936",
-      "templateHash": "15201036732095593383"
+      "templateHash": "10403367191884457411"
     }
   },
   "parameters": {
@@ -61,7 +61,8 @@
     },
     "anomalyAlertDisplayName": {
       "type": "string",
-      "defaultValue": "Asset Allocation Cost Anomaly",
+      "defaultValue": "AA Cost Anomaly",
+      "maxLength": 25,
       "metadata": {
         "description": "Display name for the anomaly alert."
       }

@@ -59,6 +59,7 @@ def build_parameter_payload(env: Mapping[str, str] | None = None) -> dict[str, A
     contact_emails = _contact_emails(values)
     start_date = _first_value(values, "COST_GUARDRAILS_START_DATE") or _default_start_date()
     end_date = _first_value(values, "COST_GUARDRAILS_END_DATE") or _default_end_date(start_date)
+    _validate_scheduled_action_dates(start_date, end_date)
 
     return {
         "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
@@ -187,7 +188,25 @@ def _default_start_date() -> str:
 
 def _default_end_date(start_date: str) -> str:
     start = datetime.strptime(start_date, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    return f"{start.year + 10:04d}-{start.month:02d}-{start.day:02d}T00:00:00Z"
+    end = _add_years(start, 5)
+    return f"{end.year:04d}-{end.month:02d}-{end.day:02d}T00:00:00Z"
+
+
+def _validate_scheduled_action_dates(start_date: str, end_date: str) -> None:
+    start = datetime.strptime(start_date, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    end = datetime.strptime(end_date, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    latest_allowed_end = _add_years(start, 5)
+    if end < start:
+        raise ValueError("COST_GUARDRAILS_END_DATE must be on or after COST_GUARDRAILS_START_DATE.")
+    if end > latest_allowed_end:
+        raise ValueError("COST_GUARDRAILS_END_DATE must be no more than 5 years after COST_GUARDRAILS_START_DATE.")
+
+
+def _add_years(value: datetime, years: int) -> datetime:
+    try:
+        return value.replace(year=value.year + years)
+    except ValueError:
+        return value.replace(year=value.year + years, day=28)
 
 
 def main() -> int:

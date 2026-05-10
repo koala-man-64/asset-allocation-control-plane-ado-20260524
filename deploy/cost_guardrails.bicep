@@ -25,7 +25,8 @@ param anomalyAlertEnabled bool = true
 param anomalyAlertName string = 'asset-allocation-cost-anomaly'
 
 @description('Display name for the anomaly alert.')
-param anomalyAlertDisplayName string = 'Asset Allocation Cost Anomaly'
+@maxLength(25)
+param anomalyAlertDisplayName string = 'AA Cost Anomaly'
 
 @description('Message body for the anomaly alert email.')
 param anomalyAlertMessage string = 'Subscription-scoped cost anomaly alert for the Asset Allocation stack.'

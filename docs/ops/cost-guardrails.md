@@ -48,7 +48,7 @@ The Azure DevOps `infra-shared-prod` pipeline generates its deployment parameter
 - `COST_GUARDRAILS_CONTACT_EMAILS` as a comma- or semicolon-separated list, or `COST_GUARDRAILS_CONTACT_EMAILS_JSON` as a JSON array
 - `COST_GUARDRAILS_NOTIFICATION_EMAIL`
 - `COST_GUARDRAILS_RESOURCE_GROUP`
-- `COST_GUARDRAILS_START_DATE` and `COST_GUARDRAILS_END_DATE`
+- `COST_GUARDRAILS_START_DATE` and `COST_GUARDRAILS_END_DATE`; the end date must be no more than 5 years after the start date because Azure Cost Management scheduled actions reject longer windows
 - `COST_GUARDRAILS_BUDGET_DEFINITIONS_JSON`
 - `COST_GUARDRAILS_ANOMALY_ALERT_ENABLED`
 - `COST_GUARDRAILS_ANOMALY_ALERT_HOUR_OF_DAY`

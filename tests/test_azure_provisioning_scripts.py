@@ -597,7 +597,7 @@ def test_cost_guardrails_parameter_builder_outputs_arm_parameter_values() -> Non
             "COST_GUARDRAILS_NOTIFICATION_EMAIL": "ops@example.com",
             "COST_GUARDRAILS_RESOURCE_GROUP": "rg-aa-prod",
             "COST_GUARDRAILS_START_DATE": "2026-05-01T00:00:00Z",
-            "COST_GUARDRAILS_END_DATE": "2036-05-01T00:00:00Z",
+            "COST_GUARDRAILS_END_DATE": "2031-05-01T00:00:00Z",
             "COST_GUARDRAILS_ANOMALY_ALERT_ENABLED": "false",
             "COST_GUARDRAILS_ANOMALY_ALERT_HOUR_OF_DAY": "9",
         }
@@ -609,10 +609,60 @@ def test_cost_guardrails_parameter_builder_outputs_arm_parameter_values() -> Non
     assert parameters["notificationEmail"]["value"] == "ops@example.com"
     assert parameters["resourceGroupFilterValues"]["value"] == ["rg-aa-prod"]
     assert parameters["startDate"]["value"] == "2026-05-01T00:00:00Z"
-    assert parameters["endDate"]["value"] == "2036-05-01T00:00:00Z"
+    assert parameters["endDate"]["value"] == "2031-05-01T00:00:00Z"
     assert parameters["anomalyAlertEnabled"]["value"] is False
     assert parameters["anomalyAlertHourOfDay"]["value"] == 9
     assert parameters["budgetDefinitions"]["value"][0]["name"] == "asset-allocation-container-apps"
+
+
+def test_cost_guardrails_parameter_builder_caps_default_end_date_at_five_years() -> None:
+    builder = _cost_guardrails_parameter_builder()
+
+    payload = builder.build_parameter_payload({"COST_GUARDRAILS_START_DATE": "2026-05-01T00:00:00Z"})
+
+    assert payload["parameters"]["endDate"]["value"] == "2031-05-01T00:00:00Z"
+
+
+def test_cost_guardrails_parameter_builder_rejects_too_long_scheduled_action_window() -> None:
+    builder = _cost_guardrails_parameter_builder()
+
+    try:
+        builder.build_parameter_payload(
+            {
+                "COST_GUARDRAILS_START_DATE": "2026-05-01T00:00:00Z",
+                "COST_GUARDRAILS_END_DATE": "2036-05-01T00:00:00Z",
+            }
+        )
+    except ValueError as exc:
+        assert "no more than 5 years" in str(exc)
+    else:
+        raise AssertionError("Expected overlong cost guardrail date window to be rejected.")
+
+
+def test_cost_guardrails_parameter_builder_rejects_end_date_before_start_date() -> None:
+    builder = _cost_guardrails_parameter_builder()
+
+    try:
+        builder.build_parameter_payload(
+            {
+                "COST_GUARDRAILS_START_DATE": "2026-05-01T00:00:00Z",
+                "COST_GUARDRAILS_END_DATE": "2026-04-01T00:00:00Z",
+            }
+        )
+    except ValueError as exc:
+        assert "on or after" in str(exc)
+    else:
+        raise AssertionError("Expected inverted cost guardrail date window to be rejected.")
+
+
+def test_cost_guardrails_bicep_uses_valid_scheduled_action_display_name() -> None:
+    repo_root = _repo_root()
+    bicep = repo_root / "deploy" / "cost_guardrails.bicep"
+    text = bicep.read_text(encoding="utf-8")
+
+    assert "@maxLength(25)" in text
+    assert "param anomalyAlertDisplayName string = 'AA Cost Anomaly'" in text
+    assert len("AA Cost Anomaly") <= 25
 
 
 def test_cost_guardrails_powershell_wrapper_resolves_repo_root_from_nested_script_path() -> None:
@@ -622,6 +672,7 @@ def test_cost_guardrails_powershell_wrapper_resolves_repo_root_from_nested_scrip
 
     assert 'Join-Path $scriptDir "..\\..\\.."' in text
     assert 'Join-Path $repoRoot "deploy/cost_guardrails.bicep"' in text
+    assert "AddYears(5)" in text
 
 
 def test_postgres_provisioner_persists_env_outputs() -> None:
