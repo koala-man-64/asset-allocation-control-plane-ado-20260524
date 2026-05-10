@@ -35,6 +35,7 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
     assert "/api/backtests/results/lookup" in body["paths"]
     assert "/api/backtests/runs" in body["paths"]
     assert "/api/backtests/{run_id}/events" in body["paths"]
+    assert "/api/rankings/generate-draft" in body["paths"]
     assert "/api/providers/etrade/connect/callback-url" in body["paths"]
     assert "/api/providers/kalshi/markets" in body["paths"]
     assert "/api/providers/kalshi/markets/{ticker}" in body["paths"]
@@ -114,12 +115,11 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
     assert "DataDiscoveryCatalogResponse" in body["components"]["schemas"]
     assert "DataDiscoveryDatasetDetailResponse" in body["components"]["schemas"]
     assert "DataDiscoverySampleResponse" in body["components"]["schemas"]
-    assert (
-        body["paths"]["/api/internal/results/reconcile"]["post"]["requestBody"]["content"]["application/json"][
-            "schema"
-        ]["anyOf"][0]["$ref"]
-        == "#/components/schemas/ResultsReconcileRequest"
-    )
+    reconcile_schema = body["paths"]["/api/internal/results/reconcile"]["post"]["requestBody"]["content"][
+        "application/json"
+    ]["schema"]
+    reconcile_ref = reconcile_schema.get("$ref") or reconcile_schema["anyOf"][0]["$ref"]
+    assert reconcile_ref == "#/components/schemas/ResultsReconcileRequest"
 
     assert docs_redirect.status_code == 307
     assert docs_redirect.headers.get("location") == "/api/docs"

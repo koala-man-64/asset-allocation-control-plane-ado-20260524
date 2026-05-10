@@ -4,10 +4,20 @@ import logging
 from datetime import date, datetime
 from typing import Any, List
 
+from asset_allocation_contracts.strategy import (
+    RankingSchemaDraftGenerationRequest,
+    RankingSchemaDraftGenerationResponse,
+)
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
-from api.service.dependencies import validate_auth
+from api.service.dependencies import get_ai_relay_gateway, require_ai_relay_access, validate_auth
+from api.service.openai_responses_gateway import AiRelayGatewayError
+from api.service.ranking_draft_generation import (
+    RankingDraftGenerationUpstreamError,
+    RankingDraftGenerationValidationError,
+    generate_ranking_schema_draft,
+)
 from core.ranking_engine.catalog import list_gold_ranking_catalog
 from core.ranking_engine.contracts import RankingMaterializationSummary, RankingSchemaConfig
 from core.ranking_engine.service import materialize_strategy_rankings, preview_strategy_rankings
@@ -133,6 +143,64 @@ async def get_ranking_catalog(request: Request) -> RankingCatalogResponse:
     except Exception as exc:
         logger.exception("Ranking catalog load failed.")
         raise HTTPException(status_code=500, detail=f"Failed to load ranking catalog: {exc}") from exc
+
+
+@router.post("/generate-draft", response_model=RankingSchemaDraftGenerationResponse)
+async def generate_ranking_draft(
+    payload: RankingSchemaDraftGenerationRequest,
+    request: Request,
+) -> RankingSchemaDraftGenerationResponse:
+    auth_context = require_ai_relay_access(request)
+    gateway = get_ai_relay_gateway(request)
+    try:
+        gateway.assert_ready()
+        dsn = _require_postgres_dsn(request)
+        catalog = list_gold_ranking_catalog(dsn)
+        universe_repo = UniverseRepository(dsn)
+        universes = universe_repo.list_universe_configs()
+        if payload.universeConfigNameHint and not _universe_exists(universes, payload.universeConfigNameHint):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Universe config '{payload.universeConfigNameHint}' not found.",
+            )
+        response = await generate_ranking_schema_draft(
+            gateway=gateway,
+            auth_context=auth_context,
+            request_payload=payload,
+            catalog=catalog,
+            universes=universes,
+        )
+        if payload.previewStrategyName and payload.previewAsOfDate:
+            preview = preview_strategy_rankings(
+                dsn,
+                strategy_name=payload.previewStrategyName,
+                schema=response.draft.config,
+                as_of_date=payload.previewAsOfDate,
+                limit=payload.previewSampleLimit,
+            )
+            response = RankingSchemaDraftGenerationResponse.model_validate(
+                {**response.model_dump(mode="python"), "preview": preview}
+            )
+        return response
+    except HTTPException:
+        raise
+    except AiRelayGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except RankingDraftGenerationUpstreamError as exc:
+        logger.warning("Ranking draft generation returned invalid upstream output: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except RankingDraftGenerationValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Ranking draft generation failed.")
+        raise HTTPException(status_code=500, detail="Failed to generate ranking draft.") from exc
+
+
+def _universe_exists(universes: list[dict[str, Any]], name: str) -> bool:
+    normalized = str(name or "").strip()
+    return any(str(item.get("name") or "").strip() == normalized for item in universes)
 
 
 @router.get("/{name}/detail", response_model=RankingSchemaDetailResponse)

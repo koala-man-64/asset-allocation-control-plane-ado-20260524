@@ -1,12 +1,130 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from api.endpoints import rankings as ranking_endpoints
 from api.service.app import create_app
+from api.service.auth import AuthContext
+from api.service.openai_responses_gateway import AiRelayGatewayError
 from core.ranking_repository import RankingRepository
 from core.universe_repository import UniverseRepository
+from tests.api._auth import install_auth_stub
 from tests.api._client import get_test_client
+
+
+def _configure_ai_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+
+
+def _ranking_catalog() -> dict:
+    return {
+        "source": "postgres_gold",
+        "tables": [
+            {
+                "name": "market_data",
+                "asOfColumn": "date",
+                "columns": [
+                    {"name": "return_126d", "dataType": "double precision", "valueKind": "number"},
+                    {"name": "volatility_20d", "dataType": "double precision", "valueKind": "number"},
+                ],
+            }
+        ],
+    }
+
+
+def _generated_ranking_response(*, universe: str = "us-large-liquid", column: str = "return_126d") -> str:
+    return json.dumps(
+        {
+            "draft": {
+                "identity": {
+                    "name": "generated-quality-momentum",
+                    "version": 1,
+                    "status": "draft",
+                    "description": "Generated ranking draft.",
+                    "intendedUse": "research",
+                    "thesis": "Rank liquid equities by medium-term momentum.",
+                    "whatToMonitor": ["Factor coverage"],
+                },
+                "config": {
+                    "universeConfigName": universe,
+                    "groups": [
+                        {
+                            "name": "momentum",
+                            "weight": 1,
+                            "factors": [
+                                {
+                                    "name": column,
+                                    "table": "market_data",
+                                    "column": column,
+                                    "weight": 1,
+                                    "direction": "desc",
+                                    "missingValuePolicy": "zero",
+                                    "transforms": [{"type": "percentile_rank", "params": {}}],
+                                }
+                            ],
+                            "transforms": [],
+                        }
+                    ],
+                    "overallTransforms": [],
+                },
+            },
+            "explanation": "Mapped the request to governed momentum factors.",
+            "assumptions": ["Using return_126d for medium-term momentum."],
+            "warnings": ["Review factor coverage before saving."],
+            "fieldsUsed": [
+                {
+                    "table": "market_data",
+                    "column": column,
+                    "label": "126 Day Return",
+                    "valueKind": "number",
+                }
+            ],
+            "unmappedSignals": ["quality"],
+            "preview": None,
+        }
+    )
+
+
+class _FakeRankingDraftGateway:
+    def __init__(self, output: str = "", ready_error: AiRelayGatewayError | None = None):
+        self.output = output
+        self.ready_error = ready_error
+        self.calls: list[dict] = []
+
+    def assert_ready(self) -> None:
+        if self.ready_error is not None:
+            raise self.ready_error
+
+    async def generate_text_response(self, **kwargs) -> str:
+        self.calls.append(kwargs)
+        return self.output
+
+
+def _install_ai_auth(monkeypatch: pytest.MonkeyPatch, app) -> None:
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-1",
+            claims={"roles": ["AssetAllocation.Access", "AssetAllocation.AiRelay.Use"]},
+        ),
+    )
+
+
+def _patch_generation_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(ranking_endpoints, "list_gold_ranking_catalog", lambda _dsn: _ranking_catalog())
+    monkeypatch.setattr(
+        UniverseRepository,
+        "list_universe_configs",
+        lambda self: [{"name": "us-large-liquid", "description": "Liquid US equities.", "version": 1}],
+    )
 
 
 @pytest.mark.asyncio
@@ -57,6 +175,179 @@ async def test_ranking_catalog_endpoint_returns_gold_tables(monkeypatch: pytest.
     assert columns["return_20d"]["valueKind"] == "number"
     assert columns["liquidity_stress_score"]["valueKind"] == "number"
     assert columns["swept_sr_resistance_1"]["valueKind"] == "boolean"
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_returns_valid_unsaved_draft(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    _patch_generation_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        ranking_endpoints,
+        "preview_strategy_rankings",
+        lambda _dsn, *, strategy_name, schema, as_of_date, limit=25: {
+            "strategyName": strategy_name,
+            "asOfDate": as_of_date,
+            "rowCount": 1,
+            "rows": [{"symbol": "AAPL", "rank": 1, "score": 0.98}],
+            "warnings": [],
+        },
+    )
+
+    def _unexpected_save(*_args, **_kwargs):
+        raise AssertionError("generate-draft must not save ranking schemas")
+
+    monkeypatch.setattr(RankingRepository, "save_ranking_schema", _unexpected_save)
+
+    app = create_app()
+    _install_ai_auth(monkeypatch, app)
+    fake_gateway = _FakeRankingDraftGateway(_generated_ranking_response())
+    app.state.ai_relay_gateway = fake_gateway
+
+    payload = {
+        "plaintext": "Rank the liquid universe by medium-term momentum and quality.",
+        "nameHint": "generated-quality-momentum",
+        "descriptionHint": "Generated ranking draft.",
+        "universeConfigNameHint": "us-large-liquid",
+        "previewStrategyName": "long-only-core",
+        "previewAsOfDate": "2026-05-08",
+    }
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json=payload,
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["draft"]["identity"]["status"] == "draft"
+    assert body["draft"]["identity"]["version"] == 1
+    assert body["draft"]["config"]["universeConfigName"] == "us-large-liquid"
+    assert body["fieldsUsed"][0]["column"] == "return_126d"
+    assert body["unmappedSignals"] == ["quality"]
+    assert body["preview"]["rows"][0]["symbol"] == "AAPL"
+    assert fake_gateway.calls[0]["text_format"]["type"] == "json_schema"
+    assert fake_gateway.calls[0]["text_format"]["strict"] is True
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_returns_503_when_ai_relay_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    app = create_app()
+    _install_ai_auth(monkeypatch, app)
+    app.state.ai_relay_gateway = _FakeRankingDraftGateway(
+        ready_error=AiRelayGatewayError(
+            status_code=503,
+            code="ai_relay_disabled",
+            message="AI relay is disabled.",
+            retryable=False,
+        )
+    )
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json={"plaintext": "Rank momentum."},
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "AI relay is disabled."
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_returns_403_for_missing_ai_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(mode="oidc", subject="user-1", claims={"roles": ["AssetAllocation.Access"]}),
+    )
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json={"plaintext": "Rank momentum."},
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 403
+    assert "Missing required roles" in response.text
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_rejects_invalid_model_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    _patch_generation_dependencies(monkeypatch)
+    app = create_app()
+    _install_ai_auth(monkeypatch, app)
+    app.state.ai_relay_gateway = _FakeRankingDraftGateway("not-json")
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json={"plaintext": "Rank momentum."},
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 502
+    assert "invalid JSON" in response.text
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_rejects_unknown_universe_from_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    _patch_generation_dependencies(monkeypatch)
+    app = create_app()
+    _install_ai_auth(monkeypatch, app)
+    app.state.ai_relay_gateway = _FakeRankingDraftGateway(_generated_ranking_response(universe="missing-universe"))
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json={"plaintext": "Rank momentum."},
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 400
+    assert "Universe config 'missing-universe' not found." in response.text
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_rejects_unknown_catalog_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    _patch_generation_dependencies(monkeypatch)
+    app = create_app()
+    _install_ai_auth(monkeypatch, app)
+    app.state.ai_relay_gateway = _FakeRankingDraftGateway(_generated_ranking_response(column="made_up_factor"))
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json={"plaintext": "Rank momentum."},
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 400
+    assert "unknown field 'market_data.made_up_factor'" in response.text
+
+
+@pytest.mark.asyncio
+async def test_generate_ranking_draft_rejects_preview_half_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_ai_auth(monkeypatch)
+    app = create_app()
+    _install_ai_auth(monkeypatch, app)
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/rankings/generate-draft",
+            json={"plaintext": "Rank momentum.", "previewStrategyName": "long-only-core"},
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert response.status_code == 422
+    assert "previewStrategyName and previewAsOfDate" in response.text
 
 
 @pytest.mark.asyncio

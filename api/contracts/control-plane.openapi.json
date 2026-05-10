@@ -5135,6 +5135,67 @@
         "title": "ClosedPositionResponse",
         "type": "object"
       },
+      "ConfigIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "intendedUse": {
+            "default": "research",
+            "enum": [
+              "research",
+              "validation",
+              "production_candidate"
+            ],
+            "title": "Intendeduse",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "active",
+              "deprecated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thesis": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Thesis",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "whatToMonitor": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Whattomonitor",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "title": "ConfigIdentity",
+        "type": "object"
+      },
       "ConfigReference": {
         "additionalProperties": false,
         "properties": {
@@ -13944,6 +14005,53 @@
         "title": "RankingFactor",
         "type": "object"
       },
+      "RankingFieldReference": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Column",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "table": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Table",
+            "type": "string"
+          },
+          "valueKind": {
+            "enum": [
+              "number",
+              "boolean"
+            ],
+            "title": "Valuekind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "column",
+          "valueKind"
+        ],
+        "title": "RankingFieldReference",
+        "type": "object"
+      },
       "RankingGroup-Input": {
         "additionalProperties": false,
         "properties": {
@@ -14177,43 +14285,27 @@
         "title": "RankingPreviewRequest",
         "type": "object"
       },
-      "RankingPreviewResponse": {
+      "RankingPreviewRow": {
         "properties": {
-          "asOfDate": {
-            "format": "date",
-            "title": "Asofdate",
-            "type": "string"
-          },
-          "rowCount": {
-            "title": "Rowcount",
+          "rank": {
+            "title": "Rank",
             "type": "integer"
           },
-          "rows": {
-            "items": {
-              "$ref": "#/components/schemas/RankingPreviewRowResponse"
-            },
-            "title": "Rows",
-            "type": "array"
+          "score": {
+            "title": "Score",
+            "type": "number"
           },
-          "strategyName": {
-            "title": "Strategyname",
+          "symbol": {
+            "title": "Symbol",
             "type": "string"
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Warnings",
-            "type": "array"
           }
         },
         "required": [
-          "strategyName",
-          "asOfDate",
-          "rowCount",
-          "rows"
+          "symbol",
+          "rank",
+          "score"
         ],
-        "title": "RankingPreviewResponse",
+        "title": "RankingPreviewRow",
         "type": "object"
       },
       "RankingPreviewRowResponse": {
@@ -14434,6 +14526,184 @@
           "config"
         ],
         "title": "RankingSchemaDetailResponse",
+        "type": "object"
+      },
+      "RankingSchemaDraftGenerationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "descriptionHint": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descriptionhint"
+          },
+          "intendedUse": {
+            "anyOf": [
+              {
+                "enum": [
+                  "research",
+                  "validation",
+                  "production_candidate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intendeduse"
+          },
+          "nameHint": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Namehint"
+          },
+          "plaintext": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Plaintext",
+            "type": "string"
+          },
+          "previewAsOfDate": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previewasofdate"
+          },
+          "previewSampleLimit": {
+            "default": 25,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Previewsamplelimit",
+            "type": "integer"
+          },
+          "previewStrategyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previewstrategyname"
+          },
+          "universeConfigNameHint": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Universeconfignamehint"
+          }
+        },
+        "required": [
+          "plaintext"
+        ],
+        "title": "RankingSchemaDraftGenerationRequest",
+        "type": "object"
+      },
+      "RankingSchemaDraftGenerationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/RankingSchemaPreset"
+          },
+          "explanation": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "fieldsUsed": {
+            "items": {
+              "$ref": "#/components/schemas/RankingFieldReference"
+            },
+            "title": "Fieldsused",
+            "type": "array"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/asset_allocation_contracts__ranking__RankingPreviewResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unmappedSignals": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unmappedsignals",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft",
+          "explanation"
+        ],
+        "title": "RankingSchemaDraftGenerationResponse",
+        "type": "object"
+      },
+      "RankingSchemaPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RankingSchemaConfig-Output"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ConfigIdentity"
+          }
+        },
+        "required": [
+          "identity",
+          "config"
+        ],
+        "title": "RankingSchemaPreset",
         "type": "object"
       },
       "RankingSchemaSummaryResponse": {
@@ -23716,6 +23986,45 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "api__endpoints__rankings__RankingPreviewResponse": {
+        "properties": {
+          "asOfDate": {
+            "format": "date",
+            "title": "Asofdate",
+            "type": "string"
+          },
+          "rowCount": {
+            "title": "Rowcount",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RankingPreviewRowResponse"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "strategyName": {
+            "title": "Strategyname",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategyName",
+          "asOfDate",
+          "rowCount",
+          "rows"
+        ],
+        "title": "RankingPreviewResponse",
+        "type": "object"
+      },
       "api__endpoints__strategies__UniverseCatalogResponse": {
         "properties": {
           "fields": {
@@ -23815,6 +24124,48 @@
           }
         },
         "title": "UniversePreviewRequest",
+        "type": "object"
+      },
+      "asset_allocation_contracts__ranking__RankingPreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "asOfDate": {
+            "format": "date",
+            "title": "Asofdate",
+            "type": "string"
+          },
+          "rowCount": {
+            "minimum": 0.0,
+            "title": "Rowcount",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RankingPreviewRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "strategyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategyname",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategyName",
+          "asOfDate",
+          "rowCount"
+        ],
+        "title": "RankingPreviewResponse",
         "type": "object"
       }
     }
@@ -39226,6 +39577,47 @@
         ]
       }
     },
+    "/api/rankings/generate-draft": {
+      "post": {
+        "operationId": "generate_ranking_draft_api_rankings_generate_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankingSchemaDraftGenerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingSchemaDraftGenerationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Ranking Draft",
+        "tags": [
+          "Rankings"
+        ]
+      }
+    },
     "/api/rankings/materialize": {
       "post": {
         "operationId": "materialize_rankings_api_rankings_materialize_post",
@@ -39285,7 +39677,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RankingPreviewResponse"
+                  "$ref": "#/components/schemas/api__endpoints__rankings__RankingPreviewResponse"
                 }
               }
             },

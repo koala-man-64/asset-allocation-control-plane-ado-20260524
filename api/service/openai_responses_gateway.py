@@ -209,6 +209,7 @@ class OpenAIResponsesGateway:
         attachments: Sequence[AiRelayAttachment],
         model_override: str | None = None,
         stream: bool = True,
+        text_format: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         input_items = self.build_input_items(chat_request, attachments)
         payload: dict[str, Any] = {
@@ -224,6 +225,8 @@ class OpenAIResponsesGateway:
             },
             "safety_identifier": auth_context.subject or f"anonymous-local:{request_id}",
         }
+        if text_format is not None:
+            payload["text"] = {"format": text_format}
         return payload
 
     @staticmethod
@@ -303,6 +306,7 @@ class OpenAIResponsesGateway:
         chat_request: AiChatRequest,
         attachments: Sequence[AiRelayAttachment],
         model_override: str | None = None,
+        text_format: dict[str, Any] | None = None,
     ) -> str:
         self.assert_ready()
         AsyncOpenAI, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError = self._load_openai_sdk()
@@ -315,6 +319,7 @@ class OpenAIResponsesGateway:
             attachments=attachments,
             model_override=model_override,
             stream=False,
+            text_format=text_format,
         )
 
         try:

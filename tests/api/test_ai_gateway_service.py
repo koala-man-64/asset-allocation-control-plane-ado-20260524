@@ -178,11 +178,15 @@ async def test_generate_text_response_uses_non_streaming_payload(monkeypatch: py
         chat_request=AiChatRequest(prompt="Return JSON."),
         attachments=[],
         model_override="gpt-5.4",
+        text_format={"type": "json_schema", "name": "profile_response", "schema": {"type": "object"}},
     )
 
     assert output == '{"symbol":"AAPL","profile":{},"confidence":0.93}'
     assert payload_holder["stream"] is False
     assert payload_holder["model"] == "gpt-5.4"
+    assert payload_holder["text"] == {
+        "format": {"type": "json_schema", "name": "profile_response", "schema": {"type": "object"}}
+    }
 
 
 @pytest.mark.asyncio
