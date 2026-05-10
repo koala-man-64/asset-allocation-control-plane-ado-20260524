@@ -2521,6 +2521,18 @@
             ],
             "title": "Approval Readiness"
           },
+          "assignment_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Event Count"
+          },
           "avg_gross_exposure": {
             "anyOf": [
               {
@@ -2598,6 +2610,18 @@
             ],
             "title": "Calmar Ratio"
           },
+          "chain_staleness_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain Staleness Seconds"
+          },
           "closed_positions": {
             "anyOf": [
               {
@@ -2667,6 +2691,18 @@
             ],
             "title": "Execution Model Quality"
           },
+          "exercise_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exercise Event Count"
+          },
           "expectancy_pnl": {
             "anyOf": [
               {
@@ -2689,6 +2725,18 @@
             ],
             "title": "Expectancy Return"
           },
+          "expiry_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry Event Count"
+          },
           "final_equity": {
             "anyOf": [
               {
@@ -2699,6 +2747,18 @@
               }
             ],
             "title": "Final Equity"
+          },
+          "greeks_missing_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Greeks Missing Count"
           },
           "gross_annualized_return": {
             "anyOf": [
@@ -2766,6 +2826,81 @@
             ],
             "title": "Max Drawdown"
           },
+          "option_backtest_model_quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "specified_only",
+                  "fixture_backed",
+                  "chain_backed",
+                  "lifecycle_backed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Backtest Model Quality"
+          },
+          "option_chain_snapshot_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Chain Snapshot Count"
+          },
+          "option_quote_missing_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Quote Missing Count"
+          },
+          "option_strategy_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "covered_call",
+                  "cash_secured_put",
+                  "long_call",
+                  "long_put",
+                  "protective_put",
+                  "collar",
+                  "bull_call_spread",
+                  "bear_put_spread",
+                  "bull_put_spread",
+                  "bear_call_spread",
+                  "long_straddle",
+                  "long_strangle",
+                  "iron_condor",
+                  "iron_butterfly",
+                  "long_butterfly",
+                  "calendar_spread",
+                  "diagonal_spread",
+                  "pmcc",
+                  "covered_straddle",
+                  "covered_combination",
+                  "covered_strangle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Strategy Id"
+          },
           "payoff_ratio": {
             "anyOf": [
               {
@@ -2815,6 +2950,18 @@
               }
             ],
             "title": "Research Integrity Status"
+          },
+          "research_only_block_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Only Block Count"
           },
           "run_id": {
             "anyOf": [
@@ -2925,6 +3072,18 @@
               }
             ],
             "title": "Trades"
+          },
+          "wide_spread_reject_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wide Spread Reject Count"
           },
           "winning_positions": {
             "anyOf": [
@@ -10956,6 +11115,1702 @@
         "title": "NotificationStatusResponse",
         "type": "object"
       },
+      "OptionChainSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "format": "date-time",
+            "title": "Asof",
+            "type": "string"
+          },
+          "chainComplete": {
+            "default": false,
+            "title": "Chaincomplete",
+            "type": "boolean"
+          },
+          "expirationDate": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expirationdate"
+          },
+          "feed": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed"
+          },
+          "maxQuoteAgeSeconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxquoteageseconds"
+          },
+          "missingGreeksCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Missinggreekscount",
+            "type": "integer"
+          },
+          "missingQuoteCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Missingquotecount",
+            "type": "integer"
+          },
+          "pageCount": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Pagecount",
+            "type": "integer"
+          },
+          "paginationComplete": {
+            "default": false,
+            "title": "Paginationcomplete",
+            "type": "boolean"
+          },
+          "provider": {
+            "default": "alpaca",
+            "enum": [
+              "alpaca",
+              "schwab",
+              "etrade",
+              "other"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/OptionQuoteSnapshot"
+            },
+            "title": "Quotes",
+            "type": "array"
+          },
+          "snapshotId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Snapshotid",
+            "type": "string"
+          },
+          "totalContractCount": {
+            "minimum": 0.0,
+            "title": "Totalcontractcount",
+            "type": "integer"
+          },
+          "underlyingSymbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Underlyingsymbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "underlyingSymbol",
+          "asOf",
+          "totalContractCount"
+        ],
+        "title": "OptionChainSnapshot",
+        "type": "object"
+      },
+      "OptionContractIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "exerciseStyle": {
+            "default": "american",
+            "enum": [
+              "american",
+              "european"
+            ],
+            "title": "Exercisestyle",
+            "type": "string"
+          },
+          "expirationDate": {
+            "format": "date",
+            "title": "Expirationdate",
+            "type": "string"
+          },
+          "multiplier": {
+            "default": 100,
+            "exclusiveMinimum": 0.0,
+            "title": "Multiplier",
+            "type": "integer"
+          },
+          "optionSymbol": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Optionsymbol",
+            "type": "string"
+          },
+          "right": {
+            "enum": [
+              "call",
+              "put"
+            ],
+            "title": "Right",
+            "type": "string"
+          },
+          "rootSymbol": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rootsymbol"
+          },
+          "settlementStyle": {
+            "default": "physical",
+            "enum": [
+              "physical",
+              "cash"
+            ],
+            "title": "Settlementstyle",
+            "type": "string"
+          },
+          "strikePrice": {
+            "exclusiveMinimum": 0.0,
+            "title": "Strikeprice",
+            "type": "number"
+          },
+          "underlyingSymbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Underlyingsymbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "underlyingSymbol",
+          "optionSymbol",
+          "expirationDate",
+          "strikePrice",
+          "right"
+        ],
+        "title": "OptionContractIdentity",
+        "type": "object"
+      },
+      "OptionDataQualityGateSet": {
+        "additionalProperties": false,
+        "properties": {
+          "maxBidAskWidthPct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxbidaskwidthpct"
+          },
+          "maxQuoteAgeSeconds": {
+            "minimum": 0.0,
+            "title": "Maxquoteageseconds",
+            "type": "integer"
+          },
+          "minOpenInterest": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minopeninterest"
+          },
+          "minVolume": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minvolume"
+          },
+          "rejectStaleChain": {
+            "default": true,
+            "title": "Rejectstalechain",
+            "type": "boolean"
+          },
+          "requireChainCompleteness": {
+            "default": true,
+            "title": "Requirechaincompleteness",
+            "type": "boolean"
+          },
+          "requireFeedMetadata": {
+            "default": true,
+            "title": "Requirefeedmetadata",
+            "type": "boolean"
+          },
+          "requireGreeks": {
+            "default": true,
+            "title": "Requiregreeks",
+            "type": "boolean"
+          },
+          "requireImpliedVolatility": {
+            "default": true,
+            "title": "Requireimpliedvolatility",
+            "type": "boolean"
+          },
+          "requirePaginationCoverage": {
+            "default": true,
+            "title": "Requirepaginationcoverage",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "maxQuoteAgeSeconds"
+        ],
+        "title": "OptionDataQualityGateSet",
+        "type": "object"
+      },
+      "OptionLeg": {
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "$ref": "#/components/schemas/OptionContractIdentity"
+          },
+          "legId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Legid",
+            "type": "string"
+          },
+          "limitPrice": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitprice"
+          },
+          "openClose": {
+            "default": "open",
+            "enum": [
+              "open",
+              "close"
+            ],
+            "title": "Openclose",
+            "type": "string"
+          },
+          "premium": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premium"
+          },
+          "quantity": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "ratio": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Ratio",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "stock",
+              "long_call",
+              "short_call",
+              "long_put",
+              "short_put",
+              "long_wing",
+              "short_body",
+              "underlying_stock",
+              "cash_reserve"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "legId",
+          "contract",
+          "side",
+          "role"
+        ],
+        "title": "OptionLeg",
+        "type": "object"
+      },
+      "OptionLegGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "cashReserved": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cashreserved"
+          },
+          "groupId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Groupid",
+            "type": "string"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/OptionLeg"
+            },
+            "minItems": 1,
+            "title": "Legs",
+            "type": "array"
+          },
+          "openedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openedat"
+          },
+          "stockQuantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stockquantity"
+          },
+          "strategyId": {
+            "enum": [
+              "covered_call",
+              "cash_secured_put",
+              "long_call",
+              "long_put",
+              "protective_put",
+              "collar",
+              "bull_call_spread",
+              "bear_put_spread",
+              "bull_put_spread",
+              "bear_call_spread",
+              "long_straddle",
+              "long_strangle",
+              "iron_condor",
+              "iron_butterfly",
+              "long_butterfly",
+              "calendar_spread",
+              "diagonal_spread",
+              "pmcc",
+              "covered_straddle",
+              "covered_combination",
+              "covered_strangle"
+            ],
+            "title": "Strategyid",
+            "type": "string"
+          },
+          "underlyingSymbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Underlyingsymbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groupId",
+          "strategyId",
+          "underlyingSymbol",
+          "legs"
+        ],
+        "title": "OptionLegGroup",
+        "type": "object"
+      },
+      "OptionLifecycleGateSet": {
+        "additionalProperties": false,
+        "properties": {
+          "blockInsufficientBuyingPowerAtExpiry": {
+            "default": true,
+            "title": "Blockinsufficientbuyingpoweratexpiry",
+            "type": "boolean"
+          },
+          "handleAssignment": {
+            "default": true,
+            "title": "Handleassignment",
+            "type": "boolean"
+          },
+          "handleDoNotExerciseGap": {
+            "default": true,
+            "title": "Handledonotexercisegap",
+            "type": "boolean"
+          },
+          "handleExercise": {
+            "default": true,
+            "title": "Handleexercise",
+            "type": "boolean"
+          },
+          "handleExpiration": {
+            "default": true,
+            "title": "Handleexpiration",
+            "type": "boolean"
+          },
+          "handleForcedLiquidationWindow": {
+            "default": true,
+            "title": "Handleforcedliquidationwindow",
+            "type": "boolean"
+          },
+          "trackPostAssignmentStockCashExposure": {
+            "default": true,
+            "title": "Trackpostassignmentstockcashexposure",
+            "type": "boolean"
+          }
+        },
+        "title": "OptionLifecycleGateSet",
+        "type": "object"
+      },
+      "OptionPayoffProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "breakevens": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Breakevens",
+            "type": "array"
+          },
+          "deltaSign": {
+            "default": "mixed",
+            "enum": [
+              "positive",
+              "negative",
+              "neutral",
+              "mixed",
+              "path_dependent"
+            ],
+            "title": "Deltasign",
+            "type": "string"
+          },
+          "expirationScope": {
+            "default": "final_expiration",
+            "enum": [
+              "final_expiration",
+              "short_leg_expiration",
+              "path_dependent"
+            ],
+            "title": "Expirationscope",
+            "type": "string"
+          },
+          "idealIvEnvironment": {
+            "default": "unknown",
+            "enum": [
+              "cheap",
+              "rich",
+              "neutral",
+              "term_structure",
+              "event_vol",
+              "unknown"
+            ],
+            "title": "Idealivenvironment",
+            "type": "string"
+          },
+          "maxLoss": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxloss"
+          },
+          "maxLossDescription": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxlossdescription"
+          },
+          "maxProfit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxprofit"
+          },
+          "maxProfitDescription": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxprofitdescription"
+          },
+          "profitWindowDescription": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Profitwindowdescription",
+            "type": "string"
+          },
+          "profitWindowLower": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profitwindowlower"
+          },
+          "profitWindowUpper": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profitwindowupper"
+          },
+          "strategyId": {
+            "enum": [
+              "covered_call",
+              "cash_secured_put",
+              "long_call",
+              "long_put",
+              "protective_put",
+              "collar",
+              "bull_call_spread",
+              "bear_put_spread",
+              "bull_put_spread",
+              "bear_call_spread",
+              "long_straddle",
+              "long_strangle",
+              "iron_condor",
+              "iron_butterfly",
+              "long_butterfly",
+              "calendar_spread",
+              "diagonal_spread",
+              "pmcc",
+              "covered_straddle",
+              "covered_combination",
+              "covered_strangle"
+            ],
+            "title": "Strategyid",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/OptionStrategySupportFlags"
+          },
+          "thetaSign": {
+            "default": "mixed",
+            "enum": [
+              "positive",
+              "negative",
+              "neutral",
+              "mixed",
+              "path_dependent"
+            ],
+            "title": "Thetasign",
+            "type": "string"
+          },
+          "vegaSign": {
+            "default": "mixed",
+            "enum": [
+              "positive",
+              "negative",
+              "neutral",
+              "mixed",
+              "path_dependent"
+            ],
+            "title": "Vegasign",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategyId",
+          "profitWindowDescription",
+          "support"
+        ],
+        "title": "OptionPayoffProfile",
+        "type": "object"
+      },
+      "OptionQuoteSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "format": "date-time",
+            "title": "Asof",
+            "type": "string"
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask"
+          },
+          "bid": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bid"
+          },
+          "bidAskWidth": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bidaskwidth"
+          },
+          "bidAskWidthPct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bidaskwidthpct"
+          },
+          "contract": {
+            "$ref": "#/components/schemas/OptionContractIdentity"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "feed": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed"
+          },
+          "gamma": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gamma"
+          },
+          "impliedVolatility": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impliedvolatility"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark"
+          },
+          "mid": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mid"
+          },
+          "openInterest": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openinterest"
+          },
+          "provider": {
+            "default": "alpaca",
+            "enum": [
+              "alpaca",
+              "schwab",
+              "etrade",
+              "other"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "quoteAgeSeconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quoteageseconds"
+          },
+          "rho": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rho"
+          },
+          "snapshotId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Snapshotid",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "theta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theta"
+          },
+          "vega": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vega"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "contract",
+          "asOf"
+        ],
+        "title": "OptionQuoteSnapshot",
+        "type": "object"
+      },
+      "OptionRiskEvaluation": {
+        "additionalProperties": false,
+        "properties": {
+          "approvedForBrokerPreview": {
+            "default": false,
+            "title": "Approvedforbrokerpreview",
+            "type": "boolean"
+          },
+          "approvedForLiveSubmit": {
+            "default": false,
+            "title": "Approvedforlivesubmit",
+            "type": "boolean"
+          },
+          "approvedForResearchBacktest": {
+            "default": false,
+            "title": "Approvedforresearchbacktest",
+            "type": "boolean"
+          },
+          "dataQualityGates": {
+            "$ref": "#/components/schemas/OptionDataQualityGateSet"
+          },
+          "evaluationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Evaluationid",
+            "type": "string"
+          },
+          "gateResults": {
+            "items": {
+              "$ref": "#/components/schemas/OptionRiskGateResult"
+            },
+            "title": "Gateresults",
+            "type": "array"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "title": "Generatedat",
+            "type": "string"
+          },
+          "lifecycleGates": {
+            "$ref": "#/components/schemas/OptionLifecycleGateSet"
+          },
+          "metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "payoff": {
+            "$ref": "#/components/schemas/OptionPayoffProfile"
+          },
+          "riskLimits": {
+            "$ref": "#/components/schemas/OptionRiskLimitSet"
+          },
+          "strategyId": {
+            "enum": [
+              "covered_call",
+              "cash_secured_put",
+              "long_call",
+              "long_put",
+              "protective_put",
+              "collar",
+              "bull_call_spread",
+              "bear_put_spread",
+              "bull_put_spread",
+              "bear_call_spread",
+              "long_straddle",
+              "long_strangle",
+              "iron_condor",
+              "iron_butterfly",
+              "long_butterfly",
+              "calendar_spread",
+              "diagonal_spread",
+              "pmcc",
+              "covered_straddle",
+              "covered_combination",
+              "covered_strangle"
+            ],
+            "title": "Strategyid",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/OptionStrategySupportFlags"
+          }
+        },
+        "required": [
+          "evaluationId",
+          "strategyId",
+          "generatedAt",
+          "support",
+          "payoff",
+          "riskLimits",
+          "dataQualityGates",
+          "lifecycleGates"
+        ],
+        "title": "OptionRiskEvaluation",
+        "type": "object"
+      },
+      "OptionRiskGateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "blocking": {
+            "default": false,
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "limitValue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitvalue"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Message",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "observedValue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observedvalue"
+          },
+          "severity": {
+            "default": "info",
+            "enum": [
+              "info",
+              "warning",
+              "error",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "warning",
+              "fail"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status"
+        ],
+        "title": "OptionRiskGateResult",
+        "type": "object"
+      },
+      "OptionRiskLimitSet": {
+        "additionalProperties": false,
+        "properties": {
+          "maxContractsPerExpiry": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcontractsperexpiry"
+          },
+          "maxContractsPerFamily": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcontractsperfamily"
+          },
+          "maxContractsPerUnderlier": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcontractsperunderlier"
+          },
+          "maxDefinedMaxLoss": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxdefinedmaxloss"
+          },
+          "maxExpirationBucketConcentrationPct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxexpirationbucketconcentrationpct"
+          },
+          "maxGrossOptionNotional": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxgrossoptionnotional"
+          },
+          "maxPremiumAtRisk": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxpremiumatrisk"
+          },
+          "maxShortGammaConcentrationPct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxshortgammaconcentrationpct"
+          },
+          "maxUnderlierDeltaEquivalentExposure": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxunderlierdeltaequivalentexposure"
+          }
+        },
+        "title": "OptionRiskLimitSet",
+        "type": "object"
+      },
+      "OptionStrategyConfigModel": {
+        "properties": {
+          "chainSnapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionChainSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataQualityGates": {
+            "$ref": "#/components/schemas/OptionDataQualityGateSet"
+          },
+          "legGroup": {
+            "$ref": "#/components/schemas/OptionLegGroup"
+          },
+          "lifecycleGates": {
+            "$ref": "#/components/schemas/OptionLifecycleGateSet"
+          },
+          "payoffGridPrices": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Payoffgridprices",
+            "type": "array"
+          },
+          "riskLimits": {
+            "$ref": "#/components/schemas/OptionRiskLimitSet"
+          },
+          "stockBasis": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stockbasis"
+          }
+        },
+        "required": [
+          "legGroup"
+        ],
+        "title": "OptionStrategyConfigModel",
+        "type": "object"
+      },
+      "OptionStrategyExclusion": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "stage": {
+            "default": "out_of_v1",
+            "enum": [
+              "core_research",
+              "experimental_research",
+              "specified_blocked",
+              "out_of_v1"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "strategyId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategyid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategyId",
+          "reason"
+        ],
+        "title": "OptionStrategyExclusion",
+        "type": "object"
+      },
+      "OptionStrategyLadderResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/OptionStrategyExclusion"
+            },
+            "title": "Exclusions",
+            "type": "array"
+          },
+          "generatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generatedat"
+          },
+          "ladderVersion": {
+            "default": "options-ladder-v1",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Ladderversion",
+            "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/OptionStrategyTemplate"
+            },
+            "minItems": 1,
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates"
+        ],
+        "title": "OptionStrategyLadderResponse",
+        "type": "object"
+      },
+      "OptionStrategySupportFlags": {
+        "additionalProperties": false,
+        "properties": {
+          "blockedReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockedreason"
+          },
+          "brokerPreviewSupported": {
+            "default": false,
+            "title": "Brokerpreviewsupported",
+            "type": "boolean"
+          },
+          "liveSubmitSupported": {
+            "default": false,
+            "title": "Livesubmitsupported",
+            "type": "boolean"
+          },
+          "researchBacktestSupported": {
+            "default": false,
+            "title": "Researchbacktestsupported",
+            "type": "boolean"
+          }
+        },
+        "title": "OptionStrategySupportFlags",
+        "type": "object"
+      },
+      "OptionStrategyTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "approvalLevel": {
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Approvallevel",
+            "type": "integer"
+          },
+          "definedRisk": {
+            "default": true,
+            "title": "Definedrisk",
+            "type": "boolean"
+          },
+          "displayName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Displayname",
+            "type": "string"
+          },
+          "lifecycleModelRequired": {
+            "default": false,
+            "title": "Lifecyclemodelrequired",
+            "type": "boolean"
+          },
+          "maxLegs": {
+            "minimum": 1.0,
+            "title": "Maxlegs",
+            "type": "integer"
+          },
+          "minLegs": {
+            "minimum": 1.0,
+            "title": "Minlegs",
+            "type": "integer"
+          },
+          "netPremiumDirection": {
+            "default": "zero_or_variable",
+            "enum": [
+              "debit",
+              "credit",
+              "zero_or_variable",
+              "path_dependent"
+            ],
+            "title": "Netpremiumdirection",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "payoffFamily": {
+            "enum": [
+              "stock_overlay_income",
+              "outright_directional",
+              "vertical_spread",
+              "time_spread",
+              "volatility",
+              "hedge",
+              "stock_overlay_hedge",
+              "aggressive_income"
+            ],
+            "title": "Payofffamily",
+            "type": "string"
+          },
+          "requiredLegRoles": {
+            "items": {
+              "enum": [
+                "stock",
+                "long_call",
+                "short_call",
+                "long_put",
+                "short_put",
+                "long_wing",
+                "short_body",
+                "underlying_stock",
+                "cash_reserve"
+              ],
+              "type": "string"
+            },
+            "title": "Requiredlegroles",
+            "type": "array"
+          },
+          "requiresCashSecuring": {
+            "default": false,
+            "title": "Requirescashsecuring",
+            "type": "boolean"
+          },
+          "requiresStockPosition": {
+            "default": false,
+            "title": "Requiresstockposition",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "core_research",
+              "experimental_research",
+              "specified_blocked",
+              "out_of_v1"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "strategyId": {
+            "enum": [
+              "covered_call",
+              "cash_secured_put",
+              "long_call",
+              "long_put",
+              "protective_put",
+              "collar",
+              "bull_call_spread",
+              "bear_put_spread",
+              "bull_put_spread",
+              "bear_call_spread",
+              "long_straddle",
+              "long_strangle",
+              "iron_condor",
+              "iron_butterfly",
+              "long_butterfly",
+              "calendar_spread",
+              "diagonal_spread",
+              "pmcc",
+              "covered_straddle",
+              "covered_combination",
+              "covered_strangle"
+            ],
+            "title": "Strategyid",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/OptionStrategySupportFlags"
+          },
+          "usesStockOverlay": {
+            "default": false,
+            "title": "Usesstockoverlay",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "strategyId",
+          "displayName",
+          "payoffFamily",
+          "stage",
+          "approvalLevel",
+          "minLegs",
+          "maxLegs",
+          "support",
+          "summary"
+        ],
+        "title": "OptionStrategyTemplate",
+        "type": "object"
+      },
+      "OptionStrategyUpsertRequest": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/OptionStrategyConfigModel"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "intendedUse": {
+            "default": "research",
+            "enum": [
+              "research",
+              "validation",
+              "production_candidate"
+            ],
+            "title": "Intendeduse",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "draft",
+              "active",
+              "deprecated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thesis": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Thesis",
+            "type": "string"
+          },
+          "whatToMonitor": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Whattomonitor",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "config"
+        ],
+        "title": "OptionStrategyUpsertRequest",
+        "type": "object"
+      },
+      "OptionStrategyValidationRequest": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/OptionStrategyConfigModel"
+          },
+          "intendedUse": {
+            "default": "research",
+            "enum": [
+              "research",
+              "validation",
+              "production_candidate"
+            ],
+            "title": "Intendeduse",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "title": "OptionStrategyValidationRequest",
+        "type": "object"
+      },
+      "OptionStrategyValidationResponse": {
+        "properties": {
+          "blockReasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockreasons",
+            "type": "array"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "brokerPreviewSupported": {
+            "default": false,
+            "title": "Brokerpreviewsupported",
+            "type": "boolean"
+          },
+          "liveSubmitSupported": {
+            "default": false,
+            "title": "Livesubmitsupported",
+            "type": "boolean"
+          },
+          "researchOnly": {
+            "default": true,
+            "title": "Researchonly",
+            "type": "boolean"
+          },
+          "riskEvaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionRiskEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/OptionStrategyTemplate"
+          }
+        },
+        "required": [
+          "strategy",
+          "blocked"
+        ],
+        "title": "OptionStrategyValidationResponse",
+        "type": "object"
+      },
       "PauseBrokerSyncRequest": {
         "additionalProperties": false,
         "properties": {
@@ -18561,6 +20416,18 @@
             ],
             "title": "Approval Readiness"
           },
+          "assignment_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Event Count"
+          },
           "avg_gross_exposure": {
             "anyOf": [
               {
@@ -18638,6 +20505,18 @@
             ],
             "title": "Calmar Ratio"
           },
+          "chain_staleness_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain Staleness Seconds"
+          },
           "closed_positions": {
             "anyOf": [
               {
@@ -18707,6 +20586,18 @@
             ],
             "title": "Execution Model Quality"
           },
+          "exercise_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exercise Event Count"
+          },
           "expectancy_pnl": {
             "anyOf": [
               {
@@ -18729,6 +20620,18 @@
             ],
             "title": "Expectancy Return"
           },
+          "expiry_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry Event Count"
+          },
           "final_equity": {
             "anyOf": [
               {
@@ -18739,6 +20642,18 @@
               }
             ],
             "title": "Final Equity"
+          },
+          "greeks_missing_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Greeks Missing Count"
           },
           "gross_annualized_return": {
             "anyOf": [
@@ -18816,6 +20731,81 @@
               }
             ]
           },
+          "option_backtest_model_quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "specified_only",
+                  "fixture_backed",
+                  "chain_backed",
+                  "lifecycle_backed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Backtest Model Quality"
+          },
+          "option_chain_snapshot_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Chain Snapshot Count"
+          },
+          "option_quote_missing_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Quote Missing Count"
+          },
+          "option_strategy_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "covered_call",
+                  "cash_secured_put",
+                  "long_call",
+                  "long_put",
+                  "protective_put",
+                  "collar",
+                  "bull_call_spread",
+                  "bear_put_spread",
+                  "bull_put_spread",
+                  "bear_call_spread",
+                  "long_straddle",
+                  "long_strangle",
+                  "iron_condor",
+                  "iron_butterfly",
+                  "long_butterfly",
+                  "calendar_spread",
+                  "diagonal_spread",
+                  "pmcc",
+                  "covered_straddle",
+                  "covered_combination",
+                  "covered_strangle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Strategy Id"
+          },
           "payoff_ratio": {
             "anyOf": [
               {
@@ -18865,6 +20855,18 @@
               }
             ],
             "title": "Research Integrity Status"
+          },
+          "research_only_block_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Only Block Count"
           },
           "run_id": {
             "anyOf": [
@@ -18975,6 +20977,18 @@
               }
             ],
             "title": "Trades"
+          },
+          "wide_spread_reject_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wide Spread Reject Count"
           },
           "winning_positions": {
             "anyOf": [
@@ -21303,6 +23317,22 @@
             "title": "Cansubmitsandbox",
             "type": "boolean"
           },
+          "optionApprovalLevel": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optionapprovallevel"
+          },
           "readOnly": {
             "default": true,
             "title": "Readonly",
@@ -21336,6 +23366,26 @@
           "supportsNotionalOrders": {
             "default": false,
             "title": "Supportsnotionalorders",
+            "type": "boolean"
+          },
+          "supportsOptionChains": {
+            "default": false,
+            "title": "Supportsoptionchains",
+            "type": "boolean"
+          },
+          "supportsOptionExercise": {
+            "default": false,
+            "title": "Supportsoptionexercise",
+            "type": "boolean"
+          },
+          "supportsOptionGreeks": {
+            "default": false,
+            "title": "Supportsoptiongreeks",
+            "type": "boolean"
+          },
+          "supportsOptionMultiLegOrders": {
+            "default": false,
+            "title": "Supportsoptionmultilegorders",
             "type": "boolean"
           },
           "supportsOptions": {
@@ -22073,6 +24123,47 @@
             ],
             "title": "Notional"
           },
+          "optionLegs": {
+            "items": {
+              "$ref": "#/components/schemas/OptionLeg"
+            },
+            "title": "Optionlegs",
+            "type": "array"
+          },
+          "optionStrategyId": {
+            "anyOf": [
+              {
+                "enum": [
+                  "covered_call",
+                  "cash_secured_put",
+                  "long_call",
+                  "long_put",
+                  "protective_put",
+                  "collar",
+                  "bull_call_spread",
+                  "bear_put_spread",
+                  "bull_put_spread",
+                  "bear_call_spread",
+                  "long_straddle",
+                  "long_strangle",
+                  "iron_condor",
+                  "iron_butterfly",
+                  "long_butterfly",
+                  "calendar_spread",
+                  "diagonal_spread",
+                  "pmcc",
+                  "covered_straddle",
+                  "covered_combination",
+                  "covered_strangle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optionstrategyid"
+          },
           "orderId": {
             "maxLength": 128,
             "minLength": 1,
@@ -22491,6 +24582,47 @@
             ],
             "title": "Notional"
           },
+          "optionLegs": {
+            "items": {
+              "$ref": "#/components/schemas/OptionLeg"
+            },
+            "title": "Optionlegs",
+            "type": "array"
+          },
+          "optionStrategyId": {
+            "anyOf": [
+              {
+                "enum": [
+                  "covered_call",
+                  "cash_secured_put",
+                  "long_call",
+                  "long_put",
+                  "protective_put",
+                  "collar",
+                  "bull_call_spread",
+                  "bear_put_spread",
+                  "bull_put_spread",
+                  "bear_call_spread",
+                  "long_straddle",
+                  "long_strangle",
+                  "iron_condor",
+                  "iron_butterfly",
+                  "long_butterfly",
+                  "calendar_spread",
+                  "diagonal_spread",
+                  "pmcc",
+                  "covered_straddle",
+                  "covered_combination",
+                  "covered_strangle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optionstrategyid"
+          },
           "orderHash": {
             "anyOf": [
               {
@@ -22752,6 +24884,47 @@
               }
             ],
             "title": "Notional"
+          },
+          "optionLegs": {
+            "items": {
+              "$ref": "#/components/schemas/OptionLeg"
+            },
+            "title": "Optionlegs",
+            "type": "array"
+          },
+          "optionStrategyId": {
+            "anyOf": [
+              {
+                "enum": [
+                  "covered_call",
+                  "cash_secured_put",
+                  "long_call",
+                  "long_put",
+                  "protective_put",
+                  "collar",
+                  "bull_call_spread",
+                  "bear_put_spread",
+                  "bull_put_spread",
+                  "bear_call_spread",
+                  "long_straddle",
+                  "long_strangle",
+                  "iron_condor",
+                  "iron_butterfly",
+                  "long_butterfly",
+                  "calendar_spread",
+                  "diagonal_spread",
+                  "pmcc",
+                  "covered_straddle",
+                  "covered_combination",
+                  "covered_strangle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optionstrategyid"
           },
           "orderType": {
             "enum": [
@@ -23437,6 +25610,36 @@
             "title": "Allowedassetclasses",
             "type": "array"
           },
+          "allowedOptionStrategies": {
+            "items": {
+              "enum": [
+                "covered_call",
+                "cash_secured_put",
+                "long_call",
+                "long_put",
+                "protective_put",
+                "collar",
+                "bull_call_spread",
+                "bear_put_spread",
+                "bull_put_spread",
+                "bear_call_spread",
+                "long_straddle",
+                "long_strangle",
+                "iron_condor",
+                "iron_butterfly",
+                "long_butterfly",
+                "calendar_spread",
+                "diagonal_spread",
+                "pmcc",
+                "covered_straddle",
+                "covered_combination",
+                "covered_strangle"
+              ],
+              "type": "string"
+            },
+            "title": "Allowedoptionstrategies",
+            "type": "array"
+          },
           "allowedOrderTypes": {
             "items": {
               "enum": [
@@ -23449,6 +25652,11 @@
             },
             "title": "Allowedordertypes",
             "type": "array"
+          },
+          "liveOptionSubmitAllowed": {
+            "default": false,
+            "title": "Liveoptionsubmitallowed",
+            "type": "boolean"
           },
           "liveTradingAllowed": {
             "default": false,
@@ -23477,6 +25685,42 @@
               }
             ],
             "title": "Maxdailynotional"
+          },
+          "maxDefinedOptionLoss": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxdefinedoptionloss"
+          },
+          "maxOptionContracts": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxoptioncontracts"
+          },
+          "maxOptionPremiumAtRisk": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxoptionpremiumatrisk"
           },
           "maxOrderNotional": {
             "anyOf": [
@@ -32302,6 +34546,287 @@
         "summary": "Get Notification Status",
         "tags": [
           "Notifications"
+        ]
+      }
+    },
+    "/api/option-strategies/": {
+      "get": {
+        "operationId": "list_option_strategies_api_option_strategies__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Option Strategies Api Option Strategies  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Option Strategies",
+        "tags": [
+          "Option Strategies"
+        ]
+      },
+      "post": {
+        "operationId": "save_option_strategy_api_option_strategies__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptionStrategyUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Option Strategy Api Option Strategies  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Option Strategy",
+        "tags": [
+          "Option Strategies"
+        ]
+      }
+    },
+    "/api/option-strategies/approval-audit/events": {
+      "get": {
+        "operationId": "list_option_strategy_approval_events_api_option_strategies_approval_audit_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "strategyName",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategyname"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Option Strategy Approval Events Api Option Strategies Approval Audit Events Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Option Strategy Approval Events",
+        "tags": [
+          "Option Strategies"
+        ]
+      }
+    },
+    "/api/option-strategies/ladder": {
+      "get": {
+        "operationId": "get_option_strategy_ladder_api_option_strategies_ladder_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionStrategyLadderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Option Strategy Ladder",
+        "tags": [
+          "Option Strategies"
+        ]
+      }
+    },
+    "/api/option-strategies/validation": {
+      "post": {
+        "operationId": "validate_option_strategy_api_option_strategies_validation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptionStrategyValidationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionStrategyValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Option Strategy",
+        "tags": [
+          "Option Strategies"
+        ]
+      }
+    },
+    "/api/option-strategies/{name}": {
+      "delete": {
+        "operationId": "archive_option_strategy_api_option_strategies__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Archive Option Strategy Api Option Strategies  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Option Strategy",
+        "tags": [
+          "Option Strategies"
+        ]
+      }
+    },
+    "/api/option-strategies/{name}/detail": {
+      "get": {
+        "operationId": "get_option_strategy_detail_api_option_strategies__name__detail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Option Strategy Detail Api Option Strategies  Name  Detail Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Option Strategy Detail",
+        "tags": [
+          "Option Strategies"
         ]
       }
     },

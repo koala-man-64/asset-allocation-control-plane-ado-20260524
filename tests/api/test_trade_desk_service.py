@@ -272,6 +272,35 @@ def test_trade_desk_preview_enforces_trading_policy_opening_order_limits() -> No
     }.issubset(_risk_codes(response.riskChecks))
 
 
+def test_trade_desk_blocks_option_orders_even_when_account_policy_allows_options() -> None:
+    repo = FakeTradeDeskRepository(_account())
+    configuration = _configuration(BrokerTradingPolicy(allowedSides=["long"], allowedAssetClasses=["option"]))
+    service = TradeDeskService(
+        repo,
+        TradeDeskSettings(paper_execution_enabled=True, simulated_execution_enabled=True),
+        configuration_repository=FakeConfigurationRepository(configuration),
+    )
+
+    response = service.preview_order(
+        "acct-paper",
+        TradeOrderPreviewRequest(
+            accountId="acct-paper",
+            environment="paper",
+            clientRequestId="client-option-research-only",
+            symbol="AAPL260117C00190000",
+            side="buy",
+            orderType="limit",
+            assetClass="option",
+            quantity=1,
+            limitPrice=5.25,
+        ),
+        actor="desk@example.com",
+    )
+
+    assert response.blocked is True
+    assert "option_research_only" in _risk_codes(response.riskChecks)
+
+
 def test_trade_desk_place_blocks_stale_confirmation_token() -> None:
     repo = FakeTradeDeskRepository(_account())
     configuration = _configuration(BrokerTradingPolicy(requireOrderConfirmation=True, allowedSides=["long"]))

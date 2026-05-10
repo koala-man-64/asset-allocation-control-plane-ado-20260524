@@ -788,3 +788,29 @@ def test_reusable_config_library_schema_repair_migration_is_idempotent() -> None
     assert "UPDATE core.exit_rule_set_revisions SET status = 'active' WHERE status = 'published';" in text
     assert "CREATE INDEX IF NOT EXISTS idx_core_exit_rule_sets_updated_at" in text
     assert "GRANT SELECT ON TABLE core.exit_rule_sets TO backtest_service;" in text
+
+
+def test_option_strategy_configuration_library_migration_is_idempotent() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0052_option_strategy_configuration_library.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    for table in [
+        "core.option_strategy_configs",
+        "core.option_strategy_config_revisions",
+        "core.option_strategy_approval_audit",
+    ]:
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in text
+
+    assert "PRIMARY KEY (strategy_name, version)" in text
+    assert "CREATE INDEX IF NOT EXISTS idx_core_option_strategy_configs_updated_at" in text
+    assert "CREATE INDEX IF NOT EXISTS idx_core_option_strategy_approval_audit_name_created" in text
+    assert "GRANT SELECT ON TABLE core.option_strategy_configs TO backtest_service;" in text
+    assert "GRANT SELECT ON TABLE core.option_strategy_approval_audit TO backtest_service;" in text

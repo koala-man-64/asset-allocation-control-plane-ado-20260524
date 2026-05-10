@@ -13,7 +13,7 @@ import pytest
 
 _SHARED_PINS = {
     "asset-allocation-contracts": "3.16.0",
-    "asset-allocation-runtime-common": "3.7.1",
+    "asset-allocation-runtime-common": "3.8.0",
 }
 
 
@@ -164,7 +164,7 @@ def test_shared_dependency_guard_rejects_mismatch_before_app_import(monkeypatch)
         monkeypatch,
         {
             "asset-allocation-contracts": "3.11.0",
-        "asset-allocation-runtime-common": "3.7.1",
+        "asset-allocation-runtime-common": "3.8.0",
         },
     )
     imported_app = False
@@ -184,7 +184,7 @@ def test_shared_dependency_guard_rejects_mismatch_before_app_import(monkeypatch)
     message = str(exc_info.value)
     assert "asset-allocation-contracts: required 3.16.0, installed 3.11.0" in message
     assert "python -m pip install asset-allocation-contracts==3.16.0" in message
-    assert "asset-allocation-runtime-common==3.7.1 --no-deps" in message
+    assert "asset-allocation-runtime-common==3.8.0 --no-deps" in message
     assert imported_app is False
 
 

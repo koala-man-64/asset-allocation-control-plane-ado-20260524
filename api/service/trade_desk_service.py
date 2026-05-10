@@ -440,6 +440,22 @@ class TradeDeskService:
             checks.append(
                 self._fail_check("fractional_quantity_support", "Fractional quantity", "Account does not support fractional quantities.")
             )
+        if payload.assetClass == "option":
+            checks.append(
+                self._fail_check(
+                    "option_research_only",
+                    "Options research-only gate",
+                    "Options are research-only in v1; paper and live order submission are blocked.",
+                )
+            )
+            if payload.notional is not None:
+                checks.append(
+                    self._fail_check(
+                        "option_notional_order_support",
+                        "Option notional orders",
+                        "Options contracts require whole-contract quantity; notional option orders are blocked.",
+                    )
+                )
         checks.extend(self._freshness_checks(account.freshness))
         estimated_notional = self._estimated_notional(payload)
         if estimated_notional is not None:

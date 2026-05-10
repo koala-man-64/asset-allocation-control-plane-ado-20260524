@@ -31,6 +31,7 @@ from api.endpoints import (
     kalshi,
     massive,
     notifications,
+    options,
     portfolio_internal,
     portfolios,
     postgres,
@@ -664,6 +665,7 @@ def create_app() -> FastAPI:
         app.include_router(portfolios.router, prefix=api_prefix, tags=["Portfolios"])
         app.include_router(trade_desk.router, prefix=api_prefix, tags=["Trade Desk"])
         app.include_router(notifications.router, prefix=api_prefix, tags=["Notifications"])
+        app.include_router(options.router, prefix=f"{api_prefix}/option-strategies", tags=["Option Strategies"])
         app.include_router(rankings.router, prefix=f"{api_prefix}/rankings", tags=["Rankings"])
         app.include_router(regimes.router, prefix=f"{api_prefix}/regimes", tags=["Regimes"])
         app.include_router(backtests.router, prefix=f"{api_prefix}/backtests", tags=["Backtests"])

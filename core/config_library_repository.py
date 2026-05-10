@@ -59,12 +59,21 @@ REBALANCE_POLICY_FAMILY = ConfigFamily(
     strategy_name_field=None,
     component_ref_field="rebalance",
 )
+OPTION_STRATEGY_FAMILY = ConfigFamily(
+    key="optionStrategy",
+    table="core.option_strategy_configs",
+    revision_table="core.option_strategy_config_revisions",
+    revision_name_column="strategy_name",
+    strategy_name_field=None,
+    component_ref_field="optionStrategy",
+)
 
 FAMILIES_BY_KEY = {
     REGIME_POLICY_FAMILY.key: REGIME_POLICY_FAMILY,
     RISK_POLICY_FAMILY.key: RISK_POLICY_FAMILY,
     EXIT_RULE_SET_FAMILY.key: EXIT_RULE_SET_FAMILY,
     REBALANCE_POLICY_FAMILY.key: REBALANCE_POLICY_FAMILY,
+    OPTION_STRATEGY_FAMILY.key: OPTION_STRATEGY_FAMILY,
 }
 
 
