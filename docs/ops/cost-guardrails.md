@@ -57,6 +57,7 @@ The Azure DevOps `infra-shared-prod` pipeline generates its deployment parameter
 
 - Azure Cost Management budgets can be filtered by meter category and resource group, so those alerts are split the way requested.
 - Azure cost anomaly alerts are subscription-scoped. The repo deploys a single anomaly alert for the subscription because Azure does not expose meter-category-scoped anomaly alerts.
+- Azure Cost Management scheduled action resource names and display names are limited to 25 characters; the default anomaly alert uses `aa-cost-anomaly`.
 - Native Cost Management budgets and anomaly alerts do not add Azure monitoring charges by themselves. Separate Azure Monitor action groups or downstream automation can add cost.
 
 ## Verification

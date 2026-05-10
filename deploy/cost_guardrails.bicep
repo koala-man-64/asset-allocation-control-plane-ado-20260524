@@ -22,7 +22,8 @@ param budgetDefinitions array
 param anomalyAlertEnabled bool = true
 
 @description('Scheduled action resource name for the anomaly alert.')
-param anomalyAlertName string = 'asset-allocation-cost-anomaly'
+@maxLength(25)
+param anomalyAlertName string = 'aa-cost-anomaly'
 
 @description('Display name for the anomaly alert.')
 @maxLength(25)

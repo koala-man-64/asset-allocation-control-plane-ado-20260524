@@ -655,12 +655,14 @@ def test_cost_guardrails_parameter_builder_rejects_end_date_before_start_date() 
         raise AssertionError("Expected inverted cost guardrail date window to be rejected.")
 
 
-def test_cost_guardrails_bicep_uses_valid_scheduled_action_display_name() -> None:
+def test_cost_guardrails_bicep_uses_valid_scheduled_action_names() -> None:
     repo_root = _repo_root()
     bicep = repo_root / "deploy" / "cost_guardrails.bicep"
     text = bicep.read_text(encoding="utf-8")
 
-    assert "@maxLength(25)" in text
+    assert "@maxLength(25)\nparam anomalyAlertName string = 'aa-cost-anomaly'" in text
+    assert len("aa-cost-anomaly") <= 25
+    assert "@maxLength(25)\nparam anomalyAlertDisplayName string = 'AA Cost Anomaly'" in text
     assert "param anomalyAlertDisplayName string = 'AA Cost Anomaly'" in text
     assert len("AA Cost Anomaly") <= 25
 
