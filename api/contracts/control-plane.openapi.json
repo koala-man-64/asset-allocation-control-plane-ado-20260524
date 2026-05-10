@@ -34534,6 +34534,9 @@
             },
             "description": "Successful Response"
           },
+          "204": {
+            "description": "No Content"
+          },
           "422": {
             "content": {
               "application/json": {

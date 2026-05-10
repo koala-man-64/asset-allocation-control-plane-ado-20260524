@@ -29,6 +29,8 @@ class _FakeClient:
         self.accounts_response = {"AccountListResponse": {"accounts": []}}
         self.balance_response = {"BalanceResponse": {"accountId": "1"}}
         self.portfolio_response = {"PortfolioResponse": {"AccountPortfolio": []}}
+        self.orders_request = None
+        self.orders_response = {"OrdersResponse": {"Order": []}}
         self.transactions_response = {"TransactionDetailsResponse": {"Transaction": []}}
         self.transaction_detail_response = {"TransactionDetailsResponse": {"transactionId": "123"}}
         self.renew_calls = 0
@@ -92,6 +94,12 @@ class _FakeClient:
         assert access_token_secret == "access-secret"
         self.portfolio_request = {"account_key": account_key, "params": params}
         return self.portfolio_response
+
+    def list_orders(self, *, access_token: str, access_token_secret: str, account_key: str, params=None):
+        assert access_token == "access-token"
+        assert access_token_secret == "access-secret"
+        self.orders_request = {"account_key": account_key, "params": params}
+        return self.orders_response
 
     def list_transactions(
         self,
@@ -471,6 +479,31 @@ def test_gateway_portfolio_returns_none_when_broker_has_no_content(monkeypatch: 
 
     assert payload is None
     assert client.portfolio_request == {"account_key": "acct-key", "params": None}
+
+
+def test_gateway_list_orders_returns_none_when_broker_has_no_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 4, 19, 18, 0, tzinfo=UTC)
+    monkeypatch.setattr(etrade_gateway_module, "_utc_now", lambda: now)
+
+    gateway, client = _gateway()
+    client.orders_response = None
+    _seed_session(
+        gateway,
+        now=now,
+        expires_at=now + timedelta(hours=3),
+        last_activity_at=now - timedelta(minutes=5),
+    )
+
+    payload = gateway.list_orders(
+        environment="sandbox",
+        account_key="acct-key",
+        subject="user-123",
+        status="open",
+    )
+
+    assert payload is None
+    assert client.orders_request == {"account_key": "acct-key", "params": {"status": "OPEN"}}
+    assert gateway._sessions["sandbox"].last_activity_at == now
 
 
 def test_gateway_list_transactions_formats_filters_and_group(monkeypatch: pytest.MonkeyPatch) -> None:

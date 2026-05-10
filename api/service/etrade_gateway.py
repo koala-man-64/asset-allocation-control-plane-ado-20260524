@@ -554,7 +554,7 @@ class ETradeGateway:
         security_type: Optional[str] = None,
         transaction_type: Optional[str] = None,
         market_session: Optional[str] = None,
-    ) -> dict[str, Any]:
+    ) -> Optional[dict[str, Any]]:
         env = _normalize_environment(environment)
         params: dict[str, Any] = {}
         if count is not None:
@@ -576,7 +576,7 @@ class ETradeGateway:
         if market_session:
             params["marketSession"] = str(market_session).strip().upper()
 
-        return self._execute_read(
+        return self._execute_optional_read(
             environment=env,
             operation="orders",
             subject=subject,
