@@ -3,6 +3,15 @@ name: control-plane-release-$(Date:yyyyMMdd)$(Rev:.r)
 trigger: none
 pr: none
 
+resources:
+  pipelines:
+    - pipeline: controlPlaneCi
+      source: asset-allocation-control-plane-ci
+      trigger:
+        branches:
+          include:
+            - main
+
 pool:
   vmImage: ubuntu-latest
 

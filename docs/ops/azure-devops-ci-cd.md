@@ -6,7 +6,7 @@ Control-plane owns the production API image, shared Azure infrastructure pipelin
 
 - `azure-pipelines/ci.yml`: PR and `main` ruff, pytest, and Docker API image build.
 - `azure-pipelines/security.yml`: PR, `main`, and weekly dependency audit.
-- `azure-pipelines/release.yml`: gated ACR release to `prod-acr-release`, publishing `control-plane-release`.
+- `azure-pipelines/release.yml`: CI-triggered ACR release to `prod-acr-release`, publishing `control-plane-release`.
 - `azure-pipelines/deploy-prod.yml`: release-triggered production deploy gated by `prod-control-plane`.
 - `azure-pipelines/infra-shared-prod.yml`: manual shared infrastructure deployment gated by `prod-infra`.
 
@@ -52,3 +52,5 @@ Use `-ProvisionAzureResources -CreatePipelines` when running the finalize script
 ## Release and Deploy Contract
 
 Release publishes an immutable image digest in `release-manifest.json`. Deploy pipelines read the manifest, deploy by digest, capture the previous image, verify the live image digest, run health checks, and publish deployment evidence.
+
+Control-plane release is driven only by the `asset-allocation-control-plane-ci` pipeline resource after successful `main` CI. Production deploy is driven by the `asset-allocation-control-plane-release` resource.
