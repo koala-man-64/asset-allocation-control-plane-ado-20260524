@@ -35,6 +35,11 @@ def test_azure_ci_and_release_run_tests_in_local_test_mode() -> None:
         assert "ALPHA_VANTAGE_API_KEY: test" in text
         assert "MASSIVE_API_KEY: test" in text
 
+    assert "export API_AUTH_SESSION_MODE=bearer" in release
+    assert "export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false" in release
+    assert "unset UI_AUTH_PROVIDER" in release
+    assert "unset UI_SHARED_PASSWORD_HASH" in release
+
 
 def test_azure_ci_and_release_use_bounded_control_plane_validation() -> None:
     ci = read("azure-pipelines/ci.yml")
