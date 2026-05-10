@@ -86,3 +86,26 @@ def test_gateway_logs_trade_audit_entries(caplog: pytest.LogCaptureFixture, monk
 
     assert payload["id"] == "order-1"
     assert any("Alpaca trade audit" in record.message for record in caplog.records)
+
+
+def test_gateway_routes_account_activities(monkeypatch: pytest.MonkeyPatch) -> None:
+    gateway = AlpacaGateway(_settings_with_paper_only())
+
+    class _FakeClient:
+        last_request_id = "req-activities"
+
+        def list_activities(self, **kwargs):
+            return [{"id": "act-1", "activity_type": "FILL", "kwargs": kwargs}]
+
+    monkeypatch.setattr(gateway, "_client_for", lambda environment: _FakeClient())
+
+    payload = gateway.list_activities(
+        environment="paper",
+        subject="user-123",
+        activity_types=["FILL"],
+        page_size=50,
+    )
+
+    assert payload[0]["id"] == "act-1"
+    assert payload[0]["kwargs"]["activity_types"] == ["FILL"]
+    assert payload[0]["kwargs"]["page_size"] == 50

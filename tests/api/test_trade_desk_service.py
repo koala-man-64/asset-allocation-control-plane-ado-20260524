@@ -9,10 +9,12 @@ from asset_allocation_contracts.trade_desk import (
     TradeAccountSummary,
     TradeCapabilityFlags,
     TradeDataFreshness,
+    TradeOrderCancelRequest,
     TradeOrderPlaceRequest,
     TradeOrderPreviewRequest,
 )
 
+from alpaca import AlpacaAmbiguousWriteError
 from api.service.settings import TradeDeskSettings
 from api.service.trade_desk_service import TradeDeskError, TradeDeskService
 from core.trade_desk_repository import IdempotencyRecord, TradeAccountRecord, stable_hash
@@ -75,7 +77,7 @@ class FakeTradeDeskRepository:
         self.account = account
         self.saved_orders = []
         self.saved_audit_events = []
-        self.idempotency: IdempotencyRecord | None = None
+        self.idempotency: dict[tuple[str, str], IdempotencyRecord] = {}
 
     def get_account_record(self, account_id: str):
         if account_id != self.account.accountId:
@@ -100,7 +102,7 @@ class FakeTradeDeskRepository:
         )
 
     def get_idempotency(self, account_id: str, action: str, idempotency_key: str):
-        return self.idempotency
+        return self.idempotency.get((action, idempotency_key))
 
     def save_idempotency(
         self,
@@ -113,7 +115,10 @@ class FakeTradeDeskRepository:
         response_payload,
         provider_order_id: str | None,
     ):
-        self.idempotency = IdempotencyRecord(requestHash=request_hash, responsePayload=response_payload)
+        self.idempotency[(action, idempotency_key)] = IdempotencyRecord(
+            requestHash=request_hash,
+            responsePayload=response_payload,
+        )
 
     def save_audit_event(self, event):
         self.saved_audit_events.append(event)
@@ -128,6 +133,31 @@ class FakeConfigurationRepository:
 
     def get_configuration(self, account_id: str) -> BrokerAccountConfiguration | None:
         return self.configuration
+
+
+class FakeAlpacaGateway:
+    def __init__(self, *, ambiguous_submit: bool = False, ambiguous_cancel: bool = False) -> None:
+        self.ambiguous_submit = ambiguous_submit
+        self.ambiguous_cancel = ambiguous_cancel
+        self.submit_calls: list[dict] = []
+        self.cancel_calls: list[dict] = []
+
+    def submit_order(self, *, environment: str, order: dict, subject: str | None):
+        self.submit_calls.append({"environment": environment, "order": order, "subject": subject})
+        if self.ambiguous_submit:
+            raise AlpacaAmbiguousWriteError("submit timeout")
+        return {
+            "id": "alpaca-order-1",
+            "client_order_id": order["client_order_id"],
+            "status": "new",
+            "symbol": order["symbol"],
+        }
+
+    def cancel_order(self, *, environment: str, order_id: str, subject: str | None):
+        self.cancel_calls.append({"environment": environment, "order_id": order_id, "subject": subject})
+        if self.ambiguous_cancel:
+            raise AlpacaAmbiguousWriteError("cancel timeout")
+        return {"canceled": True, "order_id": order_id}
 
 
 def test_trade_desk_preview_returns_blocking_risk_checks_for_stale_data() -> None:
@@ -162,9 +192,11 @@ def test_trade_desk_preview_returns_blocking_risk_checks_for_stale_data() -> Non
 
 def test_trade_desk_place_persists_and_replays_idempotent_response() -> None:
     repo = FakeTradeDeskRepository(_account())
+    gateway = FakeAlpacaGateway()
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True, simulated_execution_enabled=True),
+        TradeDeskSettings(paper_execution_enabled=True),
+        alpaca_gateway=gateway,  # type: ignore[arg-type]
     )
     payload = TradeOrderPlaceRequest(
         accountId="acct-paper",
@@ -183,13 +215,87 @@ def test_trade_desk_place_persists_and_replays_idempotent_response() -> None:
     second = service.place_order("acct-paper", payload, actor="desk@example.com")
 
     assert first.submitted is True
+    assert first.message == "Order submitted to Alpaca provider."
+    assert first.order.providerOrderId == "alpaca-order-1"
     assert second.replayed is True
-    assert repo.idempotency is not None
-    assert repo.idempotency.requestHash == stable_hash(payload.model_dump(mode="json"))
+    assert len(gateway.submit_calls) == 1
+    assert gateway.submit_calls[0]["order"]["client_order_id"].startswith("aa-")
+    assert repo.idempotency[("place", payload.idempotencyKey)].requestHash == stable_hash(payload.model_dump(mode="json"))
 
     conflicting_payload = payload.model_copy(update={"quantity": 2})
     with pytest.raises(TradeDeskError, match="Idempotency key"):
         service.place_order("acct-paper", conflicting_payload, actor="desk@example.com")
+
+
+def test_trade_desk_cancel_submits_to_alpaca_provider() -> None:
+    repo = FakeTradeDeskRepository(_account())
+    gateway = FakeAlpacaGateway()
+    service = TradeDeskService(
+        repo,
+        TradeDeskSettings(paper_execution_enabled=True),
+        alpaca_gateway=gateway,  # type: ignore[arg-type]
+    )
+    place_payload = TradeOrderPlaceRequest(
+        accountId="acct-paper",
+        environment="paper",
+        clientRequestId="client-1",
+        idempotencyKey="idem-000000000001",
+        previewId="preview-1",
+        confirmedAt=_now(),
+        symbol="MSFT",
+        side="buy",
+        orderType="market",
+        quantity=1,
+    )
+    placed = service.place_order("acct-paper", place_payload, actor="desk@example.com")
+
+    response = service.cancel_order(
+        "acct-paper",
+        placed.order.orderId,
+        TradeOrderCancelRequest(
+            accountId="acct-paper",
+            orderId=placed.order.orderId,
+            clientRequestId="client-cancel",
+            idempotencyKey="idem-000000000002",
+        ),
+        actor="desk@example.com",
+    )
+
+    assert response.cancelAccepted is True
+    assert response.message == "Cancel submitted to Alpaca provider."
+    assert response.order.status == "cancel_pending"
+    assert gateway.cancel_calls == [
+        {"environment": "paper", "order_id": "alpaca-order-1", "subject": "desk@example.com"}
+    ]
+
+
+def test_trade_desk_place_records_ambiguous_alpaca_write_for_reconciliation() -> None:
+    repo = FakeTradeDeskRepository(_account())
+    service = TradeDeskService(
+        repo,
+        TradeDeskSettings(paper_execution_enabled=True),
+        alpaca_gateway=FakeAlpacaGateway(ambiguous_submit=True),  # type: ignore[arg-type]
+    )
+    payload = TradeOrderPlaceRequest(
+        accountId="acct-paper",
+        environment="paper",
+        clientRequestId="client-ambiguous",
+        idempotencyKey="idem-000000000001",
+        previewId="preview-1",
+        confirmedAt=_now(),
+        symbol="MSFT",
+        side="buy",
+        orderType="market",
+        quantity=1,
+    )
+
+    response = service.place_order("acct-paper", payload, actor="desk@example.com")
+
+    assert response.submitted is False
+    assert response.reconciliationRequired is True
+    assert response.order.status == "unknown_reconcile_required"
+    assert response.order.reconciliationRequired is True
+    assert repo.idempotency[("place", payload.idempotencyKey)].responsePayload["reconciliationRequired"] is True
 
 
 def test_trade_desk_place_blocks_when_confirmation_policy_is_not_satisfied() -> None:

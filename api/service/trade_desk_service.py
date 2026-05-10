@@ -7,6 +7,7 @@ from asset_allocation_contracts.broker_accounts import BrokerAccountConfiguratio
 from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
     TradeAccountListResponse,
+    TradeBlotterResponse,
     TradeDeskAuditEvent,
     TradeOrder,
     TradeOrderCancelRequest,
@@ -20,6 +21,8 @@ from asset_allocation_contracts.trade_desk import (
     TradeRiskCheck,
 )
 
+from alpaca import AlpacaAmbiguousWriteError, AlpacaError
+from api.service.alpaca_gateway import AlpacaGateway
 from api.service.settings import TradeDeskSettings
 from core.broker_account_configuration_repository import BrokerAccountConfigurationRepository
 from core.trade_desk_repository import TradeDeskRepository, new_trade_id, stable_hash, utc_now
@@ -46,9 +49,11 @@ class TradeDeskService:
         settings: TradeDeskSettings,
         confirmation_release_required_roles: list[str] | None = None,
         configuration_repository: BrokerAccountConfigurationRepository | None = None,
+        alpaca_gateway: AlpacaGateway | None = None,
     ) -> None:
         self._repo = repository
         self._settings = settings
+        self._alpaca_gateway = alpaca_gateway
         if configuration_repository is not None:
             self._configuration_repo = configuration_repository
         elif hasattr(repository, "dsn"):
@@ -88,6 +93,12 @@ class TradeDeskService:
     def list_history(self, account_id: str) -> TradeOrderHistoryResponse:
         try:
             return self._repo.list_history(account_id)
+        except LookupError as exc:
+            raise TradeDeskError(404, str(exc)) from exc
+
+    def list_activities(self, account_id: str) -> TradeBlotterResponse:
+        try:
+            return self._repo.list_activities(account_id)
         except LookupError as exc:
             raise TradeDeskError(404, str(exc)) from exc
 
@@ -233,7 +244,34 @@ class TradeDeskService:
         blocked = any(check.blocking for check in checks)
         now = utc_now()
         status = "rejected" if blocked else "accepted"
-        provider_order_id = None if blocked else new_trade_id(f"{record.account.provider}-paper")
+        provider_order_id = None
+        raw_provider_status = None
+        reconciliation_required = False
+        submitted = not blocked
+        message = self._blocking_message(checks) if blocked else "Order accepted by trade desk execution gate."
+        if not blocked and record.account.provider == "alpaca":
+            try:
+                provider_order = self._alpaca_gateway.submit_order(  # type: ignore[union-attr]
+                    environment=payload.environment,
+                    order=self._alpaca_order_payload(payload),
+                    subject=actor,
+                )
+                provider_order_id = self._provider_value(provider_order, "id")
+                raw_provider_status = self._provider_value(provider_order, "status")
+                status = self._provider_order_status(raw_provider_status)
+                message = "Order submitted to Alpaca provider."
+            except AlpacaAmbiguousWriteError as exc:
+                status = "unknown_reconcile_required"
+                reconciliation_required = True
+                submitted = False
+                message = (
+                    "Alpaca provider submit state is unknown after a write failure; reconciliation is required."
+                )
+                raw_provider_status = exc.code
+            except AlpacaError as exc:
+                raise TradeDeskError(502, f"Alpaca provider submit failed: {exc}") from exc
+        elif not blocked:
+            provider_order_id = new_trade_id(f"{record.account.provider}-paper")
         order = self._build_order(
             order_id=new_trade_id("order"),
             payload=payload,
@@ -241,16 +279,17 @@ class TradeDeskService:
             status=status,
             provider_order_id=provider_order_id,
             risk_checks=checks,
-            reconciliation_required=False,
+            reconciliation_required=reconciliation_required,
             created_at=now,
+            raw_provider_status=raw_provider_status,
         )
         response = TradeOrderPlaceResponse(
             order=order,
-            submitted=not blocked,
+            submitted=submitted,
             replayed=False,
-            reconciliationRequired=False,
+            reconciliationRequired=reconciliation_required,
             auditEventId=None,
-            message=self._blocking_message(checks) if blocked else "Order accepted by trade desk execution gate.",
+            message=message,
             confirmationRequired=confirmation_required,
             policyVersion=policy_version,
         )
@@ -274,8 +313,8 @@ class TradeDeskService:
             account_id=account_id,
             provider=record.account.provider,
             environment=payload.environment,
-            event_type="submit" if not blocked else "system_block",
-            severity="critical" if blocked else "info",
+            event_type="reconcile" if reconciliation_required else "submit" if not blocked else "system_block",
+            severity="critical" if blocked or reconciliation_required else "info",
             actor=actor,
             order_id=order.orderId,
             client_request_id=payload.clientRequestId,
@@ -288,6 +327,8 @@ class TradeDeskService:
             summary=response.message or "",
             details={
                 "submitted": response.submitted,
+                "reconciliationRequired": response.reconciliationRequired,
+                "rawProviderStatus": raw_provider_status,
                 "riskChecks": [check.model_dump(mode="json") for check in checks],
                 "policyVersion": policy_version,
                 "confirmationRequired": confirmation_required,
@@ -332,24 +373,57 @@ class TradeDeskService:
                     f"Order is already {existing_order.status} and cannot be cancelled.",
                 )
             )
+        if record.account.provider == "alpaca" and not existing_order.providerOrderId:
+            checks.append(
+                self._fail_check(
+                    "provider_order_id_missing",
+                    "Provider order id",
+                    "Alpaca cancel requires a provider order id on the stored trade order.",
+                )
+            )
         gate_check = self._execution_gate_check(record.account.accountId, record.account.provider, record.account.environment)
         if gate_check is not None:
             checks.append(gate_check)
 
         blocked = any(check.blocking for check in checks)
+        status = "rejected" if blocked else "cancel_pending"
+        reconciliation_required = False
+        cancel_accepted = not blocked
+        message = self._blocking_message(checks) if blocked else "Cancel accepted by trade desk execution gate."
+        raw_provider_status = getattr(existing_order, "rawProviderStatus", None)
+        if not blocked and record.account.provider == "alpaca":
+            try:
+                self._alpaca_gateway.cancel_order(  # type: ignore[union-attr]
+                    environment=record.account.environment,
+                    order_id=str(existing_order.providerOrderId),
+                    subject=actor,
+                )
+                message = "Cancel submitted to Alpaca provider."
+            except AlpacaAmbiguousWriteError as exc:
+                status = "unknown_reconcile_required"
+                reconciliation_required = True
+                cancel_accepted = False
+                message = (
+                    "Alpaca provider cancel state is unknown after a write failure; reconciliation is required."
+                )
+                raw_provider_status = exc.code
+            except AlpacaError as exc:
+                raise TradeDeskError(502, f"Alpaca provider cancel failed: {exc}") from exc
         updated_order = existing_order.model_copy(
             update={
-                "status": "rejected" if blocked else "cancel_pending",
+                "status": status,
                 "riskChecks": [*existing_order.riskChecks, *checks],
                 "updatedAt": utc_now(),
+                "statusReason": f"Provider status: {raw_provider_status}" if raw_provider_status else existing_order.statusReason,
+                "reconciliationRequired": existing_order.reconciliationRequired or reconciliation_required,
             }
         )
         response = TradeOrderCancelResponse(
             order=updated_order,
-            cancelAccepted=not blocked,
+            cancelAccepted=cancel_accepted,
             replayed=False,
-            reconciliationRequired=False,
-            message=self._blocking_message(checks) if blocked else "Cancel accepted by trade desk execution gate.",
+            reconciliationRequired=reconciliation_required,
+            message=message,
         )
         response_payload = response.model_dump(mode="json")
         self._repo.save_order(
@@ -371,8 +445,8 @@ class TradeDeskService:
             account_id=account_id,
             provider=record.account.provider,
             environment=record.account.environment,
-            event_type="cancel" if not blocked else "system_block",
-            severity="critical" if blocked else "info",
+            event_type="reconcile" if reconciliation_required else "cancel" if not blocked else "system_block",
+            severity="critical" if blocked or reconciliation_required else "info",
             actor=actor,
             order_id=order_id,
             client_request_id=payload.clientRequestId,
@@ -381,7 +455,12 @@ class TradeDeskService:
             status_before=existing_order.status,
             status_after=updated_order.status,
             summary=response.message or "",
-            details={"cancelAccepted": response.cancelAccepted, "riskChecks": [check.model_dump(mode="json") for check in checks]},
+            details={
+                "cancelAccepted": response.cancelAccepted,
+                "reconciliationRequired": response.reconciliationRequired,
+                "rawProviderStatus": raw_provider_status,
+                "riskChecks": [check.model_dump(mode="json") for check in checks],
+            },
         )
         return response
 
@@ -527,6 +606,14 @@ class TradeDeskService:
                 return self._fail_check("live_execution_gate", "Live execution gate", "Live execution is disabled.")
             if account_id not in set(self._settings.live_account_allowlist):
                 return self._fail_check("live_account_allowlist", "Live account allowlist", "Account is not allowlisted for live trading.")
+        if provider == "alpaca":
+            if self._alpaca_gateway is None:
+                return self._fail_check(
+                    "alpaca_gateway_unavailable",
+                    "Alpaca provider gateway",
+                    "Alpaca provider gateway is not initialized.",
+                )
+            return None
         if not self._settings.simulated_execution_enabled:
             return self._fail_check(
                 "provider_submission_gate",
@@ -546,6 +633,7 @@ class TradeDeskService:
         risk_checks: list[TradeRiskCheck],
         reconciliation_required: bool,
         created_at: datetime,
+        raw_provider_status: str | None = None,
     ) -> TradeOrder:
         estimated_notional = self._estimated_notional(payload)
         return TradeOrder(
@@ -567,8 +655,9 @@ class TradeDeskService:
             limitPrice=payload.limitPrice,
             stopPrice=payload.stopPrice,
             estimatedNotional=estimated_notional,
-            submittedAt=created_at if status in {"submitted", "accepted"} else None,
-            acceptedAt=created_at if status == "accepted" else None,
+            submittedAt=created_at if status in {"submitted", "accepted", "partially_filled", "filled"} else None,
+            acceptedAt=created_at if status in {"accepted", "partially_filled", "filled"} else None,
+            statusReason=f"Provider status: {raw_provider_status}" if raw_provider_status else None,
             createdAt=created_at,
             updatedAt=created_at,
             riskChecks=risk_checks,
@@ -720,6 +809,69 @@ class TradeDeskService:
             return False
         normalized_symbol = str(symbol or "").strip().upper()
         return any(position.symbol == normalized_symbol for position in positions)
+
+    def _alpaca_order_payload(self, payload: TradeOrderPlaceRequest) -> dict[str, Any]:
+        order: dict[str, Any] = {
+            "symbol": payload.symbol,
+            "side": payload.side,
+            "type": payload.orderType,
+            "time_in_force": payload.timeInForce,
+            "client_order_id": self._alpaca_client_order_id(payload),
+            "extended_hours": payload.allowExtendedHours,
+        }
+        if payload.quantity is not None:
+            order["qty"] = payload.quantity
+        if payload.notional is not None:
+            order["notional"] = payload.notional
+        if payload.limitPrice is not None:
+            order["limit_price"] = payload.limitPrice
+        if payload.stopPrice is not None:
+            order["stop_price"] = payload.stopPrice
+        return order
+
+    @staticmethod
+    def _alpaca_client_order_id(payload: TradeOrderPlaceRequest) -> str:
+        digest = stable_hash(
+            {
+                "accountId": payload.accountId,
+                "idempotencyKey": payload.idempotencyKey,
+                "clientRequestId": payload.clientRequestId,
+            }
+        )
+        return f"aa-{digest[:32]}"
+
+    @staticmethod
+    def _provider_value(payload: Any, key: str) -> str | None:
+        if payload is None:
+            return None
+        if isinstance(payload, dict):
+            value = payload.get(key)
+        else:
+            value = getattr(payload, key, None)
+        if value is None or value == "":
+            return None
+        return str(value)
+
+    @staticmethod
+    def _provider_order_status(value: str | None) -> str:
+        normalized = str(value or "").strip().lower()
+        return {
+            "new": "accepted",
+            "open": "accepted",
+            "accepted": "accepted",
+            "pending_new": "submitted",
+            "pending": "submitted",
+            "submitted": "submitted",
+            "working": "accepted",
+            "partially_filled": "partially_filled",
+            "filled": "filled",
+            "done_for_day": "accepted",
+            "canceled": "cancelled",
+            "cancelled": "cancelled",
+            "cancel_pending": "cancel_pending",
+            "rejected": "rejected",
+            "expired": "expired",
+        }.get(normalized, "unknown_reconcile_required")
 
     @staticmethod
     def _order_hash(payload: TradeOrderPreviewRequest) -> str:

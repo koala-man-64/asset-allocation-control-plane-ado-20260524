@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
     TradeAccountListResponse,
+    TradeBlotterResponse,
     TradeOrderCancelRequest,
     TradeOrderCancelResponse,
     TradeOrderHistoryResponse,
@@ -41,6 +42,7 @@ def _service(request: Request) -> TradeDeskService:
         TradeDeskRepository(dsn),
         request.app.state.settings.trade_desk,
         request.app.state.settings.broker_account_policy.trade_confirmation_release_required_roles,
+        alpaca_gateway=getattr(request.app.state, "alpaca_gateway", None),
     )
 
 
@@ -128,6 +130,21 @@ async def get_trade_history(
     _set_no_store(response)
     try:
         return _service(request).list_history(account_id)
+    except TradeDeskError as exc:
+        _handle_trade_desk_error(exc)
+        raise
+
+
+@router.get("/trade-accounts/{account_id}/activities", response_model=TradeBlotterResponse)
+async def get_trade_activities(
+    account_id: str,
+    request: Request,
+    response: Response,
+    _auth_context: AuthContext = Depends(require_trade_desk_read_access),
+) -> TradeBlotterResponse:
+    _set_no_store(response)
+    try:
+        return _service(request).list_activities(account_id)
     except TradeDeskError as exc:
         _handle_trade_desk_error(exc)
         raise

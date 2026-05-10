@@ -5,7 +5,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -17,6 +17,7 @@ from asset_allocation_contracts.broker_accounts import (
 )
 from asset_allocation_contracts.trade_desk import (
     TradeAccountSummary,
+    TradeBlotterRow,
     TradeDataFreshness,
     TradeOrder,
     TradePosition,
@@ -27,7 +28,7 @@ from api.service.etrade_gateway import ETradeGateway
 from api.service.kalshi_gateway import KalshiGateway
 from api.service.schwab_gateway import SchwabGateway
 from api.service.settings import BrokerAccountStatusRefreshSettings
-from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository, utc_now
+from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository, stable_hash, utc_now
 from schwab.notify_email import EmailConfigurationError, EmailNotifier
 
 logger = logging.getLogger("asset-allocation.api.broker_account_refresh")
@@ -241,6 +242,32 @@ def _asset_class(value: Any) -> str:
     return "unknown"
 
 
+def _activity_event_type(value: Any) -> str:
+    normalized = str(value or "").strip().lower()
+    if "fill" in normalized:
+        return "fill"
+    if "cancel" in normalized:
+        return "cancel"
+    if "fee" in normalized:
+        return "fee"
+    if normalized.startswith("div") or "dividend" in normalized:
+        return "dividend"
+    if normalized.startswith("int") or "interest" in normalized:
+        return "interest"
+    if normalized.startswith("jnl") or "journal" in normalized or "transfer" in normalized:
+        return "journal"
+    return "cash_adjustment"
+
+
+def _activity_status(value: Any) -> str | None:
+    event_type = _activity_event_type(value)
+    if event_type == "fill":
+        return "filled"
+    if event_type == "cancel":
+        return "cancelled"
+    return None
+
+
 class BrokerAccountStatusRefreshService:
     def __init__(
         self,
@@ -384,8 +411,16 @@ class BrokerAccountStatusRefreshService:
             subject="broker-account-refresh",
             status="open",
         )
+        activities_payload = self._alpaca_gateway.list_activities(
+            environment=record.account.environment,
+            subject="broker-account-refresh",
+            activity_types=None,
+            direction="desc",
+            page_size=100,
+        )
         positions = self._positions_from_payload(record.account, positions_payload, checked_at=checked_at)
         orders = self._orders_from_payload(record.account, orders_payload, checked_at=checked_at)
+        activities = self._activities_from_payload(record.account, activities_payload, checked_at=checked_at)
         updated = self._connected_account(
             record.account,
             checked_at=checked_at,
@@ -398,7 +433,13 @@ class BrokerAccountStatusRefreshService:
             open_order_count=len(orders),
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders)
+        self._trade_repo.save_account_snapshot(
+            account=updated,
+            detail=detail,
+            positions=positions,
+            orders=orders,
+            activities=activities,
+        )
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
@@ -916,6 +957,69 @@ class BrokerAccountStatusRefreshService:
                     provider_order_id,
                 )
         return orders
+
+    def _activities_from_payload(
+        self,
+        account: TradeAccountSummary,
+        payload: Any,
+        *,
+        checked_at: datetime,
+    ) -> list[TradeBlotterRow]:
+        activities: list[TradeBlotterRow] = []
+        for item in _as_list(payload):
+            raw = _as_mapping(item) or item
+            provider_activity_id = str(
+                _first_present(raw, "id", "activityId", "activity_id", "providerActivityId") or ""
+            ).strip()
+            provider_activity_type = str(
+                _first_present(raw, "activityType", "activity_type", "type", "providerActivityType") or ""
+            ).strip()
+            if not provider_activity_id or not provider_activity_type:
+                continue
+            occurred_at = (
+                _to_datetime(_first_present(raw, "transactionTime", "transaction_time", "createdAt", "created_at", "date"))
+                or checked_at
+            )
+            if occurred_at.tzinfo is None:
+                occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+            provider_order_id = str(_first_present(raw, "orderId", "order_id", "providerOrderId") or "").strip() or None
+            symbol = str(_first_present(raw, "symbol") or "").strip().upper() or None
+            side_raw = str(_first_present(raw, "side") or "").strip().lower()
+            side = side_raw if side_raw in {"buy", "sell"} else None
+            row_id = f"{account.accountId}:{provider_activity_id}"[:128]
+            if not row_id:
+                row_id = f"{account.accountId}:{stable_hash({'activity': raw})[:32]}"
+            try:
+                activities.append(
+                    TradeBlotterRow(
+                        rowId=row_id,
+                        accountId=account.accountId,
+                        provider=account.provider,
+                        environment=account.environment,
+                        eventType=_activity_event_type(provider_activity_type),
+                        occurredAt=occurred_at,
+                        orderId=f"{account.accountId}:{provider_order_id}"[:128] if provider_order_id else None,
+                        providerOrderId=provider_order_id,
+                        providerActivityId=provider_activity_id,
+                        providerActivityType=provider_activity_type,
+                        symbol=symbol,
+                        side=side,
+                        status=_activity_status(provider_activity_type),
+                        quantity=_to_float(_first_present(raw, "qty", "quantity", "cumQty", "cum_qty")),
+                        price=_to_float(_first_present(raw, "price")),
+                        fees=_to_float(_first_present(raw, "fee", "fees")),
+                        realizedPnl=_to_float(_first_present(raw, "realizedPnl", "realized_pnl", "realizedPL")),
+                        cashImpact=_to_float(_first_present(raw, "netAmount", "net_amount", "amount")),
+                        note=str(_first_present(raw, "description", "note") or "").strip() or None,
+                    )
+                )
+            except ValueError:
+                logger.debug(
+                    "Skipping invalid broker activity payload account_id=%s provider_activity_id=%s",
+                    account.accountId,
+                    provider_activity_id,
+                )
+        return activities
 
     @staticmethod
     def _etrade_balance_views(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:

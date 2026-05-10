@@ -262,6 +262,36 @@ class AlpacaGateway:
             ),
         )
 
+    def list_activities(
+        self,
+        *,
+        environment: str,
+        subject: Optional[str],
+        activity_types: list[str] | None = None,
+        date: str | None = None,
+        after: datetime | None = None,
+        until: datetime | None = None,
+        direction: str = "desc",
+        page_size: int = 100,
+        page_token: str | None = None,
+    ) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="activities",
+            subject=subject,
+            write_operation=False,
+            call=lambda client: client.list_activities(
+                activity_types=activity_types,
+                date=date,
+                after=after,
+                until=until,
+                direction=direction,
+                page_size=page_size,
+                page_token=page_token,
+            ),
+        )
+
     def get_order(self, *, environment: str, order_id: str, subject: Optional[str]) -> Any:
         env = _normalize_environment(environment)
         return self._execute(

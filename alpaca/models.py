@@ -5,6 +5,18 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 
+def _parse_dt(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _parse_optional_float(value: Any) -> Optional[float]:
+    if value is None or value == "":
+        return None
+    return float(value)
+
+
 @dataclass
 class AlpacaAccount:
     id: str
@@ -83,14 +95,9 @@ class AlpacaOrder:
 
     @staticmethod
     def from_api_dict(data: dict[str, Any]) -> "AlpacaOrder":
-        def parse_dt(value: Optional[str]) -> Optional[datetime]:
-            if not value:
-                return None
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-        created_at = parse_dt(data["created_at"])
-        updated_at = parse_dt(data["updated_at"])
-        submitted_at = parse_dt(data["submitted_at"])
+        created_at = _parse_dt(data["created_at"])
+        updated_at = _parse_dt(data["updated_at"])
+        submitted_at = _parse_dt(data["submitted_at"])
         if created_at is None or updated_at is None or submitted_at is None:
             raise ValueError("Alpaca order payload is missing one of created_at, updated_at, or submitted_at.")
 
@@ -101,10 +108,10 @@ class AlpacaOrder:
             created_at=created_at,
             updated_at=updated_at,
             submitted_at=submitted_at,
-            filled_at=parse_dt(data.get("filled_at")),
-            expired_at=parse_dt(data.get("expired_at")),
-            canceled_at=parse_dt(data.get("canceled_at")),
-            failed_at=parse_dt(data.get("failed_at")),
+            filled_at=_parse_dt(data.get("filled_at")),
+            expired_at=_parse_dt(data.get("expired_at")),
+            canceled_at=_parse_dt(data.get("canceled_at")),
+            failed_at=_parse_dt(data.get("failed_at")),
             asset_id=data["asset_id"],
             asset_class=data["asset_class"],
             qty=float(data.get("qty", 0.0)),
@@ -115,6 +122,43 @@ class AlpacaOrder:
             limit_price=float(data["limit_price"]) if data.get("limit_price") else None,
             stop_price=float(data["stop_price"]) if data.get("stop_price") else None,
             status=data["status"],
+        )
+
+
+@dataclass
+class AlpacaActivity:
+    id: str
+    activity_type: str
+    transaction_time: Optional[datetime] = None
+    date: Optional[str] = None
+    symbol: Optional[str] = None
+    side: Optional[str] = None
+    qty: Optional[float] = None
+    price: Optional[float] = None
+    net_amount: Optional[float] = None
+    order_id: Optional[str] = None
+    description: Optional[str] = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @staticmethod
+    def from_api_dict(data: dict[str, Any]) -> "AlpacaActivity":
+        activity_id = str(data.get("id") or data.get("activity_id") or "").strip()
+        activity_type = str(data.get("activity_type") or data.get("type") or "").strip()
+        if not activity_id or not activity_type:
+            raise ValueError("Alpaca activity payload is missing id or activity_type.")
+        return AlpacaActivity(
+            id=activity_id,
+            activity_type=activity_type,
+            transaction_time=_parse_dt(data.get("transaction_time") or data.get("created_at")),
+            date=str(data["date"]) if data.get("date") else None,
+            symbol=str(data["symbol"]).upper() if data.get("symbol") else None,
+            side=str(data["side"]).lower() if data.get("side") else None,
+            qty=_parse_optional_float(data.get("qty") or data.get("quantity") or data.get("cum_qty")),
+            price=_parse_optional_float(data.get("price")),
+            net_amount=_parse_optional_float(data.get("net_amount") or data.get("amount")),
+            order_id=str(data["order_id"]) if data.get("order_id") else None,
+            description=str(data["description"]) if data.get("description") else None,
+            raw=dict(data),
         )
 
 

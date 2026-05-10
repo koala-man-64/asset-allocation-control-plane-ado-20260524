@@ -17,11 +17,12 @@ from alpaca.errors import (
     AlpacaTimeoutError,
     AlpacaValidationError,
 )
-from alpaca.models import AlpacaAccount, AlpacaOrder, AlpacaPosition
+from alpaca.models import AlpacaAccount, AlpacaActivity, AlpacaOrder, AlpacaPosition
 from alpaca.trading_rest import AlpacaTradingClient
 
 __all__ = [
     "AlpacaAccount",
+    "AlpacaActivity",
     "AlpacaConfig",
     "AlpacaEnvironmentConfig",
     "AlpacaError",

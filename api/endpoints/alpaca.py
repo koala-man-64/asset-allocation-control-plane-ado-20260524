@@ -94,18 +94,37 @@ class AlpacaCancelOrderResponse(BaseModel):
     canceled: bool
 
 
+class AlpacaActivityResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    activity_type: str
+    transaction_time: Optional[datetime] = None
+    date: Optional[str] = None
+    symbol: Optional[str] = None
+    side: Optional[str] = None
+    qty: Optional[float] = None
+    price: Optional[float] = None
+    net_amount: Optional[float] = None
+    order_id: Optional[str] = None
+    description: Optional[str] = None
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
 class AlpacaSubmitOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     environment: AlpacaEnvironment
     symbol: str = Field(min_length=1, max_length=32)
-    qty: Decimal = Field(gt=0)
+    qty: Optional[Decimal] = Field(default=None, gt=0)
+    notional: Optional[Decimal] = Field(default=None, gt=0)
     side: str = Field(min_length=1, max_length=32)
     type: str = Field(default="market", min_length=1, max_length=32)
     time_in_force: str = Field(default="day", min_length=1, max_length=32)
     limit_price: Optional[Decimal] = Field(default=None, gt=0)
     stop_price: Optional[Decimal] = Field(default=None, gt=0)
     client_order_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    extended_hours: Optional[bool] = None
 
     @field_validator("symbol")
     @classmethod
@@ -127,6 +146,8 @@ class AlpacaSubmitOrderRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_price_fields(self) -> "AlpacaSubmitOrderRequest":
+        if (self.qty is None) == (self.notional is None):
+            raise ValueError("Exactly one of qty or notional is required.")
         if self.type in {"limit", "stop_limit"} and self.limit_price is None:
             raise ValueError("limit_price is required for limit and stop_limit orders.")
         if self.type in {"stop", "stop_limit"} and self.stop_price is None:
@@ -211,6 +232,20 @@ def _split_symbols(value: str | None) -> list[str] | None:
         seen.add(symbol)
         symbols.append(symbol)
     return symbols or None
+
+
+def _split_activity_types(value: str | None) -> list[str] | None:
+    if value is None:
+        return None
+    activity_types: list[str] = []
+    seen: set[str] = set()
+    for raw in str(value).split(","):
+        activity_type = str(raw).strip().upper()
+        if not activity_type or activity_type in seen:
+            continue
+        seen.add(activity_type)
+        activity_types.append(activity_type)
+    return activity_types or None
 
 
 def _set_no_store(response: Response) -> None:
@@ -321,6 +356,40 @@ def alpaca_orders(
         raise
 
 
+@router.get("/activities", response_model=list[AlpacaActivityResponse])
+def alpaca_activities(
+    response: Response,
+    environment: AlpacaEnvironment = Query(...),
+    activity_types: Optional[str] = Query(default=None),
+    date: Optional[str] = Query(default=None),
+    after: Optional[datetime] = Query(default=None),
+    until: Optional[datetime] = Query(default=None),
+    direction: str = Query(default="desc", pattern="^(asc|desc)$"),
+    page_size: int = Query(default=100, ge=1, le=100),
+    page_token: Optional[str] = Query(default=None, min_length=1, max_length=512),
+    auth_context: AuthContext = Depends(require_alpaca_access),
+    gateway: AlpacaGateway = Depends(_get_gateway),
+) -> Any:
+    _set_no_store(response)
+    try:
+        return _encode(
+            gateway.list_activities(
+                environment=environment,
+                subject=auth_context.subject,
+                activity_types=_split_activity_types(activity_types),
+                date=date,
+                after=after,
+                until=until,
+                direction=direction,
+                page_size=page_size,
+                page_token=page_token,
+            )
+        )
+    except Exception as exc:
+        _handle_alpaca_error(exc)
+        raise
+
+
 @router.post("/orders", response_model=AlpacaOrderResponse)
 def alpaca_submit_order(
     payload: AlpacaSubmitOrderRequest,
@@ -331,7 +400,10 @@ def alpaca_submit_order(
     _set_no_store(response)
     try:
         order_payload = payload.model_dump(mode="python", exclude={"environment"}, exclude_none=True)
-        order_payload["qty"] = float(order_payload["qty"])
+        if "qty" in order_payload:
+            order_payload["qty"] = float(order_payload["qty"])
+        if "notional" in order_payload:
+            order_payload["notional"] = float(order_payload["notional"])
         if "limit_price" in order_payload:
             order_payload["limit_price"] = float(order_payload["limit_price"])
         if "stop_price" in order_payload:

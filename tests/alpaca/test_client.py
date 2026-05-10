@@ -47,6 +47,43 @@ def test_submit_order(client):
     assert kwargs["json_data"]["qty"] == "10"
     assert kwargs["json_data"]["side"] == "buy"
 
+def test_submit_order_supports_notional(client):
+    client._transport.post.return_value = {
+        "id": "o1", "client_order_id": "c1", "symbol": "AAPL", "created_at": "2023-01-01T00:00:00Z",
+        "updated_at": "2023-01-01T00:00:00Z", "submitted_at": "2023-01-01T00:00:00Z",
+        "asset_id": "a1", "asset_class": "us_equity", "type": "market", "side": "buy",
+        "time_in_force": "day", "status": "new", "qty": "0", "filled_qty": "0"
+    }
+
+    client.submit_order(symbol="AAPL", notional=100, side="buy", extended_hours=True)
+
+    args, kwargs = client._transport.post.call_args
+    assert args[0] == "/v2/orders"
+    assert "qty" not in kwargs["json_data"]
+    assert kwargs["json_data"]["notional"] == "100"
+    assert kwargs["json_data"]["extended_hours"] is True
+
+def test_list_activities(client):
+    client._transport.get.return_value = [
+        {
+            "id": "act-1",
+            "activity_type": "FILL",
+            "transaction_time": "2023-01-01T00:00:00Z",
+            "symbol": "AAPL",
+            "qty": "1",
+            "price": "100",
+            "order_id": "order-1",
+        }
+    ]
+
+    activities = client.list_activities(activity_types=["FILL"], page_size=50)
+
+    assert activities[0].id == "act-1"
+    client._transport.get.assert_called_with(
+        "/v2/account/activities",
+        params={"direction": "desc", "page_size": 50, "activity_types": "FILL"},
+    )
+
 def test_replace_order(client):
     client._transport.patch.return_value = {
         "id": "o1", "client_order_id": "c1", "symbol": "AAPL", "created_at": "2023-01-01T00:00:00Z",

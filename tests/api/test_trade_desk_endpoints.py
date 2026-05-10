@@ -6,6 +6,8 @@ import pytest
 from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
     TradeAccountListResponse,
+    TradeBlotterResponse,
+    TradeBlotterRow,
     TradeAccountSummary,
     TradeCapabilityFlags,
     TradeDataFreshness,
@@ -104,6 +106,30 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
         "list_history",
         lambda self, account_id: TradeOrderHistoryResponse(accountId=account_id, orders=[_order("filled")]),
     )
+    monkeypatch.setattr(
+        TradeDeskService,
+        "list_activities",
+        lambda self, account_id: TradeBlotterResponse(
+            accountId=account_id,
+            rows=[
+                TradeBlotterRow(
+                    rowId="activity-1",
+                    accountId=account_id,
+                    provider="alpaca",
+                    environment="paper",
+                    eventType="fill",
+                    occurredAt=_now(),
+                    providerActivityId="act-1",
+                    providerActivityType="FILL",
+                    symbol="MSFT",
+                    side="buy",
+                    status="filled",
+                    quantity=1,
+                )
+            ],
+            generatedAt=_now(),
+        ),
+    )
 
     app = create_app()
     async with get_test_client(app) as client:
@@ -112,6 +138,7 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
         positions = await client.get("/api/trade-accounts/acct-paper/positions")
         orders = await client.get("/api/trade-accounts/acct-paper/orders")
         history = await client.get("/api/trade-accounts/acct-paper/history")
+        activities = await client.get("/api/trade-accounts/acct-paper/activities")
 
     assert accounts.status_code == 200
     assert accounts.json()["accounts"][0]["accountId"] == "acct-paper"
@@ -119,6 +146,8 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
     assert positions.json()["positions"][0]["symbol"] == "MSFT"
     assert orders.json()["orders"][0]["status"] == "accepted"
     assert history.json()["orders"][0]["status"] == "filled"
+    assert activities.status_code == 200
+    assert activities.json()["rows"][0]["providerActivityId"] == "act-1"
 
 
 async def test_trade_desk_mutations_preserve_idempotency_and_contract_shapes(monkeypatch: pytest.MonkeyPatch) -> None:

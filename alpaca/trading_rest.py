@@ -5,8 +5,8 @@ from datetime import datetime
 from typing import Any
 
 from alpaca.config import AlpacaConfig, AlpacaEnvironmentConfig
-from alpaca.errors import AlpacaInvalidResponseError
-from alpaca.models import AlpacaAccount, AlpacaOrder, AlpacaPosition
+from alpaca.errors import AlpacaInvalidResponseError, AlpacaValidationError
+from alpaca.models import AlpacaAccount, AlpacaActivity, AlpacaOrder, AlpacaPosition
 from alpaca.transport_http import AlpacaHttpTransport
 
 _ConfigLike = AlpacaConfig | AlpacaEnvironmentConfig
@@ -94,6 +94,20 @@ class AlpacaTradingClient:
                 payload={"body": _serialize_payload(data)},
             ) from exc
 
+    def _parse_activities(self, data: Any) -> list[AlpacaActivity]:
+        if not isinstance(data, list):
+            raise AlpacaInvalidResponseError(
+                "Alpaca account activities response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            )
+        try:
+            return [AlpacaActivity.from_api_dict(activity) for activity in data]
+        except Exception as exc:
+            raise AlpacaInvalidResponseError(
+                "Alpaca account activities response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            ) from exc
+
     def get_account(self) -> AlpacaAccount:
         data = self._transport.get("/v2/account")
         return self._parse_account(data)
@@ -126,6 +140,34 @@ class AlpacaTradingClient:
         data = self._transport.get("/v2/orders", params=params)
         return self._parse_orders(data)
 
+    def list_activities(
+        self,
+        activity_types: list[str] | None = None,
+        date: str | None = None,
+        after: datetime | None = None,
+        until: datetime | None = None,
+        direction: str = "desc",
+        page_size: int = 100,
+        page_token: str | None = None,
+    ) -> list[AlpacaActivity]:
+        params: dict[str, Any] = {
+            "direction": direction,
+            "page_size": page_size,
+        }
+        if activity_types:
+            params["activity_types"] = ",".join(activity_types)
+        if date:
+            params["date"] = date
+        if after:
+            params["after"] = after.isoformat()
+        if until:
+            params["until"] = until.isoformat()
+        if page_token:
+            params["page_token"] = page_token
+
+        data = self._transport.get("/v2/account/activities", params=params)
+        return self._parse_activities(data)
+
     def get_order(self, order_id: str) -> AlpacaOrder:
         data = self._transport.get(f"/v2/orders/{order_id}")
         return self._parse_order(data)
@@ -137,27 +179,36 @@ class AlpacaTradingClient:
     def submit_order(
         self,
         symbol: str,
-        qty: float,
         side: str,
+        qty: float | None = None,
+        notional: float | None = None,
         type: str = "market",
         time_in_force: str = "day",
         limit_price: float | None = None,
         stop_price: float | None = None,
         client_order_id: str | None = None,
+        extended_hours: bool | None = None,
     ) -> AlpacaOrder:
+        if (qty is None) == (notional is None):
+            raise AlpacaValidationError("Exactly one of qty or notional is required for Alpaca order submission.")
         payload: dict[str, Any] = {
             "symbol": symbol,
-            "qty": str(qty),
             "side": side,
             "type": type,
             "time_in_force": time_in_force,
         }
+        if qty is not None:
+            payload["qty"] = str(qty)
+        if notional is not None:
+            payload["notional"] = str(notional)
         if limit_price is not None:
             payload["limit_price"] = str(limit_price)
         if stop_price is not None:
             payload["stop_price"] = str(stop_price)
         if client_order_id:
             payload["client_order_id"] = client_order_id
+        if extended_hours is not None:
+            payload["extended_hours"] = bool(extended_hours)
 
         data = self._transport.post("/v2/orders", json_data=payload)
         return self._parse_order(data)

@@ -117,6 +117,21 @@ class FakeAlpacaGateway:
             }
         ]
 
+    def list_activities(self, **kwargs: Any) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "alpaca-activity-1",
+                "activity_type": "FILL",
+                "transaction_time": _now().isoformat(),
+                "order_id": "alpaca-order-1",
+                "symbol": "MSFT",
+                "side": "buy",
+                "qty": "2",
+                "price": "420",
+                "net_amount": "-840",
+            }
+        ]
+
 
 class FakeSchwabGateway:
     def get_session_state(self) -> dict[str, Any]:
@@ -211,6 +226,9 @@ def test_alpaca_refresh_persists_connected_snapshot_positions_and_orders() -> No
     assert saved_account.openOrderCount == 1
     assert saved["positions"][0].symbol == "MSFT"
     assert saved["orders"][0].providerOrderId == "alpaca-order-1"
+    assert saved["activities"][0].providerActivityId == "alpaca-activity-1"
+    assert saved["activities"][0].providerActivityType == "FILL"
+    assert saved["activities"][0].eventType == "fill"
 
 
 def test_oauth_missing_session_is_saved_as_reconnect_required() -> None:

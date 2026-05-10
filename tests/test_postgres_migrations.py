@@ -814,3 +814,25 @@ def test_option_strategy_configuration_library_migration_is_idempotent() -> None
     assert "CREATE INDEX IF NOT EXISTS idx_core_option_strategy_approval_audit_name_created" in text
     assert "GRANT SELECT ON TABLE core.option_strategy_configs TO backtest_service;" in text
     assert "GRANT SELECT ON TABLE core.option_strategy_approval_audit TO backtest_service;" in text
+
+
+def test_trade_account_activities_migration_creates_blotter_table_indexes_and_grants() -> None:
+    migration = (
+        _repo_root()
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0053_trade_account_activities.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS core.trade_account_activities" in text
+    assert "provider_activity_id text" in text
+    assert "provider_activity_type text" in text
+    assert "CHECK (provider IN ('alpaca', 'etrade', 'schwab', 'kalshi'))" in text
+    assert "event_type IN (" in text
+    assert "uq_trade_account_activities_provider_activity" in text
+    assert "idx_trade_account_activities_account_occurred" in text
+    assert "idx_trade_account_activities_provider_order" in text
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE core.trade_account_activities TO backtest_service;" in text

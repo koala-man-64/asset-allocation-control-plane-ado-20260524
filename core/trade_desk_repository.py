@@ -13,6 +13,8 @@ from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
     TradeAccountListResponse,
     TradeAccountSummary,
+    TradeBlotterResponse,
+    TradeBlotterRow,
     TradeDeskAuditEvent,
     TradeDeskAuditEventListResponse,
     TradeOrder,
@@ -265,6 +267,7 @@ class TradeDeskRepository:
         detail: TradeAccountDetail | None = None,
         positions: list[TradePosition] | None = None,
         orders: list[TradeOrder] | None = None,
+        activities: list[TradeBlotterRow] | None = None,
     ) -> None:
         account_payload = account.model_dump(mode="json")
         detail_payload = (detail or TradeAccountDetail(account=account)).model_dump(mode="json")
@@ -384,6 +387,62 @@ class TradeDeskRepository:
                             ),
                         )
 
+                if activities is not None:
+                    for activity in activities:
+                        activity_payload = activity.model_dump(mode="json")
+                        cur.execute(
+                            """
+                            INSERT INTO core.trade_account_activities (
+                                row_id,
+                                account_id,
+                                provider,
+                                environment,
+                                event_type,
+                                occurred_at,
+                                order_id,
+                                provider_order_id,
+                                provider_activity_id,
+                                provider_activity_type,
+                                symbol,
+                                side,
+                                status,
+                                row_payload,
+                                updated_at
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                            ON CONFLICT (row_id) DO UPDATE
+                            SET
+                                event_type = EXCLUDED.event_type,
+                                occurred_at = EXCLUDED.occurred_at,
+                                order_id = EXCLUDED.order_id,
+                                provider_order_id = EXCLUDED.provider_order_id,
+                                provider_activity_id = EXCLUDED.provider_activity_id,
+                                provider_activity_type = EXCLUDED.provider_activity_type,
+                                symbol = EXCLUDED.symbol,
+                                side = EXCLUDED.side,
+                                status = EXCLUDED.status,
+                                row_payload = EXCLUDED.row_payload,
+                                updated_at = EXCLUDED.updated_at
+                            """,
+                            (
+                                activity.rowId,
+                                activity.accountId,
+                                activity.provider,
+                                activity.environment,
+                                activity.eventType,
+                                activity.occurredAt,
+                                activity.orderId,
+                                activity.providerOrderId,
+                                activity.providerActivityId,
+                                activity.providerActivityType,
+                                activity.symbol,
+                                activity.side,
+                                activity.status,
+                                _json_dumps(activity_payload),
+                                now,
+                            ),
+                        )
+
     def list_positions(self, account_id: str) -> TradePositionListResponse:
         record = self.get_account_record(account_id)
         if record is None:
@@ -452,6 +511,27 @@ class TradeDeskRepository:
 
     def list_history(self, account_id: str) -> TradeOrderHistoryResponse:
         return self.list_orders(account_id, include_terminal=True)
+
+    def list_activities(self, account_id: str) -> TradeBlotterResponse:
+        record = self.get_account_record(account_id)
+        if record is None:
+            raise LookupError(f"Trade account '{account_id}' not found.")
+
+        with connect(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT row_payload
+                    FROM core.trade_account_activities
+                    WHERE account_id = %s
+                    ORDER BY occurred_at DESC, row_id DESC
+                    LIMIT 500
+                    """,
+                    (account_id,),
+                )
+                rows = cur.fetchall()
+        activities = [TradeBlotterRow.model_validate(_json_payload(row[0])) for row in rows]
+        return TradeBlotterResponse(accountId=account_id, rows=activities, generatedAt=utc_now())
 
     def list_audit_events(self, account_id: str, *, limit: int = 100) -> TradeDeskAuditEventListResponse:
         with connect(self._dsn) as conn:

@@ -8,8 +8,8 @@ Runtime-owned control-plane repository for:
 Local development installs versioned shared packages rather than sibling repos:
 
 ```powershell
-python -m pip install asset-allocation-contracts==3.22.0
-python -m pip install asset-allocation-runtime-common==3.8.0 --no-deps
+python -m pip install asset-allocation-contracts==3.22.1
+python -m pip install asset-allocation-runtime-common==3.8.1 --no-deps
 python -m pytest tests/api tests/monitoring -q
 ```
 
@@ -64,6 +64,16 @@ Canonical workflows live under `azure-pipelines/`.
 - `scripts/setup-env.ps1` builds repo-local `.env.web` using contract defaults and existing values.
 - `scripts/sync-all-to-azure-devops.ps1` syncs the `.env.web` surface into repo vars and secrets.
 - `DEPLOYMENT_SETUP.md` is the canonical deploy and operate runbook.
+
+## Trade Desk Operations
+
+This is local-only adoption of published shared contracts; contract field ownership remains in `asset-allocation-contracts`.
+
+- Canonical operator trading routes are under `/api/trade-accounts/*`. Provider routes under `/api/providers/alpaca/*` remain diagnostics.
+- `GET /api/trade-accounts/{account_id}/activities` returns `TradeBlotterResponse` rows persisted from Alpaca account activities during broker refresh.
+- Alpaca manual submit/cancel goes through the existing trade-desk gates before provider writes: role checks, account readiness, freshness, kill switches, environment flags, account allowlists, idempotency, confirmation token, and account policy checks.
+- Live execution remains disabled by default. Keep `TRADE_DESK_LIVE_EXECUTION_ENABLED=false` and `TRADE_DESK_LIVE_KILL_SWITCH=true` until an approved live-trading release explicitly changes them; live account and role allowlists are still required.
+- Ambiguous Alpaca write failures are recorded as `unknown_reconcile_required` with `reconciliationRequired=true`; operators must refresh/reconcile provider state before retrying.
 
 ## Backtesting Operations
 
