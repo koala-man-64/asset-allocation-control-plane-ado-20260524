@@ -43,8 +43,8 @@ stages:
                 - script: |
                     set -euo pipefail
                     export API_AUTH_SESSION_MODE=bearer
-                    export UI_AUTH_PROVIDER=disabled
                     export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
+                    unset UI_AUTH_PROVIDER
                     unset API_OIDC_ISSUER
                     unset API_OIDC_AUDIENCE
                     unset API_OIDC_JWKS_URL
@@ -90,7 +90,7 @@ stages:
                     API_OIDC_JWKS_URL: ""
                     API_OIDC_REQUIRED_SCOPES: ""
                     API_OIDC_REQUIRED_ROLES: ""
-                    UI_AUTH_PROVIDER: disabled
+                    UI_AUTH_PROVIDER: ""
                     UI_OIDC_AUTHORITY: ""
                     UI_OIDC_CLIENT_ID: ""
                     UI_OIDC_SCOPES: ""
