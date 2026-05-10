@@ -80,9 +80,50 @@ stages:
                       mkdir -p artifacts/deploy-support
                       previous_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv || true)"
                       printf '{"previousImage": "%s"}\n' "${previous_image}" > artifacts/deploy-support/previous-control-plane-image.json
+                      : "${ACR_PULL_IDENTITY_NAME:?Set ACR_PULL_IDENTITY_NAME.}"
+                      : "${API_RUNTIME_IDENTITY_NAME:?Set API_RUNTIME_IDENTITY_NAME.}"
+                      : "${CONTAINER_APPS_ENVIRONMENT_NAME:?Set CONTAINER_APPS_ENVIRONMENT_NAME.}"
+                      acr_pull_identity_id="$(az identity show --name "${ACR_PULL_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
+                      api_runtime_identity_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
+                      api_runtime_identity_client_id="$(az identity show --name "${API_RUNTIME_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
+                      container_apps_environment_id="$(az containerapp env show --name "${CONTAINER_APPS_ENVIRONMENT_NAME}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
+                      : "${acr_pull_identity_id:?Failed to resolve ACR pull identity resource id.}"
+                      : "${api_runtime_identity_id:?Failed to resolve API runtime identity resource id.}"
+                      : "${api_runtime_identity_client_id:?Failed to resolve API runtime identity client id.}"
+                      : "${container_apps_environment_id:?Failed to resolve Container Apps environment id.}"
+                      job_control_identity_client_id=""
+                      if [ -n "${JOB_CONTROL_IDENTITY_NAME:-}" ]; then
+                        job_control_identity_client_id="$(az identity show --name "${JOB_CONTROL_IDENTITY_NAME}" --resource-group "${RESOURCE_GROUP}" --query clientId -o tsv)"
+                      fi
                       export API_IMAGE="${IMAGE_DIGEST}"
+                      export ACR_PULL_IDENTITY_RESOURCE_ID="${acr_pull_identity_id}"
+                      export API_RUNTIME_IDENTITY_RESOURCE_ID="${api_runtime_identity_id}"
+                      export API_RUNTIME_IDENTITY_CLIENT_ID="${api_runtime_identity_client_id}"
+                      export CONTAINER_APPS_ENVIRONMENT_ID="${container_apps_environment_id}"
                       export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"
                       export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED="${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED:-false}"
+                      export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"
+                      export API_OIDC_REQUIRED_SCOPES="${API_OIDC_REQUIRED_SCOPES:-}"
+                      export API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS="${API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS:-${job_control_identity_client_id}}"
+                      export ALPACA_REQUIRED_ROLES="${ALPACA_REQUIRED_ROLES:-}"
+                      export ETRADE_TOKEN_STORE_CONTAINER="${ETRADE_TOKEN_STORE_CONTAINER:-etrade-oauth}"
+                      export ETRADE_TOKEN_STORE_BLOB_NAME="${ETRADE_TOKEN_STORE_BLOB_NAME:-tokens.json}"
+                      export ETRADE_REQUIRED_ROLES="${ETRADE_REQUIRED_ROLES:-}"
+                      export SCHWAB_PENDING_AUTH_TTL_SECONDS="${SCHWAB_PENDING_AUTH_TTL_SECONDS:-600}"
+                      export SCHWAB_REQUIRED_ROLES="${SCHWAB_REQUIRED_ROLES:-}"
+                      export SCHWAB_TOKEN_STORE_CONTAINER="${SCHWAB_TOKEN_STORE_CONTAINER:-schwab-oauth}"
+                      export SCHWAB_TOKEN_STORE_BLOB_NAME="${SCHWAB_TOKEN_STORE_BLOB_NAME:-tokens.json}"
+                      export SCHWAB_REAUTH_NOTIFY_TO="${SCHWAB_REAUTH_NOTIFY_TO:-rdprokes@gmail.com}"
+                      export GMAIL_FROM_ADDRESS="${GMAIL_FROM_ADDRESS:-rdprokes@gmail.com}"
+                      export KALSHI_REQUIRED_ROLES="${KALSHI_REQUIRED_ROLES:-}"
+                      export KALSHI_DEMO_BASE_URL="${KALSHI_DEMO_BASE_URL:-https://demo-api.kalshi.co/trade-api/v2}"
+                      export KALSHI_DEMO_API_KEY_ID="${KALSHI_DEMO_API_KEY_ID:-}"
+                      export KALSHI_DEMO_PRIVATE_KEY_PEM="${KALSHI_DEMO_PRIVATE_KEY_PEM:-}"
+                      export UI_OIDC_POST_LOGOUT_REDIRECT_URI="${UI_OIDC_POST_LOGOUT_REDIRECT_URI:-}"
+                      export SYSTEM_HEALTH_RESOURCE_HEALTH_API_VERSION="${SYSTEM_HEALTH_RESOURCE_HEALTH_API_VERSION:-2022-10-01}"
+                      export SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION="${SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION:-2018-01-01}"
+                      export SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS:-}"
+                      export SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS:-}"
                       echo "Control-plane UI auth pre-render: UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}; UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED}" >&2
                       case "${UI_AUTH_PROVIDER}" in
                         oidc|password)
@@ -119,6 +160,28 @@ stages:
                       fqdn="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.fqdn" -o tsv)"
                       curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"
                       curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"
+                  env:
+                    AI_RELAY_API_KEY: $(AI-RELAY-API-KEY)
+                    ALPACA_LIVE_API_KEY_ID: $(ALPACA-LIVE-API-KEY-ID)
+                    ALPACA_LIVE_SECRET_KEY: $(ALPACA-LIVE-SECRET-KEY)
+                    ALPACA_PAPER_API_KEY_ID: $(ALPACA-PAPER-API-KEY-ID)
+                    ALPACA_PAPER_SECRET_KEY: $(ALPACA-PAPER-SECRET-KEY)
+                    ALPHA_VANTAGE_API_KEY: $(ALPHA-VANTAGE-API-KEY)
+                    API_AUTH_SESSION_SECRET_KEYS: $(API-AUTH-SESSION-SECRET-KEYS)
+                    ASSET_ALLOCATION_API_SCOPE: $(ASSET-ALLOCATION-API-SCOPE)
+                    AZURE_STORAGE_CONNECTION_STRING: $(AZURE-STORAGE-CONNECTION-STRING)
+                    ETRADE_LIVE_CONSUMER_KEY: $(ETRADE-LIVE-CONSUMER-KEY)
+                    ETRADE_LIVE_CONSUMER_SECRET: $(ETRADE-LIVE-CONSUMER-SECRET)
+                    ETRADE_SANDBOX_CONSUMER_KEY: $(ETRADE-SANDBOX-CONSUMER-KEY)
+                    ETRADE_SANDBOX_CONSUMER_SECRET: $(ETRADE-SANDBOX-CONSUMER-SECRET)
+                    GMAIL_APP_PASSWORD: $(GMAIL-APP-PASSWORD)
+                    KALSHI_LIVE_API_KEY_ID: $(KALSHI-LIVE-API-KEY-ID)
+                    KALSHI_LIVE_PRIVATE_KEY_PEM: $(KALSHI-LIVE-PRIVATE-KEY-PEM)
+                    MASSIVE_API_KEY: $(MASSIVE-API-KEY)
+                    POSTGRES_DSN: $(POSTGRES-DSN)
+                    QUIVER_API_KEY: $(QUIVER-API-KEY)
+                    SCHWAB_CLIENT_ID: $(SCHWAB-CLIENT-ID)
+                    SCHWAB_CLIENT_SECRET: $(SCHWAB-CLIENT-SECRET)
 
                 - script: |
                     set -euo pipefail

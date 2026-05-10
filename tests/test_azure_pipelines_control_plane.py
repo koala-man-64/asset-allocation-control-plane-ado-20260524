@@ -110,6 +110,76 @@ def test_azure_deploy_reports_ui_auth_drift_before_manifest_rendering() -> None:
     assert 'export UI_SHARED_PASSWORD_HASH=""' in deploy
 
 
+def test_azure_deploy_resolves_manifest_resource_ids_before_rendering() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    assert ': "${ACR_PULL_IDENTITY_NAME:?Set ACR_PULL_IDENTITY_NAME.}"' in deploy
+    assert ': "${API_RUNTIME_IDENTITY_NAME:?Set API_RUNTIME_IDENTITY_NAME.}"' in deploy
+    assert ': "${CONTAINER_APPS_ENVIRONMENT_NAME:?Set CONTAINER_APPS_ENVIRONMENT_NAME.}"' in deploy
+    assert 'az identity show --name "${ACR_PULL_IDENTITY_NAME}"' in deploy
+    assert 'az identity show --name "${API_RUNTIME_IDENTITY_NAME}"' in deploy
+    assert 'az containerapp env show --name "${CONTAINER_APPS_ENVIRONMENT_NAME}"' in deploy
+    assert 'export ACR_PULL_IDENTITY_RESOURCE_ID="${acr_pull_identity_id}"' in deploy
+    assert 'export API_RUNTIME_IDENTITY_RESOURCE_ID="${api_runtime_identity_id}"' in deploy
+    assert 'export API_RUNTIME_IDENTITY_CLIENT_ID="${api_runtime_identity_client_id}"' in deploy
+    assert 'export CONTAINER_APPS_ENVIRONMENT_ID="${container_apps_environment_id}"' in deploy
+    assert deploy.index("export CONTAINER_APPS_ENVIRONMENT_ID") < deploy.index(
+        "python scripts/automation/render_control_plane_manifest.py"
+    )
+
+
+def test_azure_deploy_maps_runtime_secret_variables_for_manifest_rendering() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    for mapping in (
+        "AZURE_STORAGE_CONNECTION_STRING: $(AZURE-STORAGE-CONNECTION-STRING)",
+        "POSTGRES_DSN: $(POSTGRES-DSN)",
+        "ALPHA_VANTAGE_API_KEY: $(ALPHA-VANTAGE-API-KEY)",
+        "MASSIVE_API_KEY: $(MASSIVE-API-KEY)",
+        "QUIVER_API_KEY: $(QUIVER-API-KEY)",
+        "API_AUTH_SESSION_SECRET_KEYS: $(API-AUTH-SESSION-SECRET-KEYS)",
+        "ALPACA_PAPER_API_KEY_ID: $(ALPACA-PAPER-API-KEY-ID)",
+        "ALPACA_LIVE_SECRET_KEY: $(ALPACA-LIVE-SECRET-KEY)",
+        "ETRADE_SANDBOX_CONSUMER_KEY: $(ETRADE-SANDBOX-CONSUMER-KEY)",
+        "ETRADE_LIVE_CONSUMER_SECRET: $(ETRADE-LIVE-CONSUMER-SECRET)",
+        "SCHWAB_CLIENT_ID: $(SCHWAB-CLIENT-ID)",
+        "SCHWAB_CLIENT_SECRET: $(SCHWAB-CLIENT-SECRET)",
+        "GMAIL_APP_PASSWORD: $(GMAIL-APP-PASSWORD)",
+        "AI_RELAY_API_KEY: $(AI-RELAY-API-KEY)",
+    ):
+        assert mapping in deploy
+
+
+def test_azure_deploy_sets_optional_manifest_defaults() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    for expected in (
+        'export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"',
+        'export API_OIDC_REQUIRED_SCOPES="${API_OIDC_REQUIRED_SCOPES:-}"',
+        'export API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS="${API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS:-${job_control_identity_client_id}}"',
+        'export ALPACA_REQUIRED_ROLES="${ALPACA_REQUIRED_ROLES:-}"',
+        'export ETRADE_TOKEN_STORE_CONTAINER="${ETRADE_TOKEN_STORE_CONTAINER:-etrade-oauth}"',
+        'export ETRADE_TOKEN_STORE_BLOB_NAME="${ETRADE_TOKEN_STORE_BLOB_NAME:-tokens.json}"',
+        'export ETRADE_REQUIRED_ROLES="${ETRADE_REQUIRED_ROLES:-}"',
+        'export SCHWAB_PENDING_AUTH_TTL_SECONDS="${SCHWAB_PENDING_AUTH_TTL_SECONDS:-600}"',
+        'export SCHWAB_REQUIRED_ROLES="${SCHWAB_REQUIRED_ROLES:-}"',
+        'export SCHWAB_TOKEN_STORE_CONTAINER="${SCHWAB_TOKEN_STORE_CONTAINER:-schwab-oauth}"',
+        'export SCHWAB_TOKEN_STORE_BLOB_NAME="${SCHWAB_TOKEN_STORE_BLOB_NAME:-tokens.json}"',
+        'export SCHWAB_REAUTH_NOTIFY_TO="${SCHWAB_REAUTH_NOTIFY_TO:-rdprokes@gmail.com}"',
+        'export GMAIL_FROM_ADDRESS="${GMAIL_FROM_ADDRESS:-rdprokes@gmail.com}"',
+        'export KALSHI_REQUIRED_ROLES="${KALSHI_REQUIRED_ROLES:-}"',
+        'export KALSHI_DEMO_BASE_URL="${KALSHI_DEMO_BASE_URL:-https://demo-api.kalshi.co/trade-api/v2}"',
+        'export KALSHI_DEMO_API_KEY_ID="${KALSHI_DEMO_API_KEY_ID:-}"',
+        'export KALSHI_DEMO_PRIVATE_KEY_PEM="${KALSHI_DEMO_PRIVATE_KEY_PEM:-}"',
+        'export UI_OIDC_POST_LOGOUT_REDIRECT_URI="${UI_OIDC_POST_LOGOUT_REDIRECT_URI:-}"',
+        'export SYSTEM_HEALTH_RESOURCE_HEALTH_API_VERSION="${SYSTEM_HEALTH_RESOURCE_HEALTH_API_VERSION:-2022-10-01}"',
+        'export SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION="${SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION:-2018-01-01}"',
+        'export SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS:-}"',
+        'export SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS:-}"',
+    ):
+        assert expected in deploy
+
+
 def test_azure_security_pins_and_verifies_pip_audit() -> None:
     security = read("azure-pipelines/security.yml")
 
