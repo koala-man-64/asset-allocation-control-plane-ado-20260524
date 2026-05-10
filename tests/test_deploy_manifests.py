@@ -123,6 +123,7 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "AI_RELAY_MAX_OUTPUT_TOKENS",
         "AI_RELAY_REQUIRED_ROLES",
         "AI_RELAY_API_KEY",
+        "QUIVER_API_KEY",
         "AZURE_OPENAI_ENDPOINT",
         "AZURE_OPENAI_TOKEN_SCOPE",
         "UI_SHARED_PASSWORD_HASH",
@@ -170,6 +171,8 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
     assert "schwab-refresh-token" not in _secret_names(private_doc)
     assert "ai-relay-api-key" in _secret_names(public_doc)
     assert "ai-relay-api-key" in _secret_names(private_doc)
+    assert "quiver-api-key" in _secret_names(public_doc)
+    assert "quiver-api-key" in _secret_names(private_doc)
     assert "ui-shared-password-hash" in _secret_names(public_doc)
     assert "ui-shared-password-hash" in _secret_names(private_doc)
     assert "SCHWAB_ACCESS_TOKEN" not in _env_names(public_doc)

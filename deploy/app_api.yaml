@@ -25,6 +25,8 @@ properties:
       value: "${ALPHA_VANTAGE_API_KEY}"
     - name: massive-api-key
       value: "${MASSIVE_API_KEY}"
+    - name: quiver-api-key
+      value: "${QUIVER_API_KEY}"
     - name: backtest-pg-dsn
       value: "${POSTGRES_DSN}"
     - name: alpaca-paper-api-key-id
@@ -106,6 +108,8 @@ properties:
         value: "${ALPHA_VANTAGE_MAX_WORKERS}"
       - name: MASSIVE_API_KEY
         secretRef: massive-api-key
+      - name: QUIVER_API_KEY
+        secretRef: quiver-api-key
       - name: MASSIVE_BASE_URL
         value: "${MASSIVE_BASE_URL}"
       - name: MASSIVE_TIMEOUT_SECONDS

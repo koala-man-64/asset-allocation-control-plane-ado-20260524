@@ -213,6 +213,7 @@ GMAIL_APP_PASSWORD,secret,keyvault,secret_store,true,Gmail App Password used for
 AZURE_STORAGE_CONNECTION_STRING_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the storage connection string Container App secret.
 ALPHA_VANTAGE_API_KEY_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Alpha Vantage API key Container App secret.
 MASSIVE_API_KEY_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Massive API key Container App secret.
+QUIVER_API_KEY_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Quiver API key Container App secret.
 POSTGRES_DSN_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Postgres DSN Container App secret.
 ALPACA_PAPER_API_KEY_ID_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Alpaca paper API key id Container App secret.
 ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Alpaca paper secret key Container App secret.

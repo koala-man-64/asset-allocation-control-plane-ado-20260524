@@ -46,6 +46,7 @@ _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "azure-storage-connection-string": "AZURE_STORAGE_CONNECTION_STRING_KEY_VAULT_URL",
     "alpha-vantage-api-key": "ALPHA_VANTAGE_API_KEY_KEY_VAULT_URL",
     "massive-api-key": "MASSIVE_API_KEY_KEY_VAULT_URL",
+    "quiver-api-key": "QUIVER_API_KEY_KEY_VAULT_URL",
     "backtest-pg-dsn": "POSTGRES_DSN_KEY_VAULT_URL",
     "alpaca-paper-api-key-id": "ALPACA_PAPER_API_KEY_ID_KEY_VAULT_URL",
     "alpaca-paper-secret-key": "ALPACA_PAPER_SECRET_KEY_KEY_VAULT_URL",

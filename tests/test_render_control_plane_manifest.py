@@ -433,6 +433,43 @@ def test_renderer_converts_configured_secrets_to_key_vault_refs(tmp_path: Path) 
     assert "value" not in secrets["backtest-pg-dsn"]
 
 
+def test_renderer_converts_quiver_api_key_to_key_vault_ref(tmp_path: Path) -> None:
+    template = _repo_root() / "deploy" / "app_api.yaml"
+    output = tmp_path / "rendered.yaml"
+    key_vault_url = "https://kv.vault.azure.net/secrets/QUIVER-API-KEY/version"
+    runtime_identity = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/api-runtime"
+
+    result = _run_renderer(
+        template=template,
+        output=output,
+        extra_env=_template_env(
+            template,
+            overrides={
+                "AI_RELAY_ENABLED": "false",
+                "AI_RELAY_API_KEY": "",
+                "QUIVER_API_KEY": "",
+                "QUIVER_API_KEY_KEY_VAULT_URL": key_vault_url,
+                "API_RUNTIME_IDENTITY_RESOURCE_ID": runtime_identity,
+            },
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr
+    doc = yaml.safe_load(output.read_text(encoding="utf-8"))
+    secrets = {
+        entry["name"]: entry
+        for entry in doc["properties"]["configuration"]["secrets"]
+    }
+    env = {
+        entry["name"]: entry
+        for entry in doc["properties"]["template"]["containers"][0]["env"]
+    }
+    assert secrets["quiver-api-key"]["keyVaultUrl"] == key_vault_url
+    assert secrets["quiver-api-key"]["identity"] == runtime_identity
+    assert "value" not in secrets["quiver-api-key"]
+    assert env["QUIVER_API_KEY"]["secretRef"] == "quiver-api-key"
+
+
 def test_renderer_converts_kalshi_secrets_to_key_vault_refs(tmp_path: Path) -> None:
     template = _repo_root() / "deploy" / "app_api.yaml"
     output = tmp_path / "rendered.yaml"
