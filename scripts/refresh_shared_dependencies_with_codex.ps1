@@ -79,7 +79,7 @@ Respect this repository's AGENTS.md and all repo-local instructions.
 Use the repo-local agents exactly as named, and keep the workflow compliant:
 1. `delivery-orchestrator-agent`
 2. `gateway-bookkeeper`
-3. `project-workflow-enforcer-agent`
+3. `project-workflow-auditor-agent` when workflow governance review is needed
 4. `application-project-analyst-technical-explainer` only if more repo context is needed
 5. Select only the smallest justified specialist review set
 6. `delivery-engineer-agent` as the single primary implementation owner
