@@ -88,6 +88,17 @@ def test_azure_release_reuses_ci_install_and_docker_build_helpers() -> None:
     assert 'RUNTIME_COMMON_VERSION="${runtime_common_version}"' in release
 
 
+def test_azure_deploy_prod_installs_manifest_renderer_dependencies() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    install_step = "Install deployment manifest renderer dependencies"
+    render_script = "python scripts/automation/render_control_plane_manifest.py"
+
+    assert install_step in deploy
+    assert "python -m pip install PyYAML==6.0.3" in deploy
+    assert deploy.index(install_step) < deploy.index(render_script)
+
+
 def test_azure_security_pins_and_verifies_pip_audit_like_github() -> None:
     security = read("azure-pipelines/security.yml")
     github_security = read(".github/workflows/security.yml")
