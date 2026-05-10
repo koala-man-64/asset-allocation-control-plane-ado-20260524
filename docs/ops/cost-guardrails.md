@@ -15,6 +15,7 @@ This repo now includes Azure-side guardrail automation for the cost controls cho
 - one `Microsoft.CostManagement/scheduledActions` resource of kind `InsightAlert`
 
 [`scripts/ops/provision/configure_cost_guardrails.ps1`](../../scripts/ops/provision/configure_cost_guardrails.ps1) wraps the subscription deployment and supplies default values for this project.
+[`scripts/ops/provision/build_cost_guardrails_parameters.py`](../../scripts/ops/provision/build_cost_guardrails_parameters.py) builds the ARM parameter file used by the Azure DevOps shared-infra pipeline.
 
 ## Defaults
 
@@ -41,6 +42,16 @@ Apply it:
 ```powershell
 pwsh ./scripts/ops/provision/configure_cost_guardrails.ps1
 ```
+
+The Azure DevOps `infra-shared-prod` pipeline generates its deployment parameter file at runtime. Optional variable-group overrides:
+
+- `COST_GUARDRAILS_CONTACT_EMAILS` as a comma- or semicolon-separated list, or `COST_GUARDRAILS_CONTACT_EMAILS_JSON` as a JSON array
+- `COST_GUARDRAILS_NOTIFICATION_EMAIL`
+- `COST_GUARDRAILS_RESOURCE_GROUP`
+- `COST_GUARDRAILS_START_DATE` and `COST_GUARDRAILS_END_DATE`
+- `COST_GUARDRAILS_BUDGET_DEFINITIONS_JSON`
+- `COST_GUARDRAILS_ANOMALY_ALERT_ENABLED`
+- `COST_GUARDRAILS_ANOMALY_ALERT_HOUR_OF_DAY`
 
 ## Important limits
 

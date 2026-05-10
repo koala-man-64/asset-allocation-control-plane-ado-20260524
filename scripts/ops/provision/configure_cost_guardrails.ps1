@@ -16,7 +16,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$repoRoot = Split-Path -Parent $scriptDir
+$repoRoot = (Resolve-Path (Join-Path $scriptDir "..\..\..")).Path
 $templateFile = Join-Path $repoRoot "deploy/cost_guardrails.bicep"
 
 if (-not (Test-Path $templateFile)) {

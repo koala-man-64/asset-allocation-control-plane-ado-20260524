@@ -32,11 +32,13 @@ stages:
                     inlineScript: |
                       set -euo pipefail
                       : "${AZURE_LOCATION:?Set AZURE_LOCATION in vg-aa-prod-shared.}"
+                      parameter_file="$(mktemp)"
+                      python3 scripts/ops/provision/build_cost_guardrails_parameters.py --output "${parameter_file}"
                       az deployment sub validate \
                         --location "${AZURE_LOCATION}" \
                         --template-file deploy/cost_guardrails.bicep \
-                        --parameters @deploy/cost_guardrails.json
+                        --parameters "@${parameter_file}"
                       az deployment sub create \
                         --location "${AZURE_LOCATION}" \
                         --template-file deploy/cost_guardrails.bicep \
-                        --parameters @deploy/cost_guardrails.json
+                        --parameters "@${parameter_file}"

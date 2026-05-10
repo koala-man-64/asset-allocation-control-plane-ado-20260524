@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
 
@@ -10,6 +11,16 @@ def _repo_root() -> Path:
 
 def _provisioner_text() -> str:
     return (_repo_root() / "scripts" / "ops" / "provision" / "provision_entra_oidc.ps1").read_text(encoding="utf-8")
+
+
+def _cost_guardrails_parameter_builder():
+    script = _repo_root() / "scripts" / "ops" / "provision" / "build_cost_guardrails_parameters.py"
+    spec = importlib.util.spec_from_file_location("build_cost_guardrails_parameters", script)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _role_definition_line(text: str, role_value: str) -> str:
@@ -567,11 +578,50 @@ def test_infra_shared_workflow_passes_parallel_private_runtime_inputs() -> None:
     text = workflow.read_text(encoding="utf-8")
 
     assert "deploy/cost_guardrails.bicep" in text
+    assert "build_cost_guardrails_parameters.py" in text
     assert "az deployment sub validate" in text
     assert "az deployment sub create" in text
     assert '--location "${AZURE_LOCATION}"' in text
+    assert '--parameters "@${parameter_file}"' in text
+    assert "--parameters @deploy/cost_guardrails.json" not in text
     assert "az deployment group validate" not in text
     assert "az deployment group create" not in text
+
+
+def test_cost_guardrails_parameter_builder_outputs_arm_parameter_values() -> None:
+    builder = _cost_guardrails_parameter_builder()
+
+    payload = builder.build_parameter_payload(
+        {
+            "COST_GUARDRAILS_CONTACT_EMAILS": "ops@example.com, finops@example.com",
+            "COST_GUARDRAILS_NOTIFICATION_EMAIL": "ops@example.com",
+            "COST_GUARDRAILS_RESOURCE_GROUP": "rg-aa-prod",
+            "COST_GUARDRAILS_START_DATE": "2026-05-01T00:00:00Z",
+            "COST_GUARDRAILS_END_DATE": "2036-05-01T00:00:00Z",
+            "COST_GUARDRAILS_ANOMALY_ALERT_ENABLED": "false",
+            "COST_GUARDRAILS_ANOMALY_ALERT_HOUR_OF_DAY": "9",
+        }
+    )
+
+    parameters = payload["parameters"]
+    assert payload["$schema"].endswith("deploymentParameters.json#")
+    assert parameters["contactEmails"]["value"] == ["ops@example.com", "finops@example.com"]
+    assert parameters["notificationEmail"]["value"] == "ops@example.com"
+    assert parameters["resourceGroupFilterValues"]["value"] == ["rg-aa-prod"]
+    assert parameters["startDate"]["value"] == "2026-05-01T00:00:00Z"
+    assert parameters["endDate"]["value"] == "2036-05-01T00:00:00Z"
+    assert parameters["anomalyAlertEnabled"]["value"] is False
+    assert parameters["anomalyAlertHourOfDay"]["value"] == 9
+    assert parameters["budgetDefinitions"]["value"][0]["name"] == "asset-allocation-container-apps"
+
+
+def test_cost_guardrails_powershell_wrapper_resolves_repo_root_from_nested_script_path() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "provision" / "configure_cost_guardrails.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert 'Join-Path $scriptDir "..\\..\\.."' in text
+    assert 'Join-Path $repoRoot "deploy/cost_guardrails.bicep"' in text
 
 
 def test_postgres_provisioner_persists_env_outputs() -> None:
