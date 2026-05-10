@@ -177,6 +177,28 @@ def test_sync_script_reads_repo_local_contract() -> None:
     assert "AZURE_CLIENT_ID points at the ACR pull managed identity" in text
 
 
+def test_azure_devops_sync_script_is_powershell_parseable() -> None:
+    script = repo_root() / "scripts" / "sync-all-to-azure-devops.ps1"
+    escaped_path = str(script).replace("'", "''")
+    subprocess.run(
+        [
+            powershell_exe(),
+            "-NoProfile",
+            "-Command",
+            (
+                f"$path='{escaped_path}'; "
+                "$tokens=$null; $errors=$null; "
+                "[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors) > $null; "
+                "if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.ToString() }; exit 1 }"
+            ),
+        ],
+        cwd=repo_root(),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_sync_script_is_powershell_parseable() -> None:
     script = repo_root() / "scripts" / "sync-all-to-github.ps1"
     escaped_path = str(script).replace("'", "''")
@@ -1375,6 +1397,120 @@ else:
     error_output = completed.stdout + completed.stderr
     assert ".env.web is missing required values" in error_output
     assert "UI_SHARED_PASSWORD_HASH" in error_output
+
+
+def test_azure_devops_sync_resets_standard_ui_auth_and_deletes_stale_break_glass(
+    tmp_path: Path,
+) -> None:
+    temp_repo = tmp_path / "repo"
+    (temp_repo / "scripts").mkdir(parents=True)
+    (temp_repo / "docs" / "ops").mkdir(parents=True)
+
+    (temp_repo / "scripts" / "sync-all-to-azure-devops.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-azure-devops.ps1").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
+        (repo_root() / "docs" / "ops" / "env-contract.csv").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    write_env_file(
+        temp_repo / ".env.web",
+        build_contract_env_values(
+            {
+                "UI_AUTH_PROVIDER": "",
+                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "",
+                "UI_SHARED_PASSWORD_HASH": "stale-password-hash",
+                "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
+                "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
+                "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT": "2099-01-01T00:00:00Z",
+            }
+        ),
+    )
+
+    stub_dir = tmp_path / "bin"
+    stub_dir.mkdir()
+    write_stub_command(
+        stub_dir,
+        "az",
+        """
+if args[:3] == ["pipelines", "variable-group", "list"]:
+    print(json.dumps([{"id": 2, "name": "vg-aa-prod-control-plane"}]))
+else:
+    print("")
+""".strip(),
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = str(stub_dir) + os.pathsep + env.get("PATH", "")
+    completed = subprocess.run(
+        [
+            powershell_exe(),
+            "-NoProfile",
+            "-File",
+            str(temp_repo / "scripts" / "sync-all-to-azure-devops.ps1"),
+            "-DryRun",
+        ],
+        cwd=temp_repo,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    stdout = normalize_process_output(completed.stdout)
+    assert "Would set Azure DevOps variable UI_AUTH_PROVIDER=oidc" in stdout
+    assert "Would set Azure DevOps variable UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false" in stdout
+    assert "Would delete stale Azure DevOps variable UI_BREAK_GLASS_PASSWORD_ROLES" in stdout
+    assert "Would delete stale Azure DevOps variable UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS" in stdout
+    assert "Would delete stale Azure DevOps variable UI_BREAK_GLASS_PASSWORD_EXPIRES_AT" in stdout
+    assert "Skipping inactive break-glass secret: UI_SHARED_PASSWORD_HASH" in stdout
+
+
+def test_azure_devops_sync_rejects_incomplete_password_auth(tmp_path: Path) -> None:
+    temp_repo = tmp_path / "repo"
+    (temp_repo / "scripts").mkdir(parents=True)
+    (temp_repo / "docs" / "ops").mkdir(parents=True)
+
+    (temp_repo / "scripts" / "sync-all-to-azure-devops.ps1").write_text(
+        (repo_root() / "scripts" / "sync-all-to-azure-devops.ps1").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (temp_repo / "docs" / "ops" / "env-contract.csv").write_text(
+        (repo_root() / "docs" / "ops" / "env-contract.csv").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    write_env_file(
+        temp_repo / ".env.web",
+        build_contract_env_values(
+            {
+                "UI_AUTH_PROVIDER": "password",
+                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "true",
+                "UI_SHARED_PASSWORD_HASH": "",
+                "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
+                "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
+                "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT": "2099-01-01T00:00:00Z",
+                "API_AUTH_SESSION_MODE": "cookie",
+            }
+        ),
+    )
+
+    completed = subprocess.run(
+        [
+            powershell_exe(),
+            "-NoProfile",
+            "-File",
+            str(temp_repo / "scripts" / "sync-all-to-azure-devops.ps1"),
+            "-DryRun",
+        ],
+        cwd=temp_repo,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode != 0
+    error_output = normalize_process_output(completed.stdout + completed.stderr)
+    assert "UI_AUTH_PROVIDER=password is missing required values: UI_SHARED_PASSWORD_HASH" in error_output
 
 
 def test_sync_script_requires_cookie_mode_when_password_auth_enabled(tmp_path: Path) -> None:

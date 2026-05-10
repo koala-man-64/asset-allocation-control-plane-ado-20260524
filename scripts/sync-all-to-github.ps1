@@ -4,6 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envPath = Join-Path $repoRoot ".env.web"
@@ -302,6 +303,56 @@ function Assert-UiPasswordAuthConfiguration {
     }
 }
 
+function Set-GitHubItemValue {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet("variable", "secret")][string]$Kind,
+        [Parameter(Mandatory = $true)][string]$Name,
+        [AllowNull()][string]$Value
+    )
+
+    if ($null -eq $Value) { $Value = "" }
+    $ghCommand = Get-Command gh -ErrorAction Stop
+    $tempPath = Join-Path ([System.IO.Path]::GetTempPath()) ("gh-{0}-{1}.txt" -f $Kind, ([System.Guid]::NewGuid()))
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($tempPath, $Value, $utf8NoBom)
+    $processInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $processInfo.UseShellExecute = $false
+    $processInfo.RedirectStandardOutput = $true
+    $processInfo.RedirectStandardError = $true
+    $processInfo.CreateNoWindow = $true
+
+    if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) {
+        $comspec = if ([string]::IsNullOrWhiteSpace($env:ComSpec)) { "cmd.exe" } else { $env:ComSpec }
+        $processInfo.FileName = $comspec
+        $processInfo.Arguments = ('/d /s /c ""{0}" {1} set {2} < "{3}""' -f $ghCommand.Source, $Kind, $Name, $tempPath)
+    } else {
+        $quotedGhPath = "'" + $ghCommand.Source.Replace("'", "'\''") + "'"
+        $quotedTempPath = "'" + $tempPath.Replace("'", "'\''") + "'"
+        $processInfo.FileName = "/bin/sh"
+        $processInfo.Arguments = ('-c "{0} {1} set {2} < {3}"' -f $quotedGhPath, $Kind, $Name, $quotedTempPath)
+    }
+
+    try {
+        $process = New-Object System.Diagnostics.Process
+        $process.StartInfo = $processInfo
+        [void]$process.Start()
+        $stdout = $process.StandardOutput.ReadToEnd()
+        $stderr = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            throw "gh $Kind set $Name failed with exit code $($process.ExitCode): $stderr"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($stdout)) {
+            Write-Host $stdout.Trim()
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempPath) {
+            Remove-Item -LiteralPath $tempPath -Force
+        }
+    }
+}
+
 if (-not (Test-Path $envPath)) { throw ".env.web not found at $envPath. Run scripts/setup-env.ps1 first." }
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw "GitHub CLI (gh) is required to sync vars and secrets." }
 
@@ -395,7 +446,11 @@ foreach ($key in ($contractMap.Keys | Sort-Object)) {
         Write-Host ("[DRY RUN] Would set {0}: {1}" -f $storage, $key)
         continue
     }
-    if ($storage -eq "variable") { $value | gh variable set $key } else { $value | gh secret set $key }
+    if ($storage -eq "variable") {
+        Set-GitHubItemValue -Kind "variable" -Name $key -Value $value
+    } else {
+        Set-GitHubItemValue -Kind "secret" -Name $key -Value $value
+    }
     Write-Host ("Synced {0}: {1}" -f $storage, $key) -ForegroundColor Green
 }
 

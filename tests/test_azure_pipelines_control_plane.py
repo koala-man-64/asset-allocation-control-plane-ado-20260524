@@ -99,6 +99,16 @@ def test_azure_deploy_prod_installs_manifest_renderer_dependencies() -> None:
     assert deploy.index(install_step) < deploy.index(render_script)
 
 
+def test_azure_deploy_reports_ui_auth_drift_before_manifest_rendering() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    assert 'export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"' in deploy
+    assert 'export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED="${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED:-false}"' in deploy
+    assert "Control-plane UI auth pre-render:" in deploy
+    assert "ADO auth drift: UI_AUTH_PROVIDER=password but UI_SHARED_PASSWORD_HASH is not selected" in deploy
+    assert 'export UI_SHARED_PASSWORD_HASH=""' in deploy
+
+
 def test_azure_security_pins_and_verifies_pip_audit_like_github() -> None:
     security = read("azure-pipelines/security.yml")
     github_security = read(".github/workflows/security.yml")

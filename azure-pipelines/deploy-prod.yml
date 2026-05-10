@@ -81,6 +81,32 @@ stages:
                       previous_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv || true)"
                       printf '{"previousImage": "%s"}\n' "${previous_image}" > artifacts/deploy-support/previous-control-plane-image.json
                       export API_IMAGE="${IMAGE_DIGEST}"
+                      export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"
+                      export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED="${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED:-false}"
+                      echo "Control-plane UI auth pre-render: UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}; UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED}" >&2
+                      case "${UI_AUTH_PROVIDER}" in
+                        oidc|password)
+                          ;;
+                        *)
+                          echo "Unsupported UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}. Expected oidc for standard deploys or password for complete break-glass deploys." >&2
+                          exit 1
+                          ;;
+                      esac
+                      if [ "${UI_AUTH_PROVIDER}" = "password" ] && [ -z "${UI_SHARED_PASSWORD_HASH:-}" ]; then
+                        echo "ADO auth drift: UI_AUTH_PROVIDER=password but UI_SHARED_PASSWORD_HASH is not selected in vg-aa-prod-secrets-runtime. Use OIDC for standard deploys or configure the complete break-glass password package." >&2
+                        exit 1
+                      fi
+                      if [ "${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED}" = "true" ] && [ "${UI_AUTH_PROVIDER}" != "password" ]; then
+                        echo "ADO auth drift: UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password." >&2
+                        exit 1
+                      fi
+                      if [ "${UI_AUTH_PROVIDER}" != "password" ]; then
+                        export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
+                        export UI_SHARED_PASSWORD_HASH=""
+                        export UI_BREAK_GLASS_PASSWORD_ROLES=""
+                        export UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS=""
+                        export UI_BREAK_GLASS_PASSWORD_EXPIRES_AT=""
+                      fi
                       python scripts/automation/render_control_plane_manifest.py \
                         --template deploy/app_api.yaml \
                         --output artifacts/deploy-support/app_api.rendered.yaml

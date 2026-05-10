@@ -54,6 +54,17 @@ def test_finalize_cutover_is_azure_devops_and_key_vault_oriented() -> None:
     assert "npm.pkg.github.com" not in text
 
 
+def test_finalize_cutover_normalizes_control_plane_ui_auth_before_sync() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    assert "$UiBreakGlassVariableNames" in text
+    assert "Assert-UiAuthConfiguration -EnvMap $envMap" in text
+    assert '$EnvMap["UI_AUTH_PROVIDER"] = "oidc"' in text
+    assert '$EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"] = "false"' in text
+    assert "Remove-AdoVariable -GroupName $repoSpec.VariableGroup -Name $key" in text
+    assert 'Skipping inactive break-glass secret: $($repoSpec.Repo)/$key' in text
+
+
 def test_finalize_cutover_creates_security_build_validations_when_available() -> None:
     text = SCRIPT.read_text(encoding="utf-8")
 

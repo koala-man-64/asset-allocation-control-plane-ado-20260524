@@ -30,6 +30,12 @@ $script:SecretGroupSelections = @{}
 $script:KeyVaultSecretValuesByName = @{}
 $script:KeyVaultSecretSourcesByName = @{}
 
+$UiBreakGlassVariableNames = @(
+    "UI_BREAK_GLASS_PASSWORD_ROLES",
+    "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
+    "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
+)
+
 $PlainVariableGroups = @(
     "vg-aa-prod-shared",
     "vg-aa-prod-control-plane",
@@ -615,7 +621,7 @@ function Set-AdoVariable {
     if ($null -eq $group -and $DryRun) { return }
     $groupId = $group.id
     if ($DryRun) {
-        Write-Host "[DRY RUN] Would set Azure DevOps variable $Name in $GroupName" -ForegroundColor Yellow
+        Write-Host "[DRY RUN] Would set Azure DevOps variable $GroupName/$Name=$Value" -ForegroundColor Yellow
         return
     }
 
@@ -627,6 +633,108 @@ function Set-AdoVariable {
     }
     Invoke-AzJson -Arguments (@("pipelines", "variable-group", "variable", "create") + $common + @("--value", $Value, "--output", "json")) | Out-Null
     Write-Host "Created Azure DevOps variable: $GroupName/$Name" -ForegroundColor Green
+}
+
+function Remove-AdoVariable {
+    param(
+        [string]$GroupName,
+        [string]$Name
+    )
+
+    $group = Ensure-PlainVariableGroup -Name $GroupName
+    if ($null -eq $group -and $DryRun) {
+        Write-Host "[DRY RUN] Would delete stale Azure DevOps variable $GroupName/$Name" -ForegroundColor Yellow
+        return
+    }
+    $groupId = $group.id
+    if ($DryRun) {
+        Write-Host "[DRY RUN] Would delete stale Azure DevOps variable $GroupName/$Name" -ForegroundColor Yellow
+        return
+    }
+
+    $common = @("--organization", $OrganizationUrl, "--project", $Project, "--group-id", $groupId, "--name", $Name)
+    $errPath = Join-Path ([System.IO.Path]::GetTempPath()) ("az-delete-variable-error-{0}.txt" -f ([System.Guid]::NewGuid()))
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        & az pipelines variable-group variable delete @common --yes --output none 2> $errPath | Out-Null
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -eq 0) {
+            Write-Host "Deleted stale Azure DevOps variable: $GroupName/$Name" -ForegroundColor Green
+            return
+        }
+        Write-Host "Azure DevOps variable already absent: $GroupName/$Name" -ForegroundColor Yellow
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+        if (Test-Path -LiteralPath $errPath) { Remove-Item -LiteralPath $errPath -Force }
+    }
+}
+
+function Normalize-EnvValue {
+    param([AllowNull()][string]$Value)
+    if ($null -eq $Value) { return "" }
+    return $Value.Trim()
+}
+
+function Test-TruthyValue {
+    param([AllowNull()][string]$Value)
+    $candidate = (Normalize-EnvValue -Value $Value).ToLowerInvariant()
+    return $candidate -in @("1", "true", "yes", "y", "on")
+}
+
+function Get-EnvValue {
+    param([hashtable]$Map, [string]$Name)
+    if (-not $Map.ContainsKey($Name)) { return "" }
+    return Normalize-EnvValue -Value $Map[$Name]
+}
+
+function Assert-UiAuthConfiguration {
+    param([hashtable]$EnvMap, [string]$SourceName)
+
+    $provider = (Get-EnvValue -Map $EnvMap -Name "UI_AUTH_PROVIDER").ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($provider)) { $provider = "oidc" }
+    if ($provider -notin @("oidc", "password")) {
+        throw "$SourceName UI_AUTH_PROVIDER must be oidc or password for Azure DevOps deploy sync."
+    }
+
+    $breakGlassEnabled = Test-TruthyValue -Value (Get-EnvValue -Map $EnvMap -Name "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED")
+    if ($breakGlassEnabled -and $provider -ne "password") {
+        throw "$SourceName UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password."
+    }
+
+    if ($provider -ne "password") {
+        $EnvMap["UI_AUTH_PROVIDER"] = "oidc"
+        $EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"] = "false"
+        $EnvMap["UI_SHARED_PASSWORD_HASH"] = ""
+        foreach ($key in $UiBreakGlassVariableNames) {
+            $EnvMap[$key] = ""
+        }
+        return
+    }
+
+    if (-not $breakGlassEnabled) {
+        throw "$SourceName UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true before syncing."
+    }
+
+    $sessionMode = (Get-EnvValue -Map $EnvMap -Name "API_AUTH_SESSION_MODE").ToLowerInvariant()
+    if ($sessionMode -ne "cookie") {
+        throw "$SourceName UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie before syncing."
+    }
+
+    $required = @("UI_SHARED_PASSWORD_HASH") + $UiBreakGlassVariableNames
+    $missing = @($required | Where-Object { [string]::IsNullOrWhiteSpace((Get-EnvValue -Map $EnvMap -Name $_)) })
+    if ($missing.Count -gt 0) {
+        throw "$SourceName UI_AUTH_PROVIDER=password is missing required values: $($missing -join ', ')."
+    }
+
+    $EnvMap["UI_AUTH_PROVIDER"] = "password"
+    $EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"] = "true"
+}
+
+function Test-StandardUiAuthInactiveVariable {
+    param([string]$Name)
+    return $Name -in $UiBreakGlassVariableNames
 }
 
 function Register-KeyVaultSecret {
@@ -690,11 +798,24 @@ function Sync-EnvFilesToAzureDevOps {
                 throw $message
             }
         }
+        $hasUiAuthContract = $contractMap.ContainsKey("UI_AUTH_PROVIDER")
+        if ($hasUiAuthContract) {
+            Assert-UiAuthConfiguration -EnvMap $envMap -SourceName ("{0}/{1}" -f $repoSpec.Repo, (Split-Path -Leaf $envPath))
+        }
+        $standardUiAuth = $hasUiAuthContract -and ((Get-EnvValue -Map $envMap -Name "UI_AUTH_PROVIDER") -ne "password")
 
         Write-Host "Syncing $($repoSpec.Repo) from $envPath" -ForegroundColor Cyan
         foreach ($key in ($contractMap.Keys | Sort-Object)) {
             $entry = $contractMap[$key]
             $storage = Get-StorageClass -ContractRow $entry
+            if ($standardUiAuth -and (Test-StandardUiAuthInactiveVariable -Name $key)) {
+                Remove-AdoVariable -GroupName $repoSpec.VariableGroup -Name $key
+                continue
+            }
+            if ($standardUiAuth -and $key -eq "UI_SHARED_PASSWORD_HASH") {
+                Write-Host "Skipping inactive break-glass secret: $($repoSpec.Repo)/$key"
+                continue
+            }
             if ($storage -eq "feed") {
                 Write-Host "Skipping feed-managed setting: $($repoSpec.Repo)/$key"
                 continue
