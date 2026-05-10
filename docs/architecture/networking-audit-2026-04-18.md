@@ -45,7 +45,7 @@ Audit the networking posture of the control-plane repository and the live shared
 | --- | --- | --- |
 | Private API manifest exists | `deploy/app_api.yaml` sets `ingress.external: false` | `deploy/app_api.yaml:12` |
 | Public API manifest exists | `deploy/app_api_public.yaml` sets `ingress.external: true` | `deploy/app_api_public.yaml:12` |
-| Active deploy path uses public manifest | `deploy-prod.yml` renders and applies `deploy/app_api_public.yaml` unconditionally | `.github/workflows/deploy-prod.yml:195` |
+| Active deploy path uses public manifest | `deploy-prod.yml` renders and applies `deploy/app_api_public.yaml` unconditionally | `azure-pipelines/deploy-prod.yml:195` |
 | Runbook presents public and private ingress as options | `DEPLOYMENT_SETUP.md` says to use `deploy/app_api_public.yaml` for public ingress or `deploy/app_api.yaml` for private ingress | `DEPLOYMENT_SETUP.md:137` |
 | Public surfaces are explicitly routed | `/docs`, `/openapi.json`, `/healthz`, `/readyz`, and `/config.js` are routed at app root without auth middleware in the app composition root | `api/service/app.py:430` |
 | Deployed runtime requires OIDC | if the runtime is not local and OIDC is not configured, settings resolution raises instead of falling back to anonymous access | `api/service/settings.py:238` |
@@ -289,7 +289,7 @@ Evidence:
 
 - `deploy/app_api.yaml:12`
 - `deploy/app_api_public.yaml:12`
-- `.github/workflows/deploy-prod.yml:195`
+- `azure-pipelines/deploy-prod.yml:195`
 - `DEPLOYMENT_SETUP.md:137`
 
 ### P2 - Public surfaces are broader than the authenticated control plane alone
@@ -522,7 +522,7 @@ Repo evidence:
 
 - `README.md:55`
 - `DEPLOYMENT_SETUP.md:122`
-- `.github/workflows/deploy-prod.yml:195`
+- `azure-pipelines/deploy-prod.yml:195`
 - `deploy/app_api.yaml:12`
 - `deploy/app_api_public.yaml:12`
 - `api/service/app.py:321`

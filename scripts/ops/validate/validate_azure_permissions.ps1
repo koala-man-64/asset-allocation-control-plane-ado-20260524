@@ -259,7 +259,7 @@ function Get-AcrRepositoryRoleSatisfiers {
 }
 
 function Test-WorkflowsRequireAcrReader {
-  $workflowDir = Join-Path (Resolve-RepoRoot) ".github\workflows"
+  $workflowDir = Join-Path (Resolve-RepoRoot) "azure-pipelines"
   if (-not (Test-Path $workflowDir)) {
     return $false
   }

@@ -31,13 +31,12 @@ stages:
                     scriptLocation: inlineScript
                     inlineScript: |
                       set -euo pipefail
-                      : "${RESOURCE_GROUP:?Set RESOURCE_GROUP in vg-aa-prod-shared.}"
                       : "${AZURE_LOCATION:?Set AZURE_LOCATION in vg-aa-prod-shared.}"
-                      az deployment group validate \
-                        --resource-group "${RESOURCE_GROUP}" \
+                      az deployment sub validate \
+                        --location "${AZURE_LOCATION}" \
                         --template-file deploy/cost_guardrails.bicep \
                         --parameters @deploy/cost_guardrails.json
-                      az deployment group create \
-                        --resource-group "${RESOURCE_GROUP}" \
+                      az deployment sub create \
+                        --location "${AZURE_LOCATION}" \
                         --template-file deploy/cost_guardrails.bicep \
                         --parameters @deploy/cost_guardrails.json

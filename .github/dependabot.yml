@@ -11,12 +11,6 @@ multi-ecosystem-groups:
       prefix: deps(all)
 
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    patterns:
-      - "*"
-    multi-ecosystem-group: all-dependencies
-
   - package-ecosystem: docker
     directory: /
     patterns:

@@ -634,7 +634,7 @@ if (-not $SkipRepoScan) {
   Write-Host ("Repo Root    : {0}" -f $repoRoot)
 
   $scanTargets = @(
-    (Join-Path $repoRoot ".github/workflows")
+    (Join-Path $repoRoot "azure-pipelines")
     (Join-Path $repoRoot "api")
     (Join-Path $repoRoot "ui")
     (Join-Path $repoRoot "scripts")

@@ -79,8 +79,8 @@ python3 scripts/repo/dependency_governance.py check --report artifacts/dependenc
 - `requirements-dev.txt`
 - `requirements-dev.lock.txt`
 - `scripts/repo/dependency_governance.py`
-- `.github/workflows/ci.yml`
-- `.github/workflows/security.yml`
+- `azure-pipelines/ci.yml`
+- `azure-pipelines/security.yml`
 - `pytest.ini`
 - `.env.template`
 - `api/service/app.py`

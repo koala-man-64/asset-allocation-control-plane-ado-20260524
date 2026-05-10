@@ -653,7 +653,7 @@ DOC_PATH_PATTERNS = [
 ]
 
 CONFIG_PATH_PATTERNS = [
-    ".github/workflows/**",
+    "azure-pipelines/**",
     "deploy/**",
     "infra/**",
     "docker-compose*.yml",

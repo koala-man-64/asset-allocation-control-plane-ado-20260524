@@ -54,7 +54,7 @@ Route model changes for this area are contracts-repo-first. Provider configurati
 
 ## Operations
 
-Canonical workflows live under `.github/workflows/`.
+Canonical workflows live under `azure-pipelines/`.
 
 - `ci.yml` is the required validation path for PRs and `main`.
 - `security.yml` runs scheduled or manual dependency audits and uploads SARIF for runtime dependency findings.

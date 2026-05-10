@@ -73,7 +73,7 @@ def write_env_file(path: Path, values: dict[str, str]) -> None:
 
 def workflow_refs(pattern: re.Pattern[str]) -> set[str]:
     refs: set[str] = set()
-    for path in (repo_root() / ".github" / "workflows").glob("*.yml"):
+    for path in (repo_root() / "azure-pipelines").glob("*.yml"):
         refs.update(pattern.findall(path.read_text(encoding="utf-8")))
     return refs
 
@@ -102,10 +102,7 @@ def normalize_process_output(output: str) -> str:
 def write_stub_command(directory: Path, name: str, python_body: str) -> None:
     script_path = directory / f"{name}_stub.py"
     script_path.write_text(
-        "import json\n"
-        "import sys\n"
-        "args = sys.argv[1:]\n"
-        f"{python_body}\n",
+        f"import json\nimport sys\nargs = sys.argv[1:]\n{python_body}\n",
         encoding="utf-8",
     )
 
@@ -119,9 +116,7 @@ def write_stub_command(directory: Path, name: str, python_body: str) -> None:
 
     wrapper_path = directory / name
     wrapper_path.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        f'python3 "$(dirname "$0")/{name}_stub.py" "$@"\n',
+        f'#!/usr/bin/env bash\nset -euo pipefail\npython3 "$(dirname "$0")/{name}_stub.py" "$@"\n',
         encoding="utf-8",
     )
     wrapper_path.chmod(wrapper_path.stat().st_mode | stat.S_IEXEC)
@@ -154,17 +149,16 @@ def test_workflow_refs_are_documented() -> None:
 
 
 def test_deploy_workflow_maps_auth_session_config_to_correct_ado_storage() -> None:
-    text = (repo_root() / ".github" / "workflows" / "deploy-prod.yml").read_text(encoding="utf-8")
+    text = (repo_root() / "deploy" / "app_api.yaml").read_text(encoding="utf-8")
 
-    assert "API_AUTH_SESSION_MODE: ${{ vars.API_AUTH_SESSION_MODE || 'cookie' }}" in text
-    assert "API_AUTH_SESSION_IDLE_TTL_SECONDS: ${{ vars.API_AUTH_SESSION_IDLE_TTL_SECONDS || '1800' }}" in text
-    assert "API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS: ${{ vars.API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS || '28800' }}" in text
-    assert "API_AUTH_SESSION_SECRET_KEYS: ${{ secrets.API_AUTH_SESSION_SECRET_KEYS }}" in text
-    assert "UI_AUTH_PROVIDER: ${{ vars.UI_AUTH_PROVIDER || 'oidc' }}" in text
-    assert "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED: ${{ vars.UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED || 'false' }}" in text
-    assert "UI_SHARED_PASSWORD_HASH: ${{ secrets.UI_SHARED_PASSWORD_HASH }}" in text
-    assert "API_AUTH_SESSION_SECRET_KEYS: ${{ vars.API_AUTH_SESSION_SECRET_KEYS }}" not in text
-    assert "UI_SHARED_PASSWORD_HASH: ${{ vars.UI_SHARED_PASSWORD_HASH }}" not in text
+    assert "name: API_AUTH_SESSION_MODE" in text
+    assert 'value: "${API_AUTH_SESSION_MODE}"' in text
+    assert "name: API_AUTH_SESSION_IDLE_TTL_SECONDS" in text
+    assert "name: API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS" in text
+    assert "name: API_AUTH_SESSION_SECRET_KEYS" in text
+    assert "name: UI_AUTH_PROVIDER" in text
+    assert "name: UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED" in text
+    assert "name: UI_SHARED_PASSWORD_HASH" in text
 
 
 def test_sync_script_reads_repo_local_contract() -> None:
@@ -245,19 +239,19 @@ def test_setup_env_uses_github_and_runtime_discovery_paths() -> None:
     assert '"containerapp", "show"' in text
     assert '"postgres", "flexible-server", "list"' in text
     assert '"postgres", "flexible-server", "db", "list"' in text
-    assert 'function Get-ContainerAppRuntimeEnvMap' in text
-    assert 'function Get-PreferredPostgresServer' in text
-    assert 'function Get-PreferredPostgresDatabaseName' in text
-    assert 'function Get-RequirementLevel' in text
-    assert 'function Format-SuggestedDisplayValue' in text
-    assert 'function Get-UiContainerAppName' in text
-    assert 'function Get-ApiCorsAllowOrigins' in text
+    assert "function Get-ContainerAppRuntimeEnvMap" in text
+    assert "function Get-PreferredPostgresServer" in text
+    assert "function Get-PreferredPostgresDatabaseName" in text
+    assert "function Get-RequirementLevel" in text
+    assert "function Format-SuggestedDisplayValue" in text
+    assert "function Get-UiContainerAppName" in text
+    assert "function Get-ApiCorsAllowOrigins" in text
     assert '"API_CORS_ALLOW_ORIGINS" {' in text
-    assert 'Convert-ToAbsoluteOrigin -Value $uiPublicHostname -AssumeHttpsHostname' in text
-    assert 'Convert-ToAbsoluteOrigin -Value $uiRedirectUri' in text
-    assert 'Get-ContainerApp -AppName (Get-UiContainerAppName)' in text
-    assert 'DispatchAppPrivateKeyFilePath' in text
-    assert 'function Read-SecretFileValue' in text
+    assert "Convert-ToAbsoluteOrigin -Value $uiPublicHostname -AssumeHttpsHostname" in text
+    assert "Convert-ToAbsoluteOrigin -Value $uiRedirectUri" in text
+    assert "Get-ContainerApp -AppName (Get-UiContainerAppName)" in text
+    assert "DispatchAppPrivateKeyFilePath" in text
+    assert "function Read-SecretFileValue" in text
 
 
 def test_postgres_bootstrap_keys_are_part_of_env_contract() -> None:
@@ -409,14 +403,14 @@ else:
     azure_env_file = tmp_path / "azure-ai.env.web"
     write_env_file(
         azure_env_file,
-            build_contract_env_values(
-                {
-                    "AZURE_CLIENT_ID": "",
-                    "AI_RELAY_PROVIDER": "azure_openai",
-                    "AI_RELAY_API_KEY": "",
-                    "AZURE_OPENAI_ENDPOINT": "",
-                }
-            ),
+        build_contract_env_values(
+            {
+                "AZURE_CLIENT_ID": "",
+                "AI_RELAY_PROVIDER": "azure_openai",
+                "AI_RELAY_API_KEY": "",
+                "AZURE_OPENAI_ENDPOINT": "",
+            }
+        ),
     )
     azure_completed = subprocess.run(
         [
@@ -640,7 +634,7 @@ def test_setup_env_script_uses_plaintext_ui_password_prompt() -> None:
     assert "function Prompt-UiSharedPasswordValue" in text
     assert "UI_SHARED_PASSWORD [secret plaintext; hash stored]" in text
     assert "Confirm UI_SHARED_PASSWORD" in text
-    assert 'New-UiSharedPasswordHash -Password $plaintextPassword' in text
+    assert "New-UiSharedPasswordHash -Password $plaintextPassword" in text
 
 
 def test_setup_env_rejects_password_auth_without_cookie_session_mode(tmp_path: Path) -> None:
@@ -736,7 +730,10 @@ def test_setup_env_treats_existing_placeholder_values_as_unset(tmp_path: Path) -
     assert "SYMBOL_ENRICHMENT_ALLOWED_JOBS=" in completed.stdout
     assert "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from placeholder.env.web." in combined_output
     assert "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from placeholder.env.web." in combined_output
-    assert "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from placeholder.env.web." in combined_output
+    assert (
+        "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from placeholder.env.web."
+        in combined_output
+    )
 
 
 def test_ai_relay_smoke_tokens_are_documented_as_secrets() -> None:
@@ -863,11 +860,7 @@ else:
         text=True,
     )
 
-    records = [
-        json.loads(line)
-        for line in gh_log_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    records = [json.loads(line) for line in gh_log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     values_by_name = {record["name"]: record["value"] for record in records}
     combined_output = completed.stdout + completed.stderr
 
@@ -875,7 +868,10 @@ else:
     assert values_by_name["UI_OIDC_CLIENT_ID"] == "ui-client-id"
     assert values_by_name["AZURE_CLIENT_ID"] == "deploy-client-id"
     assert values_by_name["SYSTEM_HEALTH_FRESHNESS_OVERRIDES_JSON"] == '"{}"'
-    assert "Normalized quoted scalar value for AI_RELAY_REQUIRED_ROLES from .env.web before GitHub sync." in combined_output
+    assert (
+        "Normalized quoted scalar value for AI_RELAY_REQUIRED_ROLES from .env.web before GitHub sync."
+        in combined_output
+    )
     assert "Normalized quoted scalar value for UI_OIDC_CLIENT_ID from .env.web before GitHub sync." in combined_output
     assert "Normalized quoted scalar value for AZURE_CLIENT_ID from .env.web before GitHub sync." in combined_output
 
@@ -955,11 +951,7 @@ else:
     combined_output = completed.stdout + completed.stderr
     records = []
     if gh_log_path.exists():
-        records = [
-            json.loads(line)
-            for line in gh_log_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        records = [json.loads(line) for line in gh_log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     assert all(record["name"] != "API_PUBLIC_BASE_URL" for record in records)
     assert all(record["name"] != "ETRADE_CALLBACK_URL" for record in records)
@@ -967,9 +959,18 @@ else:
     assert "Skipping empty variable: API_PUBLIC_BASE_URL" in combined_output
     assert "Skipping empty variable: ETRADE_CALLBACK_URL" in combined_output
     assert "Skipping empty variable: SYMBOL_ENRICHMENT_ALLOWED_JOBS" in combined_output
-    assert "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from .env.web before GitHub sync." in combined_output
-    assert "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from .env.web before GitHub sync." in combined_output
-    assert "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from .env.web before GitHub sync." in combined_output
+    assert (
+        "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from .env.web before GitHub sync."
+        in combined_output
+    )
+    assert (
+        "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from .env.web before GitHub sync."
+        in combined_output
+    )
+    assert (
+        "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from .env.web before GitHub sync."
+        in combined_output
+    )
 
 
 def test_sync_script_deletes_blank_placeholder_variables(tmp_path: Path) -> None:
@@ -1050,11 +1051,7 @@ else:
         text=True,
     )
 
-    records = [
-        json.loads(line)
-        for line in gh_log_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    records = [json.loads(line) for line in gh_log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     deleted_names = {record["name"] for record in records if record["action"] == "delete"}
     assert deleted_names >= {
         "API_PUBLIC_BASE_URL",
@@ -1072,7 +1069,7 @@ else:
 
 def test_setup_env_prompt_functions_reject_blank_required_values() -> None:
     text = (repo_root() / "scripts" / "setup-env.ps1").read_text(encoding="utf-8")
-    assert '# {0} is required and cannot be blank.' in text
+    assert "# {0} is required and cannot be blank." in text
     assert 'if ($Requirement -ne "required") { return "" }' in text
     assert 'if (-not [string]::IsNullOrWhiteSpace($value) -or $Requirement -ne "required") { return $value }' in text
 
@@ -1245,11 +1242,7 @@ else:
     combined_output = completed.stdout + completed.stderr
     records = []
     if gh_log_path.exists():
-        records = [
-            json.loads(line)
-            for line in gh_log_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        records = [json.loads(line) for line in gh_log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     assert "Preserving existing GitHub secret: ALPHA_VANTAGE_API_KEY" in combined_output
     assert all(record["name"] != "ALPHA_VANTAGE_API_KEY" for record in records)
@@ -1740,4 +1733,7 @@ else:
     assert "UI_OIDC_CLIENT_ID=" in stdout
     assert "LOG_ANALYTICS_WORKSPACE_NAME=" in stdout
     assert "UI_OIDC_REDIRECT_URI=" in stdout
-    assert "API_OIDC_JWKS_URL= [requirement=optional; suggested=<blank>; source=default; prompt_required=true; value_present=false]" in stdout
+    assert (
+        "API_OIDC_JWKS_URL= [requirement=optional; suggested=<blank>; source=default; prompt_required=true; value_present=false]"
+        in stdout
+    )

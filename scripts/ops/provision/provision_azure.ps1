@@ -372,7 +372,7 @@ function Ensure-RoleAssignment {
 }
 
 function Test-WorkflowsRequireAcrReader {
-  $workflowDir = Join-Path $repoRoot ".github\workflows"
+  $workflowDir = Join-Path $repoRoot "azure-pipelines"
   if (-not (Test-Path $workflowDir)) {
     return $false
   }

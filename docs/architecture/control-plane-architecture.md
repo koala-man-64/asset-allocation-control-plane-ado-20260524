@@ -37,13 +37,13 @@ Evidence:
 
 | Surface | Responsibility | Current owner modules | Public facade | Compatibility-only seams | Enforcement tests / workflows |
 | --- | --- | --- | --- | --- | --- |
-| `api/` | HTTP transport, operator endpoints, realtime, health/config/docs surfaces | `api/service/app.py`, `api/service/*`, `api/endpoints/*` | `/healthz`, `/readyz`, `/config.js`, `/docs`, `/openapi.json`, `/api/*`, `/api/auth/session` | `api/endpoints/system.py` remains a facade and re-export surface | `tests/architecture/test_system_facade_guard.py`, `tests/api/*`, `.github/workflows/ci.yml` |
+| `api/` | HTTP transport, operator endpoints, realtime, health/config/docs surfaces | `api/service/app.py`, `api/service/*`, `api/endpoints/*` | `/healthz`, `/readyz`, `/config.js`, `/docs`, `/openapi.json`, `/api/*`, `/api/auth/session` | `api/endpoints/system.py` remains a facade and re-export surface | `tests/architecture/test_system_facade_guard.py`, `tests/api/*`, `azure-pipelines/ci.yml` |
 | `core/` | Control-plane-side runtime logic, repositories, runtime config, backtest storage, storage helpers, strategy and ranking engines | `core/*.py`, `core/ranking_engine/*`, `core/strategy_engine/*` | Python package import surface used by API and monitoring layers | Historical split overlap exists, but direct `tasks.*` imports are prohibited here | `tests/architecture/test_python_module_boundaries.py`, `tests/core/*` |
 | `monitoring/` | System health collection, ARM/metrics/log analytics integration, control-plane resource inspection | `monitoring/system_health_modules/*`, `monitoring/control_plane.py`, `monitoring/*.py` | `monitoring/system_health.py` | `monitoring/system_health.py` remains the facade and patch surface | `tests/architecture/test_monitoring_facade_guard.py`, `tests/monitoring/*`, `docs/architecture/runtime-surface-ci-matrix.md` |
 | `alpha_vantage/`, `massive_provider/` | API-side provider clients and helper modules used by gateway endpoints | `alpha_vantage/*.py`, `massive_provider/*.py`, `api/service/*gateway*.py` | `/api/providers/alpha-vantage/*`, `/api/providers/massive/*` | Historical lineage overlaps with jobs-side ingestion ownership | `tests/alpha_vantage/*`, `tests/api/test_alpha_vantage_endpoints.py`, `tests/api/test_massive_endpoints.py` |
-| `api/contracts/*` | Generated API and UI runtime contract artifacts | `scripts/automation/export_contract_artifacts.py` | `control-plane.openapi.json`, `ui-runtime-config.schema.json` | None | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `tests/api/test_config_js_contract.py` |
-| `.github/workflows/*.yml` | Validation, release, deploy, infra reconcile, and security automation | `ci.yml`, `release.yml`, `deploy-prod.yml`, `infra-shared-prod.yml`, `security.yml` | GitHub Actions workflow entrypoints | No sibling-repo checkout path remains in the workflow contract | `tests/test_multirepo_dependency_contract.py`, `tests/test_workflow_runtime_ownership.py` |
-| `deploy/` and repo ops scripts | API deploy manifests, shared infra bootstrap, env sync, local contract/export helpers | `deploy/app_api*.yaml`, `scripts/setup-env.ps1`, `scripts/sync-all-to-azure-devops.ps1`, `scripts/ops/*` | `deploy-prod.yml`, `infra-shared-prod.yml` | Legacy job manifests are still present; see observed mismatches below | `DEPLOYMENT_SETUP.md`, `tests/test_workflow_runtime_ownership.py`, `.github/workflows/deploy-prod.yml`, `.github/workflows/infra-shared-prod.yml` |
+| `api/contracts/*` | Generated API and UI runtime contract artifacts | `scripts/automation/export_contract_artifacts.py` | `control-plane.openapi.json`, `ui-runtime-config.schema.json` | None | `azure-pipelines/ci.yml`, `azure-pipelines/release.yml`, `tests/api/test_config_js_contract.py` |
+| `azure-pipelines/*.yml` | Validation, release, deploy, infra reconcile, and security automation | `ci.yml`, `release.yml`, `deploy-prod.yml`, `infra-shared-prod.yml`, `security.yml` | GitHub Actions workflow entrypoints | No sibling-repo checkout path remains in the workflow contract | `tests/test_multirepo_dependency_contract.py`, `tests/test_workflow_runtime_ownership.py` |
+| `deploy/` and repo ops scripts | API deploy manifests, shared infra bootstrap, env sync, local contract/export helpers | `deploy/app_api*.yaml`, `scripts/setup-env.ps1`, `scripts/sync-all-to-azure-devops.ps1`, `scripts/ops/*` | `deploy-prod.yml`, `infra-shared-prod.yml` | Legacy job manifests are still present; see observed mismatches below | `DEPLOYMENT_SETUP.md`, `tests/test_workflow_runtime_ownership.py`, `azure-pipelines/deploy-prod.yml`, `azure-pipelines/infra-shared-prod.yml` |
 
 Evidence:
 - `README.md`
@@ -55,7 +55,7 @@ Evidence:
 - `monitoring/system_health.py`
 - `monitoring/system_health_modules/*`
 - `scripts/automation/export_contract_artifacts.py`
-- `.github/workflows/*.yml`
+- `azure-pipelines/*.yml`
 
 ## What this repo does not own
 
@@ -106,7 +106,7 @@ Evidence:
 - `api/service/settings.py`
 - `core/runtime_config.py`
 - `api/endpoints/internal.py`
-- `.github/workflows/release.yml`
+- `azure-pipelines/release.yml`
 
 ## Public contract surfaces
 
@@ -152,11 +152,11 @@ Evidence:
 - `api/contracts/*`
 - `scripts/automation/export_contract_artifacts.py`
 - `README.md`
-- `.github/workflows/ci.yml`
-- `.github/workflows/release.yml`
-- `.github/workflows/deploy-prod.yml`
-- `.github/workflows/infra-shared-prod.yml`
-- `.github/workflows/security.yml`
+- `azure-pipelines/ci.yml`
+- `azure-pipelines/release.yml`
+- `azure-pipelines/deploy-prod.yml`
+- `azure-pipelines/infra-shared-prod.yml`
+- `azure-pipelines/security.yml`
 
 ## Compatibility facades and transitional boundaries
 
@@ -189,9 +189,9 @@ Evidence:
 
 Evidence:
 - `DEPLOYMENT_SETUP.md`
-- `.github/workflows/release.yml`
-- `.github/workflows/deploy-prod.yml`
-- `.github/workflows/infra-shared-prod.yml`
+- `azure-pipelines/release.yml`
+- `azure-pipelines/deploy-prod.yml`
+- `azure-pipelines/infra-shared-prod.yml`
 - `deploy/app_api.yaml`
 - `deploy/app_api_public.yaml`
 - `scripts/setup-env.ps1`
@@ -224,7 +224,7 @@ Evidence:
 - `core/runtime_config.py`
 - `api/endpoints/system.py`
 - `monitoring/system_health.py`
-- `.github/workflows/deploy-prod.yml`
+- `azure-pipelines/deploy-prod.yml`
 
 ## Validation and enforcement
 
@@ -275,7 +275,7 @@ Evidence:
 - `tests/architecture/test_system_facade_guard.py`
 - `tests/test_multirepo_dependency_contract.py`
 - `tests/test_workflow_runtime_ownership.py`
-- `.github/workflows/ci.yml`
+- `azure-pipelines/ci.yml`
 - `docs/architecture/runtime-surface-ci-matrix.md`
 - `docs/architecture/runtime-surface-test-targets.md`
 - `scripts/automation/export_contract_artifacts.py`
@@ -349,11 +349,11 @@ Evidence:
 
 ### Workflows
 
-- `.github/workflows/ci.yml`
-- `.github/workflows/release.yml`
-- `.github/workflows/deploy-prod.yml`
-- `.github/workflows/infra-shared-prod.yml`
-- `.github/workflows/security.yml`
+- `azure-pipelines/ci.yml`
+- `azure-pipelines/release.yml`
+- `azure-pipelines/deploy-prod.yml`
+- `azure-pipelines/infra-shared-prod.yml`
+- `azure-pipelines/security.yml`
 
 ### Tests
 

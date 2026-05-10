@@ -87,14 +87,14 @@ def test_detect_config_infra_drift_uses_config_file_removed_lines_only() -> None
 
     diff_config_gate = "\n".join(
         [
-            "diff --git a/.github/workflows/checks.yml b/.github/workflows/checks.yml",
-            "--- a/.github/workflows/checks.yml",
-            "+++ b/.github/workflows/checks.yml",
+            "diff --git a/azure-pipelines/checks.yml b/azure-pipelines/checks.yml",
+            "--- a/azure-pipelines/checks.yml",
+            "+++ b/azure-pipelines/checks.yml",
             "-      - name: lint",
         ]
     )
     findings_config_gate = sentinel.detect_config_infra_drift(
-        changed_files=[".github/workflows/checks.yml"],
+        changed_files=["azure-pipelines/checks.yml"],
         compare_diff=diff_config_gate,
         recent_log="",
     )

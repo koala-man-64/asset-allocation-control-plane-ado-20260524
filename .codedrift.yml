@@ -65,7 +65,7 @@ auto_remediate:
     - "monitoring/**"
     - "tests/**"
     - "docs/**"
-    - ".github/workflows/**"
+    - "azure-pipelines/**"
   commands:
     - "python3 -m ruff format ."
     - "python3 -m ruff check --fix ."
@@ -74,8 +74,8 @@ risk_controls:
   protected_globs:
     - "deploy/sql/postgres/migrations/**"
     - "infra/**"
-    - ".github/workflows/deploy-prod.yml"
-    - ".github/workflows/infra-shared-prod.yml"
+    - "azure-pipelines/deploy-prod.yml"
+    - "azure-pipelines/infra-shared-prod.yml"
   require_tests_passing_before_automerge: true
 
 reporting:

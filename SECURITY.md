@@ -44,6 +44,6 @@ If GitHub Security Advisories are not available for this repo, report the issue 
 - `api/service/auth.py`
 - `api/service/security.py`
 - `deploy/app_api.yaml`
-- `.github/workflows/ci.yml`
-- `.github/workflows/security.yml`
+- `azure-pipelines/ci.yml`
+- `azure-pipelines/security.yml`
 - `scripts/repo/dependency_governance.py`

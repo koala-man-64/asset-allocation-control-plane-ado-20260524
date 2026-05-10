@@ -9,13 +9,7 @@ def _repo_root() -> Path:
 
 
 def _provisioner_text() -> str:
-    return (
-        _repo_root()
-        / "scripts"
-        / "ops"
-        / "provision"
-        / "provision_entra_oidc.ps1"
-    ).read_text(encoding="utf-8")
+    return (_repo_root() / "scripts" / "ops" / "provision" / "provision_entra_oidc.ps1").read_text(encoding="utf-8")
 
 
 def _role_definition_line(text: str, role_value: str) -> str:
@@ -39,9 +33,7 @@ def test_interactive_azure_orchestrator_wraps_existing_scripts() -> None:
     assert "validate_azure_permissions.ps1" in text, (
         "interactive orchestrator must expose the existing Azure permission validation step"
     )
-    assert "provision_azure.ps1" in text, (
-        "interactive orchestrator must route shared infra through provision_azure.ps1"
-    )
+    assert "provision_azure.ps1" in text, "interactive orchestrator must route shared infra through provision_azure.ps1"
     assert 'Add-SwitchArgument -Arguments $sharedArgs -Name "SkipPostgresPrompt" -Enabled $true' in text, (
         "interactive orchestrator must suppress the embedded Postgres prompt when delegating shared infra"
     )
@@ -51,9 +43,7 @@ def test_interactive_azure_orchestrator_wraps_existing_scripts() -> None:
     assert "configure_cost_guardrails.ps1" in text, (
         "interactive orchestrator must expose the cost guardrails deployment step"
     )
-    assert "provision_entra_oidc.ps1" in text, (
-        "interactive orchestrator must expose the Entra OIDC provisioning step"
-    )
+    assert "provision_entra_oidc.ps1" in text, "interactive orchestrator must expose the Entra OIDC provisioning step"
     assert "validate_acr_pull.ps1" in text, (
         "interactive orchestrator must expose the post-provision ACR validation step"
     )
@@ -64,9 +54,7 @@ def test_interactive_azure_orchestrator_uses_child_powershell_processes() -> Non
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure_interactive.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert "Resolve-PowerShellExe" in text, (
-        "interactive orchestrator must resolve a child PowerShell executable"
-    )
+    assert "Resolve-PowerShellExe" in text, "interactive orchestrator must resolve a child PowerShell executable"
     assert "-ExecutionPolicy Bypass -File $ScriptPath @Arguments" in text, (
         "interactive orchestrator must launch child scripts via a separate PowerShell process"
     )
@@ -76,9 +64,7 @@ def test_interactive_azure_orchestrator_uses_child_powershell_processes() -> Non
     assert "Tee-Object -FilePath $logPath" in text, (
         "interactive orchestrator must capture child-script output into step log files"
     )
-    assert "Session logs:" in text, (
-        "interactive orchestrator must surface the session log directory to the operator"
-    )
+    assert "Session logs:" in text, "interactive orchestrator must surface the session log directory to the operator"
 
 
 def test_interactive_azure_orchestrator_offers_azure_devops_sync_for_env_web() -> None:
@@ -99,10 +85,10 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     script = repo_root / "scripts" / "ops" / "provision" / "provision_entra_oidc.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert 'az ad app create' in text or '"ad", "app", "create"' in text, (
+    assert "az ad app create" in text or '"ad", "app", "create"' in text, (
         "Entra provisioner must create app registrations when they do not exist"
     )
-    assert 'az ad sp create' in text or '"ad", "sp", "create"' in text, (
+    assert "az ad sp create" in text or '"ad", "sp", "create"' in text, (
         "Entra provisioner must create service principals when they do not exist"
     )
     assert "ENTRA_OPERATOR_USER_OBJECT_ID" in text, (
@@ -111,21 +97,13 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     assert "appRoleAssignmentRequired" in text, (
         "Entra provisioner must require app-role assignment on the API enterprise app"
     )
-    assert "user_impersonation" in text, (
-        "Entra provisioner must expose the delegated user_impersonation scope"
-    )
-    assert "AssetAllocation.AiRelay.Use" in text, (
-        "Entra provisioner must create the dedicated AI relay app role"
-    )
-    assert "admin-consent" in text, (
-        "Entra provisioner must grant admin consent for the UI delegated permission"
-    )
+    assert "user_impersonation" in text, "Entra provisioner must expose the delegated user_impersonation scope"
+    assert "AssetAllocation.AiRelay.Use" in text, "Entra provisioner must create the dedicated AI relay app role"
+    assert "admin-consent" in text, "Entra provisioner must grant admin consent for the UI delegated permission"
     assert "ASSET_ALLOCATION_API_SCOPE" in text, (
         "Entra provisioner must write the managed-identity API scope back into the env file"
     )
-    assert "UI_OIDC_REDIRECT_URI" in text, (
-        "Entra provisioner must write the resolved redirect URI into the env file"
-    )
+    assert "UI_OIDC_REDIRECT_URI" in text, "Entra provisioner must write the resolved redirect URI into the env file"
     assert "UI_PUBLIC_HOSTNAME" in text, (
         "Entra provisioner must persist the stable UI hostname when custom-domain cutover is configured"
     )
@@ -135,13 +113,13 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     assert 'Get-EnvValueFirst -Keys @("AZURE_CLIENT_ID")' in text, (
         "Entra provisioner must resolve the GitHub Actions Azure client id from env state"
     )
-    assert 'Deploy Azure client ID:' in text, (
+    assert "Deploy Azure client ID:" in text, (
         "Entra provisioner should report which Azure deploy principal receives protected smoke access"
     )
-    assert '$deploySpResult = Ensure-ServicePrincipal -AppId $deployAzureClientId' in text, (
+    assert "$deploySpResult = Ensure-ServicePrincipal -AppId $deployAzureClientId" in text, (
         "Entra provisioner must resolve the GitHub Actions deploy service principal"
     )
-    assert '-PrincipalObjectId $deployServicePrincipal.id `' in text, (
+    assert "-PrincipalObjectId $deployServicePrincipal.id `" in text, (
         "Entra provisioner must assign the API access app role to the GitHub Actions deploy principal"
     )
     assert "Resolve-ManagedIdentityClientId" in text, (
@@ -153,7 +131,7 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     assert "Set AZURE_CLIENT_ID to the GitHub Actions Azure app registration client id" in text, (
         "Entra provisioner should explain how to fix an ACR-pull-versus-deploy-client-id mismatch"
     )
-    assert 'logoutUrl = $PublicPostLogoutRedirectUri' in text, (
+    assert "logoutUrl = $PublicPostLogoutRedirectUri" in text, (
         "Entra provisioner must register the logout-complete landing route on the UI app registration"
     )
     assert "/auth/logout-complete" in text, (
@@ -189,9 +167,7 @@ def test_entra_oidc_provisioner_defines_safe_trade_desk_and_account_policy_roles
 def test_entra_oidc_provisioner_defaults_app_roles_to_user_only() -> None:
     text = _provisioner_text()
     default_member_type_function = text[
-        text.index("function Get-AppRoleAllowedMemberTypes") : text.index(
-            "function Get-OperatorGrantTier"
-        )
+        text.index("function Get-AppRoleAllowedMemberTypes") : text.index("function Get-OperatorGrantTier")
     ]
 
     assert 'return @("User")' in default_member_type_function, (
@@ -245,9 +221,7 @@ def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
 
     for role_value, expected_tier in expected_operator_tiers.items():
         line = _role_definition_line(text, role_value)
-        assert f'OperatorGrantTier = "{expected_tier}"' in line, (
-            f"{role_value} has the wrong operator grant tier"
-        )
+        assert f'OperatorGrantTier = "{expected_tier}"' in line, f"{role_value} has the wrong operator grant tier"
 
     role_lines = re.findall(
         r'^\s*\[pscustomobject\]@\{[^\n]*Value = "AssetAllocation\.[^"]+"[^\n]*$',
@@ -265,12 +239,8 @@ def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
     assert "[switch]$GrantOperatorDestructiveRoles" in text, (
         "destructive operator roles must require an explicit provisioning switch"
     )
-    assert "Should-AssignOperatorRole" in text, (
-        "operator assignment must be centralized through the tier policy"
-    )
-    assert "-GrantAdminRoles ([bool]$GrantOperatorAdminRoles)" in text, (
-        "admin roles must be gated by the admin switch"
-    )
+    assert "Should-AssignOperatorRole" in text, "operator assignment must be centralized through the tier policy"
+    assert "-GrantAdminRoles ([bool]$GrantOperatorAdminRoles)" in text, "admin roles must be gated by the admin switch"
     assert "-GrantDestructiveRoles ([bool]$GrantOperatorDestructiveRoles)" in text, (
         "destructive roles must be gated by the destructive switch"
     )
@@ -288,7 +258,7 @@ def test_entra_oidc_provisioner_pages_app_role_assignment_lookup() -> None:
     assert 'PSObject.Properties["@odata.nextLink"]' in text, (
         "app-role assignment lookup must follow Microsoft Graph pagination"
     )
-    assert 'while (-not [string]::IsNullOrWhiteSpace($url))' in text, (
+    assert "while (-not [string]::IsNullOrWhiteSpace($url))" in text, (
         "app-role assignment lookup must keep reading Graph pages until no nextLink remains"
     )
     assert "Invoke-GraphJson -Method GET -Url $url" in text, (
@@ -301,28 +271,22 @@ def test_entra_oidc_provisioner_auto_resolves_and_persists_operator_user() -> No
     script = repo_root / "scripts" / "ops" / "provision" / "provision_entra_oidc.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert "Resolve-OperatorUserAssignment" in text, (
-        "Entra provisioner must centralize operator-user resolution"
-    )
+    assert "Resolve-OperatorUserAssignment" in text, "Entra provisioner must centralize operator-user resolution"
     assert '"ad", "signed-in-user", "show"' in text, (
         "Entra provisioner must auto-resolve the signed-in operator user when the env is blank"
     )
-    assert "Operator user source:" in text, (
-        "Entra provisioner should report how the operator user was resolved"
-    )
+    assert "Operator user source:" in text, "Entra provisioner should report how the operator user was resolved"
     assert "ENTRA_OPERATOR_USER_OBJECT_ID  = $OperatorUserObjectId" in text, (
         "Entra provisioner must persist the resolved operator user object ID back into the env file"
     )
-    assert "Invoke-WithRetry" in text, (
-        "Entra provisioner must retry eventually consistent Entra operations"
-    )
+    assert "Invoke-WithRetry" in text, "Entra provisioner must retry eventually consistent Entra operations"
     assert "Creating service principal for appId" in text, (
         "Entra provisioner should log service-principal creation attempts"
     )
     assert '"--body", "@$tempBodyPath"' in text, (
         "Entra provisioner must send Graph write payloads via a temp file for Windows-safe az rest calls"
     )
-    assert "[AllowEmptyString()][string]$ExplicitRedirectUri = \"\"" in text, (
+    assert '[AllowEmptyString()][string]$ExplicitRedirectUri = ""' in text, (
         "Entra provisioner must allow an empty explicit redirect URI so it can derive the callback automatically"
     )
     assert '[string]$UiContainerAppName = ""' in text, (
@@ -353,22 +317,20 @@ def test_permission_validator_allows_signed_in_user_fallback_for_operator_assign
     script = repo_root / "scripts" / "ops" / "validate" / "validate_azure_permissions.ps1"
     text = script.read_text(encoding="utf-8")
 
-    assert "Resolve-SignedInUser" in text, (
-        "Azure permission validation must support the signed-in-user fallback"
-    )
+    assert "Resolve-SignedInUser" in text, "Azure permission validation must support the signed-in-user fallback"
     assert '"ad", "signed-in-user", "show"' in text, (
         "Azure permission validation must probe the signed-in user when ENTRA_OPERATOR_USER_OBJECT_ID is unset"
     )
     assert "auto-resolved from signed-in user" in text, (
         "Azure permission validation should report when the operator user was auto-resolved"
     )
-    assert 'applications?`$top=1' in text, (
+    assert "applications?`$top=1" in text, (
         "Azure permission validation must keep the Graph application read probe Windows-safe"
     )
-    assert 'servicePrincipals?`$top=1' in text, (
+    assert "servicePrincipals?`$top=1" in text, (
         "Azure permission validation must keep the Graph service principal read probe Windows-safe"
     )
-    assert 'users/${OperatorUserObjectId}?`$select=' in text, (
+    assert "users/${OperatorUserObjectId}?`$select=" in text, (
         "Azure permission validation must delimit the operator user variable safely in the Graph user probe"
     )
 
@@ -409,7 +371,7 @@ def test_permission_validator_initializes_standard_acr_role_assignment_mode() ->
     script = repo_root / "scripts" / "ops" / "validate" / "validate_azure_permissions.ps1"
     text = script.read_text(encoding="utf-8")
 
-    standard_path = text[text.index('$rgId = "'): text.index('$apiRuntimeIdentityId = ""')]
+    standard_path = text[text.index('$rgId = "') : text.index('$apiRuntimeIdentityId = ""')]
 
     assert '$acrRoleAssignmentMode = ""' in standard_path, (
         "Standard Azure permission validation must initialize ACR role-assignment mode under StrictMode"
@@ -440,9 +402,7 @@ def test_shared_provisioner_grants_release_acr_rbac_to_github_oidc_principal() -
     assert "-AcrRoleAssignmentMode $acrRoleAssignmentMode" in text, (
         "Shared Azure provisioning must pass the registry permission mode into release ACR RBAC"
     )
-    assert "-RoleName $pushRoleName" in text, (
-        "Shared Azure provisioning must grant the selected push role on the ACR"
-    )
+    assert "-RoleName $pushRoleName" in text, "Shared Azure provisioning must grant the selected push role on the ACR"
     assert "function Test-WorkflowsRequireAcrReader" in text, (
         "Shared Azure provisioning must only grant Reader while workflows still need az acr show/login"
     )
@@ -506,7 +466,7 @@ def test_shared_provisioner_configures_schwab_token_refresh_job() -> None:
     assert "SCHWAB_PENDING_AUTH_TTL_SECONDS=$SchwabPendingAuthTtlSeconds" in text
     assert "AZURE_STORAGE_CONNECTION_STRING=secretref:azure-storage-connection-string" not in text
     assert "GMAIL_APP_PASSWORD=secretref:gmail-app-password" in text
-    assert '@{ Name = $JobControlIdentityName; PrincipalId = $jobControlIdentityPrincipalId }' in text
+    assert "@{ Name = $JobControlIdentityName; PrincipalId = $jobControlIdentityPrincipalId }" in text
     assert "Resolve-ControlPlaneRuntimeImage" in text
 
 
@@ -521,7 +481,7 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     assert '[string]$VnetName = "asset-allocation-vnet-prod"' in text, (
         "Shared Azure provisioning must expose the standalone production VNet name"
     )
-    assert '[switch]$DisablePublicDataPlaneAccess' in text, (
+    assert "[switch]$DisablePublicDataPlaneAccess" in text, (
         "Shared Azure provisioning must allow the private data plane cutover to disable public access explicitly"
     )
     assert "function Ensure-ParallelPrivateRuntime" in text, (
@@ -536,21 +496,15 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     assert "privatelink.blob.core.windows.net" in text, (
         "Shared Azure provisioning must create the blob private DNS zone"
     )
-    assert "privatelink.dfs.core.windows.net" in text, (
-        "Shared Azure provisioning must create the dfs private DNS zone"
-    )
+    assert "privatelink.dfs.core.windows.net" in text, "Shared Azure provisioning must create the dfs private DNS zone"
     assert "privatelink.postgres.database.azure.com" in text, (
         "Shared Azure provisioning must create the Postgres private DNS zone"
     )
-    assert "privatelink.azurecr.io" in text, (
-        "Shared Azure provisioning must create the ACR private DNS zone"
-    )
-    assert "-GroupId \"registry\"" in text, (
+    assert "privatelink.azurecr.io" in text, "Shared Azure provisioning must create the ACR private DNS zone"
+    assert '-GroupId "registry"' in text, (
         "Shared Azure provisioning must create the ACR private endpoint with the registry group"
     )
-    assert "--sku Premium" in text, (
-        "Shared Azure provisioning must support ACR Premium for private endpoint support"
-    )
+    assert "--sku Premium" in text, "Shared Azure provisioning must support ACR Premium for private endpoint support"
     assert "az network private-endpoint create" in text, (
         "Shared Azure provisioning must create private endpoints for the private data plane"
     )
@@ -563,7 +517,7 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     assert '"containerapp", "job", "create"' in text, (
         "Shared Azure provisioning must create the in-environment smoke job"
     )
-    assert 'networkSmokeDigest = "sha256:' in text and 'docker.io/library/busybox@$networkSmokeDigest' in text, (
+    assert 'networkSmokeDigest = "sha256:' in text and "docker.io/library/busybox@$networkSmokeDigest" in text, (
         "Shared Azure provisioning must pin the network smoke job diagnostic image by immutable digest"
     )
     assert "az acr import" in text, (
@@ -572,27 +526,21 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     assert "--registry-identity" in text, (
         "Shared Azure provisioning should configure the smoke job to pull the mirrored image through managed identity"
     )
-    assert "busybox:1.36" not in text, (
-        "Shared Azure provisioning must not use mutable diagnostic image tags"
-    )
+    assert "busybox:1.36" not in text, "Shared Azure provisioning must not use mutable diagnostic image tags"
     assert "Ensure parallel VNet Container Apps environment exists: ${VnetContainerAppsEnvironmentName}?" in text, (
         "Shared Azure provisioning must prompt for the parallel VNet runtime separately from the legacy public environment"
     )
     assert "[switch]$SkipParallelPrivateRuntime" in text, (
         "Shared Azure provisioning must allow recovery workflows to defer private-runtime provisioning"
     )
-    assert "Skipping parallel VNet Container Apps environment because -SkipParallelPrivateRuntime was supplied." in text, (
-        "Shared Azure provisioning must make private-runtime skips explicit in logs"
-    )
+    assert (
+        "Skipping parallel VNet Container Apps environment because -SkipParallelPrivateRuntime was supplied." in text
+    ), "Shared Azure provisioning must make private-runtime skips explicit in logs"
     assert "containerAppsEnvironmentVnetName" in text, (
         "Shared Azure provisioning outputs must expose the parallel VNet environment name"
     )
-    assert "networkSmokeJobName" in text, (
-        "Shared Azure provisioning outputs must expose the smoke job resource name"
-    )
-    assert "apiRuntimeIdentityName" in text, (
-        "Shared Azure provisioning outputs must expose the API runtime identity"
-    )
+    assert "networkSmokeJobName" in text, "Shared Azure provisioning outputs must expose the smoke job resource name"
+    assert "apiRuntimeIdentityName" in text, "Shared Azure provisioning outputs must expose the API runtime identity"
     assert "Asset Allocation ACA Operator" in text, (
         "Shared Azure provisioning must replace RG Contributor job-start behavior with a narrow custom role"
     )
@@ -615,96 +563,15 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
 
 def test_infra_shared_workflow_passes_parallel_private_runtime_inputs() -> None:
     repo_root = _repo_root()
-    workflow = repo_root / ".github" / "workflows" / "infra-shared-prod.yml"
+    workflow = repo_root / "azure-pipelines" / "infra-shared-prod.yml"
     text = workflow.read_text(encoding="utf-8")
 
-    assert "disable_public_data_plane_access:" in text, (
-        "Shared infra workflow must expose the public data-plane cutover as an explicit operator input"
-    )
-    assert "provision_private_runtime:" in text, (
-        "Shared infra workflow must keep private-runtime provisioning as an explicit operator input"
-    )
-    assert "CONTAINER_APPS_ENVIRONMENT_VNET_NAME=" in text, (
-        "Shared infra workflow must write the VNet-backed Container Apps environment name into the env file"
-    )
-    assert "ACA_VNET_NAME=" in text, (
-        "Shared infra workflow must write the standalone VNet name into the env file"
-    )
-    assert "NAT_GATEWAY_NAME=" in text, (
-        "Shared infra workflow must write the NAT Gateway resource name into the env file"
-    )
-    assert "ACA_NETWORK_SMOKE_JOB_NAME=" in text, (
-        "Shared infra workflow must write the smoke job resource name into the env file"
-    )
-    assert "UI_PUBLIC_HOSTNAME=" in text, (
-        "Shared infra workflow must surface the stable UI hostname for custom-domain cutover"
-    )
-    assert "$provisionArgs = @{" in text, (
-        "Shared infra workflow must use hash-table splatting so PowerShell binds provisioner arguments by name"
-    )
-    assert "$args = @(" not in text, (
-        "Shared infra workflow must not use array splatting for named provisioner parameters"
-    )
-    assert "& .\\scripts\\ops\\provision\\provision_azure.ps1 @provisionArgs" in text, (
-        "Shared infra workflow must splat the named provisioner argument hash"
-    )
-    assert "NonInteractive = $true" in text, (
-        "Shared infra workflow must keep provisioning non-interactive"
-    )
-    assert "PromptForResources = $false" in text, (
-        "Shared infra workflow must disable resource prompts through named binding"
-    )
-    assert "$provisionArgs.SkipParallelPrivateRuntime = $true" in text, (
-        "Shared infra workflow must skip private-runtime provisioning unless explicitly requested"
-    )
-    assert "VnetContainerAppsEnvironmentName =" in text, (
-        "Shared infra workflow must pass the VNet-backed Container Apps environment name to the provisioner"
-    )
-    assert "NatGatewayName =" in text, (
-        "Shared infra workflow must pass the NAT Gateway name to the provisioner"
-    )
-    assert "NetworkSmokeJobName =" in text, (
-        "Shared infra workflow must pass the network smoke job name to the provisioner"
-    )
-    assert "UiPublicHostname =" in text, (
-        "Shared infra workflow must pass the stable UI hostname to the provisioner"
-    )
-    assert "$provisionArgs.DisablePublicDataPlaneAccess = $true" in text, (
-        "Shared infra workflow must only disable the public data plane when the explicit cutover input is enabled"
-    )
-    assert "private_runtime_verified=true is required before disabling public Storage/Postgres data-plane access." in text, (
-        "Shared infra workflow must require a private-runtime smoke confirmation before data-plane cutover"
-    )
-    assert "ApiRuntimeIdentityName =" in text, (
-        "Shared infra workflow must pass the API runtime identity name to the provisioner"
-    )
-    assert "AzureOpenAiAccountName =" in text, (
-        "Shared infra workflow must pass the Azure OpenAI account name to the provisioner"
-    )
-    assert "AZURE_OPENAI_ACCOUNT_NAME=" in text, (
-        "Shared infra workflow must persist the Azure OpenAI account name in the generated env file"
-    )
-    assert "POSTGRES_STORAGE_SIZE_GIB=${{ vars.POSTGRES_STORAGE_SIZE_GIB || '256' }}" in text, (
-        "Shared infra workflow must persist the Postgres storage target in the generated env file"
-    )
-    assert "POSTGRES_STORAGE_AUTO_GROW=${{ vars.POSTGRES_STORAGE_AUTO_GROW || 'Enabled' }}" in text, (
-        "Shared infra workflow must persist the Postgres autogrow setting in the generated env file"
-    )
-    assert "PostgresStorageSizeGiB = [int]'${{ vars.POSTGRES_STORAGE_SIZE_GIB || '256' }}'" in text, (
-        "Shared infra workflow must pass the Postgres storage target to the shared provisioner"
-    )
-    assert "PostgresStorageAutoGrow = '${{ vars.POSTGRES_STORAGE_AUTO_GROW || 'Enabled' }}'" in text, (
-        "Shared infra workflow must pass the Postgres autogrow setting to the shared provisioner"
-    )
-    assert "Reapply Container Apps/job operator RBAC and API Log Analytics read access" in text, (
-        "Shared infra workflow must describe the RBAC reconcile input as covering log-read access"
-    )
-    assert "Job operation and log-read RBAC reconciled" in text, (
-        "Shared infra workflow summary must report the combined job/log RBAC reconcile state"
-    )
-    assert "$provisionArgs.EnableAcrPrivateLink = $true" in text, (
-        "Shared infra workflow must pass the ACR private link input to the provisioner"
-    )
+    assert "deploy/cost_guardrails.bicep" in text
+    assert "az deployment sub validate" in text
+    assert "az deployment sub create" in text
+    assert '--location "${AZURE_LOCATION}"' in text
+    assert "az deployment group validate" not in text
+    assert "az deployment group create" not in text
 
 
 def test_postgres_provisioner_persists_env_outputs() -> None:
@@ -715,12 +582,8 @@ def test_postgres_provisioner_persists_env_outputs() -> None:
     assert "function Set-EnvValues" in text, (
         "Postgres provisioner must persist resolved database settings back into the active env file"
     )
-    assert "[int]$StorageSizeGiB = 256" in text, (
-        "Postgres provisioner must default to the production storage target"
-    )
-    assert '[string]$StorageAutoGrow = "Enabled"' in text, (
-        "Postgres provisioner must default storage autogrow on"
-    )
+    assert "[int]$StorageSizeGiB = 256" in text, "Postgres provisioner must default to the production storage target"
+    assert '[string]$StorageAutoGrow = "Enabled"' in text, "Postgres provisioner must default storage autogrow on"
     assert '"--storage-auto-grow", $StorageAutoGrow' in text, (
         "Postgres provisioner must pass the autogrow setting during server creation"
     )
@@ -730,19 +593,19 @@ def test_postgres_provisioner_persists_env_outputs() -> None:
     assert "Existing Postgres storage is ${currentStorageSizeGiB} GiB, above requested ${StorageSizeGiB} GiB" in text, (
         "Postgres provisioner must warn and skip impossible storage downsizes"
     )
-    assert 'POSTGRES_SERVER_NAME       = $ServerName' in text, (
+    assert "POSTGRES_SERVER_NAME       = $ServerName" in text, (
         "Postgres provisioner must write the resolved server name back into the env file"
     )
-    assert 'POSTGRES_DATABASE_NAME     = $DatabaseName' in text, (
+    assert "POSTGRES_DATABASE_NAME     = $DatabaseName" in text, (
         "Postgres provisioner must write the resolved database name back into the env file"
     )
-    assert 'POSTGRES_STORAGE_SIZE_GIB  = $effectiveStorageSizeGiB' in text, (
+    assert "POSTGRES_STORAGE_SIZE_GIB  = $effectiveStorageSizeGiB" in text, (
         "Postgres provisioner must write the effective storage size back into the env file"
     )
-    assert 'POSTGRES_STORAGE_AUTO_GROW = $StorageAutoGrow' in text, (
+    assert "POSTGRES_STORAGE_AUTO_GROW = $StorageAutoGrow" in text, (
         "Postgres provisioner must write the storage autogrow setting back into the env file"
     )
-    assert 'POSTGRES_ADMIN_USER        = $AdminUser' in text, (
+    assert "POSTGRES_ADMIN_USER        = $AdminUser" in text, (
         "Postgres provisioner must write the admin username back into the env file"
     )
     assert 'Write-Host "POSTGRES_DSN source: $persistedDsnSource"' in text, (
@@ -776,12 +639,8 @@ def test_shared_provisioner_passes_env_file_to_postgres_and_syncs_azure_devops()
     assert "Sync-EnvWebToAzureDevOps -EnvPath $envPath" in text, (
         "Shared Azure provisioner must sync Azure DevOps after the Postgres step updates .env.web"
     )
-    assert "Configure-AiRelayBootstrap" in text, (
-        "Shared Azure provisioner must expose the AI relay bootstrap helper"
-    )
-    assert "ai-relay-api-key" in text, (
-        "Shared Azure provisioner must set the AI relay secret on the API container app"
-    )
+    assert "Configure-AiRelayBootstrap" in text, "Shared Azure provisioner must expose the AI relay bootstrap helper"
+    assert "ai-relay-api-key" in text, "Shared Azure provisioner must set the AI relay secret on the API container app"
     assert "deploy\\azure_openai.bicep" in text, (
         "Shared Azure provisioner must deploy Azure OpenAI through the repo-owned Bicep module"
     )

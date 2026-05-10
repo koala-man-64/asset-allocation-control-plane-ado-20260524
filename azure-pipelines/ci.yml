@@ -105,6 +105,7 @@ stages:
 
           - script: |
               set -euo pipefail
+              python scripts/workflows/validate_pinned_image_digests.py
               IMAGE_TAG=asset-allocation-api:ci \
               REPO_PATH="$(Build.SourcesDirectory)" \
                 bash scripts/azure-devops/build-control-plane-api-image.sh

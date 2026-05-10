@@ -12,6 +12,16 @@ resources:
           include:
             - main
 
+parameters:
+  - name: contracts_version_override
+    displayName: Optional exact contracts version override
+    type: string
+    default: ""
+  - name: runtime_common_version_override
+    displayName: Optional exact runtime-common version override
+    type: string
+    default: ""
+
 pool:
   vmImage: ubuntu-latest
 
@@ -41,6 +51,7 @@ stages:
                   fetchDepth: 0
 
                 - task: UsePythonVersion@0
+                  displayName: Set up release Python runtime
                   inputs:
                     versionSpec: "$(PYTHON_VERSION)"
 
@@ -51,6 +62,35 @@ stages:
 
                 - script: |
                     set -euo pipefail
+                    versions_file="${PIPELINE_WORKSPACE:-${AGENT_TEMPDIRECTORY:-.}}/shared-versions.env"
+                    constraint_path="${PIPELINE_WORKSPACE:-${AGENT_TEMPDIRECTORY:-.}}/shared-constraints.txt"
+
+                    python scripts/workflows/resolve_shared_versions.py \
+                      --contracts-override "${{ parameters.contracts_version_override }}" \
+                      --runtime-common-override "${{ parameters.runtime_common_version_override }}" > "${versions_file}"
+
+                    read_version() {
+                      local key="$1"
+                      awk -F= -v key="${key}" '$1 == key { print substr($0, length(key) + 2); found = 1 } END { exit found ? 0 : 1 }' "${versions_file}"
+                    }
+
+                    contracts_version="$(read_version contracts_version)"
+                    runtime_common_version="$(read_version runtime_common_version)"
+
+                    cat > "${constraint_path}" <<EOF
+                    asset-allocation-contracts==${contracts_version}
+                    asset-allocation-runtime-common==${runtime_common_version}
+                    EOF
+
+                    echo "##vso[task.setvariable variable=CONTRACTS_VERSION]${contracts_version}"
+                    echo "##vso[task.setvariable variable=RUNTIME_COMMON_VERSION]${runtime_common_version}"
+                    echo "##vso[task.setvariable variable=SHARED_CONSTRAINT_PATH]${constraint_path}"
+                  displayName: Resolve shared package versions
+
+                - script: |
+                    set -euo pipefail
+                    : "${SHARED_CONSTRAINT_PATH:?Resolve shared package versions before installing dependencies.}"
+                    export PIP_CONSTRAINT="${SHARED_CONSTRAINT_PATH}"
                     export API_AUTH_SESSION_MODE=bearer
                     export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
                     unset UI_AUTH_PROVIDER
@@ -129,8 +169,8 @@ stages:
                       REPO_PATH="${BUILD_SOURCESDIRECTORY}" \
                       OCI_SOURCE="${BUILD_REPOSITORY_URI}" \
                       OCI_REVISION="${BUILD_SOURCEVERSION}" \
-                      CONTRACTS_VERSION="${contracts_version}" \
-                      RUNTIME_COMMON_VERSION="${runtime_common_version}" \
+                      CONTRACTS_VERSION="${CONTRACTS_VERSION}" \
+                      RUNTIME_COMMON_VERSION="${RUNTIME_COMMON_VERSION}" \
                       NO_CACHE=true \
                         bash scripts/azure-devops/build-control-plane-api-image.sh
                       docker push "${image_ref}"
@@ -180,8 +220,8 @@ stages:
                         "image_digest": os.environ["IMAGE_DIGEST"],
                         "package_version": pyproject["project"]["version"],
                         "version_matrix": {
-                            "contracts": pinned("asset-allocation-contracts"),
-                            "runtime_common": pinned("asset-allocation-runtime-common"),
+                            "contracts": os.environ.get("CONTRACTS_VERSION") or pinned("asset-allocation-contracts"),
+                            "runtime_common": os.environ.get("RUNTIME_COMMON_VERSION") or pinned("asset-allocation-runtime-common"),
                             "control_plane": pyproject["project"]["version"],
                             "jobs": None,
                             "ui": None,

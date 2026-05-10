@@ -84,8 +84,9 @@ def test_azure_release_reuses_ci_install_and_docker_build_helpers() -> None:
     assert "bash scripts/azure-devops/build-control-plane-api-image.sh" in release
     assert "python -m pip install -e ." not in release
     assert "emit-shared-versions" in release
-    assert 'CONTRACTS_VERSION="${contracts_version}"' in release
-    assert 'RUNTIME_COMMON_VERSION="${runtime_common_version}"' in release
+    assert "scripts/workflows/resolve_shared_versions.py" in release
+    assert 'CONTRACTS_VERSION="${CONTRACTS_VERSION}"' in release
+    assert 'RUNTIME_COMMON_VERSION="${RUNTIME_COMMON_VERSION}"' in release
 
 
 def test_azure_deploy_prod_installs_manifest_renderer_dependencies() -> None:
@@ -109,9 +110,8 @@ def test_azure_deploy_reports_ui_auth_drift_before_manifest_rendering() -> None:
     assert 'export UI_SHARED_PASSWORD_HASH=""' in deploy
 
 
-def test_azure_security_pins_and_verifies_pip_audit_like_github() -> None:
+def test_azure_security_pins_and_verifies_pip_audit() -> None:
     security = read("azure-pipelines/security.yml")
-    github_security = read(".github/workflows/security.yml")
 
     assert 'PIP_AUDIT_VERSION="2.10.0"' in security
     assert 'PIP_AUDIT_WHEEL="pip_audit-${PIP_AUDIT_VERSION}-py3-none-any.whl"' in security
@@ -127,4 +127,3 @@ def test_azure_security_pins_and_verifies_pip_audit_like_github() -> None:
         "python -m pip_audit --strict --disable-pip --no-deps "
         "--ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt"
     ) in security
-    assert "pip-audit --strict --ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt" in github_security

@@ -35,7 +35,7 @@ def _iter_filtered_repo_paths(workflow_doc: dict) -> list[str]:
 
 def test_workflow_path_filters_reference_existing_repo_files() -> None:
     repo_root = _repo_root()
-    workflow_root = repo_root / ".github" / "workflows"
+    workflow_root = repo_root / "azure-pipelines"
     missing: list[str] = []
 
     for workflow_path in sorted(workflow_root.glob("*.yml")):

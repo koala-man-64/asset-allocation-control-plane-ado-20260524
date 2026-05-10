@@ -83,28 +83,29 @@ def test_readme_shared_package_setup_examples_match_pyproject() -> None:
 
 
 def test_release_workflow_resolves_shared_versions_before_installing_dependencies() -> None:
-    text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    text = (repo_root() / "azure-pipelines" / "release.yml").read_text(encoding="utf-8")
 
     assert "scripts/workflows/resolve_shared_versions.py" in text
     assert "contracts_version_override" in text
     assert "runtime_common_version_override" in text
     assert "shared-constraints.txt" in text
-    assert "pip-constraint-path: ${{ steps.shared.outputs.constraint_path }}" in text
+    assert "SHARED_CONSTRAINT_PATH" in text
+    assert 'export PIP_CONSTRAINT="${SHARED_CONSTRAINT_PATH}"' in text
 
 
 def test_release_workflow_uses_python_314_before_resolving_shared_versions() -> None:
-    text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    text = (repo_root() / "azure-pipelines" / "release.yml").read_text(encoding="utf-8")
 
-    setup_marker = "- name: Set up release Python runtime"
-    resolve_marker = "- name: Resolve shared package versions"
+    setup_marker = "displayName: Set up release Python runtime"
+    resolve_marker = "displayName: Resolve shared package versions"
     assert setup_marker in text
-    assert "python-version: \"3.14\"" in text
+    assert 'versionSpec: "$(PYTHON_VERSION)"' in text
     assert text.index(setup_marker) < text.index(resolve_marker)
-    assert "source \"${versions_file}\"" not in text
+    assert 'source "${versions_file}"' not in text
 
 
 def test_normal_ci_and_release_workflows_do_not_checkout_sibling_repos() -> None:
-    for path in (repo_root() / ".github" / "workflows").glob("*.yml"):
+    for path in (repo_root() / "azure-pipelines").glob("*.yml"):
         text = path.read_text(encoding="utf-8")
         assert "Checkout contracts repository" not in text
         assert "Checkout runtime-common repository" not in text
@@ -134,8 +135,8 @@ def test_setup_action_does_not_require_packaging_for_shared_dependency_discovery
 
 
 def test_control_plane_workflows_do_not_consume_shared_release_dispatches() -> None:
-    forbidden_events = ("contracts" "_released", "runtime_common" "_released")
-    for path in (repo_root() / ".github" / "workflows").glob("*.yml"):
+    forbidden_events = ("contracts_released", "runtime_common_released")
+    for path in (repo_root() / "azure-pipelines").glob("*.yml"):
         text = path.read_text(encoding="utf-8")
         for event_name in forbidden_events:
             assert event_name not in text
