@@ -23,6 +23,7 @@ jobs:
       name: prod
     env:
       DISPATCH_IMAGE_DIGEST: ${{ github.event.client_payload.image_digest }}
+      DISPATCH_RELEASE_SHA: ${{ github.event.client_payload.release_sha }}
       DISPATCH_CONTRACTS_VERSION: ${{ github.event.client_payload.contracts_version }}
       DISPATCH_REASON: ${{ github.event.client_payload.reason }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -232,40 +233,85 @@ jobs:
           set -euo pipefail
           image_digest=""
           contracts_version=""
+          release_sha=""
           reason=""
           trigger_source="${GITHUB_EVENT_NAME}"
+          az acr repository show-manifests \
+            --name "${ACR_NAME}" \
+            --repository "${RELEASE_IMAGE_REPOSITORY}" \
+            --orderby time_desc \
+            -o json > image-manifests.json
 
           if [ "${GITHUB_EVENT_NAME}" = "repository_dispatch" ]; then
             image_digest="${DISPATCH_IMAGE_DIGEST}"
+            release_sha="${DISPATCH_RELEASE_SHA}"
             contracts_version="${DISPATCH_CONTRACTS_VERSION}"
             reason="${DISPATCH_REASON}"
             trigger_source="repository_dispatch deploy_runtime"
 
             : "${image_digest:?repository_dispatch client_payload.image_digest is required}"
+            : "${release_sha:?repository_dispatch client_payload.release_sha is required}"
+            if [[ ! "${release_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "repository_dispatch client_payload.release_sha must be a full 40-character git SHA: ${release_sha}" >&2
+              exit 1
+            fi
           else
+            if [ "${GITHUB_REF_NAME}" != "main" ]; then
+              echo "deploy-prod.yml must be run from main because production deploys resolve the current main release." >&2
+              exit 1
+            fi
+            release_sha="${GITHUB_SHA}"
+            release_tag="${release_sha}"
             manifest_digest="$(
-              az acr repository show-manifests \
-                --name "${ACR_NAME}" \
-                --repository "${RELEASE_IMAGE_REPOSITORY}" \
-                --orderby time_desc \
-                --top 1 \
-                --query "[0].digest" \
-                -o tsv \
-                2> /dev/null || true
+              jq -r --arg tag "${release_tag}" \
+                '[.[] | select((.tags // []) | index($tag)) | .digest][0] // empty' \
+                image-manifests.json
             )"
-            if [ -z "${manifest_digest}" ] || [ "${manifest_digest}" = "None" ]; then
-              echo "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." >&2
+            if [ -z "${manifest_digest}" ]; then
+              echo "No released ${RELEASE_IMAGE_REPOSITORY} image tagged ${release_tag} was found in ACR ${ACR_NAME}. Refusing to deploy a stale image." >&2
               exit 1
             fi
 
             image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"
-            reason="workflow_dispatch latest release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
-            trigger_source="workflow_dispatch latest release"
+            reason="workflow_dispatch current main release by ${GITHUB_ACTOR} for ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            trigger_source="workflow_dispatch current main release"
+          fi
+          case "${image_digest}" in
+            "${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@sha256:"*)
+              ;;
+            *)
+              echo "image_digest must point to ${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY} by immutable digest: ${image_digest}" >&2
+              exit 1
+              ;;
+          esac
+          image_manifest_digest="${image_digest##*@}"
+          if [[ ! "${image_manifest_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "image_digest has an invalid sha256 digest: ${image_digest}" >&2
+            exit 1
+          fi
+          manifest_found="$(
+            jq -r --arg digest "${image_manifest_digest}" \
+              '[.[] | select(.digest == $digest) | .digest][0] // empty' \
+              image-manifests.json
+          )"
+          if [ "${manifest_found}" != "${image_manifest_digest}" ]; then
+            echo "image_digest was not found in ACR repository ${RELEASE_IMAGE_REPOSITORY}: ${image_digest}" >&2
+            exit 1
+          fi
+          release_tag_match="$(
+            jq -r --arg digest "${image_manifest_digest}" --arg tag "${release_sha}" \
+              '[.[] | select(.digest == $digest and ((.tags // []) | index($tag))) | .digest][0] // empty' \
+              image-manifests.json
+          )"
+          if [ "${release_tag_match}" != "${image_manifest_digest}" ]; then
+            echo "Refusing to deploy an image digest that is not tagged with release SHA ${release_sha}: ${image_digest}" >&2
+            exit 1
           fi
 
           {
             echo "image_digest=${image_digest}"
             echo "contracts_version=${contracts_version}"
+            echo "release_sha=${release_sha}"
             echo "reason=${reason}"
             echo "trigger_source=${trigger_source}"
           } >> "$GITHUB_OUTPUT"
@@ -544,6 +590,7 @@ jobs:
             echo "- Target app: \`${API_APP_NAME}\`"
             echo "- Manifest: \`${API_DEPLOY_MANIFEST}\`"
             echo "- Image: \`${{ steps.inputs.outputs.image_digest }}\`"
+            echo "- Release SHA: \`${{ steps.inputs.outputs.release_sha }}\`"
             if [ -n "${{ steps.inputs.outputs.contracts_version }}" ]; then
               echo "- Contracts version: \`${{ steps.inputs.outputs.contracts_version }}\`"
             fi
@@ -553,6 +600,6 @@ jobs:
             echo "- Verification: \`${{ steps.verify.outputs.verification_mode }}\`"
             echo "- Verification target: \`${{ steps.verify.outputs.verification_target }}\`"
             echo "- Previous image: \`${{ steps.azure.outputs.previous_image || 'none' }}\`"
-            echo "- Rollback: dispatch \`deploy_runtime\` with a known-good image digest"
+            echo "- Rollback: dispatch \`deploy_runtime\` with a known-good image digest and release SHA"
             echo "- Reason: \`${{ steps.inputs.outputs.reason }}\`"
           } >> "${GITHUB_STEP_SUMMARY}"

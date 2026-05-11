@@ -41,8 +41,8 @@ Use only these workflow entry points:
 
 - Use `release.yml` to fail fast on missing GitHub release configuration, unpublished shared-package versions, or missing Azure release RBAC before it exports contracts or builds the image.
 - Use `release.yml` to build one immutable API image digest and export `api/contracts/control-plane.openapi.json` plus `api/contracts/ui-runtime-config.schema.json`.
-- Use `deploy-prod.yml` manual runs to auto-resolve the latest released `asset-allocation-api` image from ACR and verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path.
-- Use `deploy_runtime` repository dispatch when automation or rollback needs to supply an explicit image digest.
+- Use `deploy-prod.yml` manual runs to resolve the current main `asset-allocation-api` release image from ACR and verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path.
+- Use `deploy_runtime` repository dispatch when automation or rollback needs to supply an explicit image digest and matching release SHA.
 
 ## Shared Azure Foundation To Provision Once
 
@@ -157,7 +157,7 @@ GitHub variables:
 10. Deploy a single control-plane Container App:
    - use `deploy/app_api.yaml` for the standard private-ingress deployment
    - treat `deploy/app_api_public.yaml` as break-glass only
-   - use a manual `deploy-prod.yml` run to deploy the latest released ACR image
+   - use a manual `deploy-prod.yml` run to deploy the current main release image
 10. Verify:
    - `/healthz`
    - `/readyz` returns `{"status":"ready"}`
@@ -174,8 +174,8 @@ GitHub variables:
 
 ## Rollback
 
-- Capture the previous `asset-allocation-api` image digest before every deployment.
-- Roll back by dispatching `deploy_runtime` to `.github/workflows/deploy-prod.yml` with that previous digest in `client_payload.image_digest`.
+- Capture the previous `asset-allocation-api` image digest and release SHA before every deployment.
+- Roll back by dispatching `deploy_runtime` to `.github/workflows/deploy-prod.yml` with that previous digest in `client_payload.image_digest` and the matching SHA in `client_payload.release_sha`.
 - If shared substrate changes caused the regression, rerun `.github/workflows/infra-shared-prod.yml` with the last known-good configuration inputs.
 
 ## Troubleshoot

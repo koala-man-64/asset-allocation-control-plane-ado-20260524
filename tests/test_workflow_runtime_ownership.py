@@ -139,6 +139,7 @@ def test_release_workflow_dispatches_control_plane_prod_before_jobs() -> None:
     assert 'gh api "repos/${GITHUB_REPOSITORY}/dispatches" \\' in text
     assert '"event_type": "deploy_runtime",' in text
     assert '"image_digest": "${IMAGE_DIGEST}"' in text
+    assert '"release_sha": "${GITHUB_SHA}"' in text
     assert '"contracts_version": "${{ steps.shared.outputs.contracts_version }}"' in text
     assert '"reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"' in text
     assert text.index("- name: Dispatch released API image to control-plane prod deploy") < text.index(
@@ -153,10 +154,17 @@ def test_deploy_workflow_manual_runs_auto_resolve_latest_release_digest() -> Non
     assert "workflow_dispatch:\n  repository_dispatch:" in text
     assert 'trigger_source="repository_dispatch deploy_runtime"' in text
     assert ': "${image_digest:?repository_dispatch client_payload.image_digest is required}"' in text
+    assert ': "${release_sha:?repository_dispatch client_payload.release_sha is required}"' in text
+    assert 'DISPATCH_RELEASE_SHA: ${{ github.event.client_payload.release_sha }}' in text
     assert "az acr repository show-manifests" in text
     assert '--repository "${RELEASE_IMAGE_REPOSITORY}"' in text
+    assert 'if [ "${GITHUB_REF_NAME}" != "main" ]; then' in text
+    assert 'release_tag="${release_sha}"' in text
     assert 'image_digest="${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}@${manifest_digest}"' in text
-    assert "No released ${RELEASE_IMAGE_REPOSITORY} image found in ACR ${ACR_NAME}." in text
+    assert "Refusing to deploy a stale image." in text
+    assert "image_digest must point to ${ACR_LOGIN_SERVER}/${RELEASE_IMAGE_REPOSITORY}" in text
+    assert "image_digest was not found in ACR repository ${RELEASE_IMAGE_REPOSITORY}" in text
+    assert "Refusing to deploy an image digest that is not tagged with release SHA" in text
     assert "API_DEPLOY_MANIFEST: ${{ vars.API_DEPLOY_MANIFEST || 'deploy/app_api.yaml' }}" in text
     assert "ALLOW_PUBLIC_API_INGRESS: ${{ vars.ALLOW_PUBLIC_API_INGRESS || 'false' }}" in text
     assert "ACA_NETWORK_SMOKE_JOB_NAME: ${{ vars.ACA_NETWORK_SMOKE_JOB_NAME || 'asset-allocation-network-smoke' }}" in text
@@ -287,6 +295,8 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
 def test_release_workflow_smoke_tests_built_image_before_push() -> None:
     text = (repo_root() / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "DOCKER_BUILDKIT=1 docker build" in text
+    assert "--pull" in text
+    assert "Pushed asset-allocation-api image tag ${GITHUB_SHA} was not found in ACR." in text
     assert 'python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"' in text
     assert text.index('python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"') < text.index(
         'docker push "${image_ref}"'

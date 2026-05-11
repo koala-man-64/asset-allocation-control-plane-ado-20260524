@@ -181,7 +181,7 @@ Evidence:
 ## Deployment and operational model
 
 - Confirmed: the intended deployment target is one control-plane Azure Container App named `asset-allocation-api`.
-- Confirmed: `deploy-prod.yml` auto-resolves the latest released `asset-allocation-api` image digest on manual runs, still accepts explicit digests through `deploy_runtime` repository dispatch, renders `deploy/app_api_public.yaml`, applies the manifest, and verifies `/healthz`, `/readyz`, `/config.js`, and an OpenAPI endpoint after rollout.
+- Confirmed: `deploy-prod.yml` resolves the current main `asset-allocation-api` image digest on manual runs, accepts explicit digests through `deploy_runtime` repository dispatch only when paired with the matching release SHA, renders `deploy/app_api_public.yaml`, applies the manifest, and verifies `/healthz`, `/readyz`, `/config.js`, and an OpenAPI endpoint after rollout.
 - Confirmed: `infra-shared-prod.yml` is the shared Azure substrate reconcile path and runs the provisioning PowerShell entrypoint from this repo.
 - Confirmed: `release.yml` resolves pinned shared package versions from `pyproject.toml`, exports contract artifacts, builds and pushes the API image, uploads release artifacts, and dispatches the jobs repo.
 - Confirmed: the runbook requires bootstrap and sync through `scripts/setup-env.ps1` and `scripts/sync-all-to-github.ps1`.

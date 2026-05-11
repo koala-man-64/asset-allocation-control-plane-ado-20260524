@@ -53,6 +53,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "release.yml must be run from main because production releases are cut from main only." >&2
+            exit 1
+          fi
           missing=()
           for name in \
             AZURE_CLIENT_ID \
@@ -189,8 +193,10 @@ jobs:
         run: |
           set -euo pipefail
           registry="$(az acr show --name "${{ vars.ACR_NAME }}" --resource-group "${{ vars.RESOURCE_GROUP }}" --query loginServer -o tsv)"
-          image_ref="${registry}/asset-allocation-api:${GITHUB_SHA}"
+          image_repo="${registry}/asset-allocation-api"
+          image_ref="${image_repo}:${GITHUB_SHA}"
           build_args=(
+            --pull
             --file asset-allocation-control-plane/Dockerfile.asset_allocation_api
             --tag "${image_ref}"
             --build-arg "CONTRACTS_VERSION=${{ steps.shared.outputs.contracts_version }}"
@@ -210,7 +216,22 @@ jobs:
             "${image_ref}" \
             python -c "import api.service.app; import kalshi; import quiver_provider; import schwab"
           docker push "${image_ref}"
-          image_digest="$(docker inspect --format='{{index .RepoDigests 0}}' "${image_ref}")"
+          az acr repository show-manifests \
+            --name "${{ vars.ACR_NAME }}" \
+            --repository asset-allocation-api \
+            --orderby time_desc \
+            -o json > image-manifests.json
+          manifest_digest="$(
+            jq -r --arg tag "${GITHUB_SHA}" \
+              '[.[] | select((.tags // []) | index($tag)) | .digest][0] // empty' \
+              image-manifests.json
+          )"
+          : "${manifest_digest:?Pushed asset-allocation-api image tag ${GITHUB_SHA} was not found in ACR.}"
+          if [[ ! "${manifest_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "ACR returned an invalid manifest digest for ${image_ref}: ${manifest_digest}" >&2
+            exit 1
+          fi
+          image_digest="${image_repo}@${manifest_digest}"
           echo "image_ref=${image_ref}" >> "$GITHUB_OUTPUT"
           echo "image_digest=${image_digest}" >> "$GITHUB_OUTPUT"
 
@@ -279,6 +300,7 @@ jobs:
             "event_type": "deploy_runtime",
             "client_payload": {
               "image_digest": "${IMAGE_DIGEST}",
+              "release_sha": "${GITHUB_SHA}",
               "contracts_version": "${{ steps.shared.outputs.contracts_version }}",
               "reason": "release workflow ${GITHUB_RUN_ID} deploying ${GITHUB_SHA}"
             }
