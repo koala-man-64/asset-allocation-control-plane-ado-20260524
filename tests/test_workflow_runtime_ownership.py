@@ -232,8 +232,16 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert "--output artifacts/deploy-support/app_api.rendered.yaml" in text
     assert "az containerapp update \\" in text
     assert 'test "${actual_image}" = "${IMAGE_DIGEST}"' in text
+    assert 'properties.latestRevisionName' in text
+    assert 'properties.latestReadyRevisionName' in text
+    assert "az containerapp revision show \\" in text
+    assert 'test "${ready_revision_image}" = "${IMAGE_DIGEST}"' in text
+    assert 'revision_health_state' in text
+    assert 'properties.configuration.ingress.external' in text
+    assert 'if [ "${ingress_external}" = "true" ]; then' in text
     assert 'curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"' in text
     assert 'curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"' in text
+    assert "Skipping external endpoint smoke for private ingress" in text
     assert "control_plane_released" not in text
     assert "/api/v1/openapi.json" not in text
 

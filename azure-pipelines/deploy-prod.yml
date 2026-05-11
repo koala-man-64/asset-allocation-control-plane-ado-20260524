@@ -158,9 +158,50 @@ stages:
                         --yaml artifacts/deploy-support/app_api.rendered.yaml
                       actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
                       test "${actual_image}" = "${IMAGE_DIGEST}"
+                      latest_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestRevisionName" -o tsv)"
+                      : "${latest_revision:?Failed to resolve latest Container App revision.}"
+                      for attempt in $(seq 1 36); do
+                        latest_ready_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestReadyRevisionName" -o tsv)"
+                        if [ "${latest_ready_revision}" = "${latest_revision}" ]; then
+                          break
+                        fi
+                        echo "Waiting for ACA revision ${latest_revision} to become ready (attempt ${attempt}/36); latestReadyRevisionName=${latest_ready_revision:-<none>}." >&2
+                        sleep 10
+                      done
+                      if [ "${latest_ready_revision:-}" != "${latest_revision}" ]; then
+                        echo "ACA revision ${latest_revision} did not become latestReadyRevisionName after 360 seconds; current latestReadyRevisionName=${latest_ready_revision:-<none>}." >&2
+                        az containerapp revision list \
+                          --name "${API_APP_NAME}" \
+                          --resource-group "${RESOURCE_GROUP}" \
+                          --query "[].{name:name,active:properties.active,health:properties.healthState,provisioning:properties.provisioningState,replicas:properties.replicas,traffic:properties.trafficWeight,image:properties.template.containers[0].image}" \
+                          -o table >&2
+                        exit 1
+                      fi
+                      ready_revision_image="$(az containerapp revision show \
+                        --name "${API_APP_NAME}" \
+                        --resource-group "${RESOURCE_GROUP}" \
+                        --revision "${latest_revision}" \
+                        --query "properties.template.containers[0].image" \
+                        -o tsv)"
+                      test "${ready_revision_image}" = "${IMAGE_DIGEST}"
+                      revision_health_state="$(az containerapp revision show \
+                        --name "${API_APP_NAME}" \
+                        --resource-group "${RESOURCE_GROUP}" \
+                        --revision "${latest_revision}" \
+                        --query "properties.healthState" \
+                        -o tsv)"
+                      if [ "${revision_health_state}" != "Healthy" ]; then
+                        echo "ACA revision ${latest_revision} is ready but healthState=${revision_health_state:-<none>}; expected Healthy." >&2
+                        exit 1
+                      fi
+                      ingress_external="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.external" -o tsv)"
                       fqdn="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.fqdn" -o tsv)"
-                      curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"
-                      curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"
+                      if [ "${ingress_external}" = "true" ]; then
+                        curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"
+                        curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"
+                      else
+                        echo "Skipping external endpoint smoke for private ingress (${fqdn}); revision readiness and ACA health probes verified ${latest_revision}." >&2
+                      fi
                   env:
                     AI_RELAY_API_KEY: $(AI-RELAY-API-KEY)
                     ALPACA_LIVE_API_KEY_ID: $(ALPACA-LIVE-API-KEY-ID)

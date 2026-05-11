@@ -41,7 +41,7 @@ Use only these workflow entry points:
 
 - Use `release.yml` to fail fast on missing GitHub release configuration, unpublished shared-package versions, or missing Azure release RBAC before it exports contracts or builds the image.
 - Use `release.yml` to build one immutable API image digest and export `api/contracts/control-plane.openapi.json` plus `api/contracts/ui-runtime-config.schema.json`.
-- Use `deploy-prod.yml` manual runs with a successful `release.yml` run ID for normal prod deploys, then verify `/healthz`, `/readyz`, `/config.js`, `/api/auth/session`, and the `/openapi.json` redirect path only after ACA serves the expected digest.
+- Use `deploy-prod.yml` manual runs with a successful `release.yml` run ID for normal prod deploys, then verify the ACA ready revision serves the expected digest. For private-ingress API deployments, endpoint smoke checks must run from inside the private network; public endpoint checks apply only to public or break-glass ingress.
 - Use `deploy_runtime` repository dispatch only for automation that supplies the exact release manifest digest, release run ID, current control-plane SHA, contracts version, and reason; stale normal deploys are rejected before apply.
 
 ## Shared Azure Foundation To Provision Once
@@ -177,8 +177,11 @@ GitHub variables:
    - treat `deploy/app_api_public.yaml` as break-glass only
    - use a manual `deploy-prod.yml` run with a successful `release.yml` run ID to deploy that release manifest digest
 13. Verify:
-   - `/healthz`
-   - `/readyz` returns `{"status":"ready"}`
+   - ACA `latestReadyRevisionName` matches `latestRevisionName`
+   - the ready revision image digest matches the release manifest digest
+   - the ready revision reports `healthState=Healthy`
+   - `/healthz`, from inside the private network for the standard private API deployment
+   - `/readyz` returns `{"status":"ready"}`, from inside the private network for the standard private API deployment
    - `/config.js`
    - `/config.js` exposes `oidcPostLogoutRedirectUri` whenever browser OIDC is enabled
    - `/openapi.json` redirects to the active OpenAPI document
@@ -210,7 +213,7 @@ GitHub variables:
 - If a manual `deploy-prod.yml` run fails before apply because no image can be resolved, verify the supplied `release_run_id` still has the `control-plane-release` artifact and that ACR contains the manifest digest recorded in `artifacts/release-manifest.json`.
 - If `deploy-prod.yml` fails before apply, verify `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `ACR_NAME`, `ACR_LOGIN_SERVER`, `CONTAINER_APPS_ENVIRONMENT_NAME`, and `ACR_PULL_IDENTITY_NAME`.
 - If digest validation rejects an otherwise valid release image, confirm GitHub variable `ACR_LOGIN_SERVER` is `assetallocationacr.azurecr.io` or rerun `.\scripts\setup-env.ps1` and `.\scripts\sync-all-to-azure-devops.ps1`.
-- If `deploy-prod.yml` fails verification, inspect the deployed FQDN, `/healthz`, `/readyz`, `/config.js`, and `/openapi.json` before retrying. Check `/api/auth/session` separately when auth behavior is also suspect. If token minting fails, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` after confirming `AZURE_CLIENT_ID` points at the GitHub Actions Azure app registration. If Azure returns `AADSTS70011` and the failing scope includes quotes, reset `API_OIDC_AUDIENCE` in GitHub Variables to the bare app id or rerun `.\scripts\sync-all-to-azure-devops.ps1` to resync it from `.env.web`.
+- If `deploy-prod.yml` fails verification, inspect the ACA latest and latest-ready revision names, ready revision image digest, revision health state, and ingress mode before retrying. For private ingress, do not diagnose hosted-agent `404` responses from the internal FQDN as app health failures; inspect ACA logs or run endpoint probes from inside the private network. Check `/api/auth/session` separately when auth behavior is also suspect. If token minting fails, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` after confirming `AZURE_CLIENT_ID` points at the GitHub Actions Azure app registration. If Azure returns `AADSTS70011` and the failing scope includes quotes, reset `API_OIDC_AUDIENCE` in GitHub Variables to the bare app id or rerun `.\scripts\sync-all-to-azure-devops.ps1` to resync it from `.env.web`.
 - If browser sign-out lands on a blank or broken page, rerun `.\scripts\ops\provision\provision_entra_oidc.ps1` and confirm the UI app registration now has `web.logoutUrl` set to `https://<ui-origin>/auth/logout-complete`.
 - If `infra-shared-prod.yml` fails, regenerate `.env.web` with `scripts/setup-env.ps1`, sync it with `scripts/sync-all-to-azure-devops.ps1`, and verify the `prod` environment still has the required approvals and secrets.
 - If AI relay deploy smoke fails with `503`, confirm `AI_RELAY_ENABLED=true`. For `AI_RELAY_PROVIDER=azure_openai`, confirm the Azure OpenAI account exists, `AZURE_OPENAI_ENDPOINT` resolves, and the API runtime identity has `Cognitive Services OpenAI User` on the account. For `AI_RELAY_PROVIDER=openai`, confirm `AI_RELAY_API_KEY` is present in GitHub secrets and rerun `scripts/ops/provision/provision_azure.ps1` so the API Container App secret `ai-relay-api-key` is updated.
