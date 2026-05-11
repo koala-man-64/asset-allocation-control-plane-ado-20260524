@@ -369,7 +369,6 @@ async def test_internal_symbol_cleanup_routes_delegate_to_repository(monkeypatch
     monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
 
     claim_calls: list[str | None] = []
     complete_calls: list[tuple[str, dict[str, object] | None]] = []
@@ -478,6 +477,24 @@ async def test_internal_symbol_cleanup_routes_delegate_to_repository(monkeypatch
     assert get_run_calls == ["run-1"]
 
 
+async def test_internal_symbol_cleanup_rejects_non_cleanup_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
+    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/internal/symbol-cleanup/claim",
+            json={"executionName": "exec-1"},
+            headers={"X-Caller-Job": "symbol-cleanup-backfill-job"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Caller job is not allowed to use symbol enrichment."
+
+
 async def test_internal_symbol_enrichment_resolve_checks_confidence_threshold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -485,7 +502,6 @@ async def test_internal_symbol_enrichment_resolve_checks_confidence_threshold(
     monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.8")
 
     async def _resolve(**_kwargs):  # type: ignore[no-untyped-def]

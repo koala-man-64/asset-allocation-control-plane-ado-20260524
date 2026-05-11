@@ -107,17 +107,8 @@ def test_break_glass_requires_explicit_provider(monkeypatch: pytest.MonkeyPatch)
         ServiceSettings.from_env()
 
 
-def test_symbol_enrichment_requires_allowed_jobs_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.delenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", raising=False)
-
-    with pytest.raises(ValueError, match="SYMBOL_ENRICHMENT_ALLOWED_JOBS is required"):
-        ServiceSettings.from_env()
-
-
 def test_symbol_enrichment_requires_ai_relay_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("AI_RELAY_ENABLED", "false")
 
     with pytest.raises(ValueError, match="SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true"):
@@ -126,7 +117,6 @@ def test_symbol_enrichment_requires_ai_relay_enabled(monkeypatch: pytest.MonkeyP
 
 def test_ai_relay_openai_provider_requires_api_key_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_PROVIDER", "openai")
     monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
@@ -153,7 +143,6 @@ def test_ai_relay_azure_provider_requires_endpoint_when_enabled(monkeypatch: pyt
 
 def test_symbol_enrichment_accepts_azure_ai_relay_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://asset-allocation-openai.openai.azure.com")
@@ -174,7 +163,6 @@ def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MODEL", "gpt-5.4")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.82")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN", "750")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job,symbol-cleanup-backfill-job")
 
     settings = ServiceSettings.from_env()
 
@@ -182,10 +170,6 @@ def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPat
     assert settings.symbol_enrichment.model == "gpt-5.4"
     assert settings.symbol_enrichment.confidence_min == pytest.approx(0.82)
     assert settings.symbol_enrichment.max_symbols_per_run == 750
-    assert settings.symbol_enrichment.allowed_jobs == [
-        "symbol-cleanup-job",
-        "symbol-cleanup-backfill-job",
-    ]
 
 
 def test_system_access_role_defaults() -> None:

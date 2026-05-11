@@ -323,7 +323,6 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
         "SYMBOL_ENRICHMENT_MODEL",
         "SYMBOL_ENRICHMENT_CONFIDENCE_MIN",
         "SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN",
-        "SYMBOL_ENRICHMENT_ALLOWED_JOBS",
     ):
         assert f"name: {name}" in text
 

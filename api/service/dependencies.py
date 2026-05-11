@@ -16,6 +16,7 @@ from api.service.schwab_gateway import SchwabGateway
 from api.service.settings import ServiceSettings
 
 logger = logging.getLogger("asset-allocation.api.auth")
+_SYMBOL_ENRICHMENT_CALLER_JOB = "symbol-cleanup-job"
 
 def get_settings(request: Request) -> ServiceSettings:
     return request.app.state.settings
@@ -499,13 +500,13 @@ def require_symbol_enrichment_job_access(request: Request, *, require_enabled: b
     if not caller_job:
         raise HTTPException(status_code=400, detail="X-Caller-Job header is required.")
 
-    allowed_jobs = {job.strip() for job in settings.allowed_jobs if job.strip()}
-    if caller_job not in allowed_jobs:
+    if caller_job != _SYMBOL_ENRICHMENT_CALLER_JOB:
         logger.warning(
-            "Symbol enrichment authz failed: request_id=%s subject=%s caller_job=%s path=%s",
+            "Symbol enrichment authz failed: request_id=%s subject=%s caller_job=%s expected_job=%s path=%s",
             _request_id(request),
             auth_context.subject or "-",
             caller_job,
+            _SYMBOL_ENRICHMENT_CALLER_JOB,
             request.url.path,
         )
         raise HTTPException(status_code=403, detail="Caller job is not allowed to use symbol enrichment.")

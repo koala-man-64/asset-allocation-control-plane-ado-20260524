@@ -146,7 +146,6 @@ SYMBOL_ENRICHMENT_ENABLED,deploy_var,variable,deploy_config,true,Enable or disab
 SYMBOL_ENRICHMENT_MODEL,deploy_var,variable,deploy_config,true,Deploy-time fixed OpenAI model used by symbol enrichment resolve.
 SYMBOL_ENRICHMENT_CONFIDENCE_MIN,deploy_var,variable,deploy_config,true,Minimum AI confidence accepted by internal symbol enrichment resolve.
 SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN,deploy_var,variable,deploy_config,true,Upper bound for symbols enqueued in a single symbol enrichment run.
-SYMBOL_ENRICHMENT_ALLOWED_JOBS,deploy_var,variable,deploy_config,true,Comma-separated caller-job allowlist permitted to claim and resolve symbol enrichment work.
 UI_API_BASE_URL,deploy_var,variable,deploy_config,true,Public UI base url used by control-plane runtime config and auth.
 UI_AUTH_PROVIDER,deploy_var,variable,deploy_config,true,UI auth provider surfaced by config.js and auth/session routes. Standard deployments use oidc; password is break-glass only.
 UI_PUBLIC_HOSTNAME,deploy_var,variable,deploy_config,true,Stable public UI hostname used for Entra redirect registration and the external UI edge after custom-domain cutover.

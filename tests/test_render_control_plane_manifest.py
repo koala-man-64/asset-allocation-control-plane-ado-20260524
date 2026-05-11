@@ -366,7 +366,6 @@ def test_renderer_treats_optional_self_placeholders_as_blank(tmp_path: Path) -> 
                 "AI_RELAY_API_KEY": "",
                 "API_PUBLIC_BASE_URL": "${API_PUBLIC_BASE_URL}",
                 "ETRADE_CALLBACK_URL": "${ETRADE_CALLBACK_URL}",
-                "SYMBOL_ENRICHMENT_ALLOWED_JOBS": "${SYMBOL_ENRICHMENT_ALLOWED_JOBS}",
                 "AZURE_OPENAI_ENDPOINT": "${AZURE_OPENAI_ENDPOINT}",
             },
         ),
@@ -376,7 +375,6 @@ def test_renderer_treats_optional_self_placeholders_as_blank(tmp_path: Path) -> 
     rendered = output.read_text(encoding="utf-8")
     assert _manifest_env_value(rendered, "API_PUBLIC_BASE_URL") == ""
     assert _manifest_env_value(rendered, "ETRADE_CALLBACK_URL") == ""
-    assert _manifest_env_value(rendered, "SYMBOL_ENRICHMENT_ALLOWED_JOBS") == ""
     assert _manifest_env_value(rendered, "AZURE_OPENAI_ENDPOINT") == ""
 
 

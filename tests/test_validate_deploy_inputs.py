@@ -7,7 +7,6 @@ from scripts.automation import validate_deploy_inputs
 
 def test_symbol_enrichment_deploy_validation_requires_ai_relay(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("AI_RELAY_ENABLED", "false")
 
     with pytest.raises(SystemExit):
@@ -21,7 +20,6 @@ def test_symbol_enrichment_deploy_validation_requires_ai_relay(monkeypatch: pyte
 
 def test_symbol_enrichment_deploy_validation_accepts_ai_relay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ALLOWED_JOBS", "symbol-cleanup-job")
     monkeypatch.setenv("AI_RELAY_ENABLED", "true")
 
     validate_deploy_inputs.validate_symbol_enrichment_configuration()

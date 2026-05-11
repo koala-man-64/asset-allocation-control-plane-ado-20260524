@@ -411,11 +411,10 @@ class SymbolEnrichmentSettings:
     model: str = "gpt-5.4-mini"
     confidence_min: float = 0.7
     max_symbols_per_run: int = 500
-    allowed_jobs: list[str] = field(default_factory=list)
 
     @staticmethod
     def from_env() -> "SymbolEnrichmentSettings":
-        settings = SymbolEnrichmentSettings(
+        return SymbolEnrichmentSettings(
             enabled=_get_optional_bool("SYMBOL_ENRICHMENT_ENABLED", default=False),
             model=_get_optional_str("SYMBOL_ENRICHMENT_MODEL") or "gpt-5.4-mini",
             confidence_min=_get_optional_float(
@@ -430,11 +429,7 @@ class SymbolEnrichmentSettings:
                 minimum=1,
                 maximum=50_000,
             ),
-            allowed_jobs=_split_csv(_get_optional_str("SYMBOL_ENRICHMENT_ALLOWED_JOBS")),
         )
-        if settings.enabled and not settings.allowed_jobs:
-            raise ValueError("SYMBOL_ENRICHMENT_ALLOWED_JOBS is required when SYMBOL_ENRICHMENT_ENABLED=true.")
-        return settings
 
 
 @dataclass(frozen=True)

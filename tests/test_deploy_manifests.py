@@ -131,7 +131,6 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "SYMBOL_ENRICHMENT_MODEL",
         "SYMBOL_ENRICHMENT_CONFIDENCE_MIN",
         "SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN",
-        "SYMBOL_ENRICHMENT_ALLOWED_JOBS",
         "UI_AUTH_PROVIDER",
     }
 

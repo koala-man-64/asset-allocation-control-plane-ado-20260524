@@ -72,7 +72,7 @@ If you want the AI relay live after bootstrap:
    - `AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN=<authenticated token without AssetAllocation.AiRelay.Use>`
 8. If symbol cleanup enrichment should run in production, set these in `.env.web` before syncing:
    - `SYMBOL_ENRICHMENT_ENABLED=true`
-   - `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`
+   - Only `symbol-cleanup-job` is authorized to call the internal symbol enrichment routes.
    - Keep `AI_RELAY_ENABLED=true` and the selected AI relay provider configured; deploy validation rejects symbol enrichment without AI relay readiness.
 9. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`.
 10. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1` to push the AI relay secret and runtime env vars onto the existing API Container App.
@@ -159,7 +159,7 @@ GitHub variables:
 1. Publish the contracts repo first and pin the version consumed here.
 2. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`.
 3. If the AI relay should be enabled, fill in `AI_RELAY_API_KEY` manually in `.env.web`, set `AI_RELAY_ENABLED=true`, and keep `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`.
-4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true` and `SYMBOL_ENRICHMENT_ALLOWED_JOBS=symbol-cleanup-job`. Keep AI relay enabled and keyed first.
+4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true`. Keep AI relay enabled and keyed first. Only `symbol-cleanup-job` is authorized to call the internal symbol enrichment routes.
 5. For broker callback configuration, use production API origin `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`; register E*TRADE callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/etrade/connect/callback` and Schwab callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/schwab/connect/callback`.
 6. For broker credential migration, treat the downloaded credential file as source-only material for GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 7. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`.
@@ -216,7 +216,7 @@ GitHub variables:
 - If AI relay deploy smoke fails with `503`, confirm `AI_RELAY_ENABLED=true`. For `AI_RELAY_PROVIDER=azure_openai`, confirm the Azure OpenAI account exists, `AZURE_OPENAI_ENDPOINT` resolves, and the API runtime identity has `Cognitive Services OpenAI User` on the account. For `AI_RELAY_PROVIDER=openai`, confirm `AI_RELAY_API_KEY` is present in GitHub secrets and rerun `scripts/ops/provision/provision_azure.ps1` so the API Container App secret `ai-relay-api-key` is updated.
 - If AI relay deploy smoke fails with `403`, the smoke token is valid but missing `AssetAllocation.AiRelay.Use`. Reassign the app role through `scripts/ops/provision/provision_entra_oidc.ps1` or supply a different smoke token.
 - If `symbol-cleanup-job` fails with `503 Symbol enrichment is disabled`, confirm `SYMBOL_ENRICHMENT_ENABLED=true` is synced and deployed on the API Container App.
-- If `symbol-cleanup-job` fails with `403 Caller job is not allowed to use symbol enrichment`, confirm `SYMBOL_ENRICHMENT_ALLOWED_JOBS` includes `symbol-cleanup-job`.
+- If a symbol enrichment caller fails with `403 Caller job is not allowed to use symbol enrichment`, confirm the caller is the `symbol-cleanup-job` Container Apps job.
 - If `symbol-cleanup-job` reports `AI relay is disabled` or `AI relay is not configured`, confirm `AI_RELAY_ENABLED=true` and the selected provider is deployed. For Azure OpenAI, verify `AZURE_OPENAI_ENDPOINT` and managed-identity RBAC; for direct OpenAI, verify the API Container App has the `ai-relay-api-key` secret plus `AI_RELAY_API_KEY` secretRef.
 
 ## Dependencies

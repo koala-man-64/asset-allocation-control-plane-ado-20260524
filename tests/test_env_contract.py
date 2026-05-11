@@ -691,7 +691,6 @@ def test_setup_env_treats_existing_placeholder_values_as_unset(tmp_path: Path) -
             {
                 "API_PUBLIC_BASE_URL": "${API_PUBLIC_BASE_URL}",
                 "ETRADE_CALLBACK_URL": "${ETRADE_CALLBACK_URL}",
-                "SYMBOL_ENRICHMENT_ALLOWED_JOBS": "${SYMBOL_ENRICHMENT_ALLOWED_JOBS}",
             }
         ),
     )
@@ -724,16 +723,10 @@ def test_setup_env_treats_existing_placeholder_values_as_unset(tmp_path: Path) -
     combined_output = completed.stdout + completed.stderr
     assert "${API_PUBLIC_BASE_URL}" not in combined_output
     assert "${ETRADE_CALLBACK_URL}" not in combined_output
-    assert "${SYMBOL_ENRICHMENT_ALLOWED_JOBS}" not in combined_output
     assert "API_PUBLIC_BASE_URL=" in completed.stdout
     assert "ETRADE_CALLBACK_URL=" in completed.stdout
-    assert "SYMBOL_ENRICHMENT_ALLOWED_JOBS=" in completed.stdout
     assert "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from placeholder.env.web." in combined_output
     assert "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from placeholder.env.web." in combined_output
-    assert (
-        "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from placeholder.env.web."
-        in combined_output
-    )
 
 
 def test_ai_relay_smoke_tokens_are_documented_as_secrets() -> None:
@@ -895,7 +888,6 @@ def test_sync_script_treats_unresolved_placeholders_as_blank_values(tmp_path: Pa
             {
                 "API_PUBLIC_BASE_URL": "${API_PUBLIC_BASE_URL}",
                 "ETRADE_CALLBACK_URL": "${ETRADE_CALLBACK_URL}",
-                "SYMBOL_ENRICHMENT_ALLOWED_JOBS": "${SYMBOL_ENRICHMENT_ALLOWED_JOBS}",
             }
         ),
     )
@@ -955,20 +947,14 @@ else:
 
     assert all(record["name"] != "API_PUBLIC_BASE_URL" for record in records)
     assert all(record["name"] != "ETRADE_CALLBACK_URL" for record in records)
-    assert all(record["name"] != "SYMBOL_ENRICHMENT_ALLOWED_JOBS" for record in records)
     assert "Skipping empty variable: API_PUBLIC_BASE_URL" in combined_output
     assert "Skipping empty variable: ETRADE_CALLBACK_URL" in combined_output
-    assert "Skipping empty variable: SYMBOL_ENRICHMENT_ALLOWED_JOBS" in combined_output
     assert (
         "Ignored unresolved placeholder value for API_PUBLIC_BASE_URL from .env.web before GitHub sync."
         in combined_output
     )
     assert (
         "Ignored unresolved placeholder value for ETRADE_CALLBACK_URL from .env.web before GitHub sync."
-        in combined_output
-    )
-    assert (
-        "Ignored unresolved placeholder value for SYMBOL_ENRICHMENT_ALLOWED_JOBS from .env.web before GitHub sync."
         in combined_output
     )
 
@@ -992,7 +978,6 @@ def test_sync_script_deletes_blank_placeholder_variables(tmp_path: Path) -> None
             {
                 "API_PUBLIC_BASE_URL": "${API_PUBLIC_BASE_URL}",
                 "ETRADE_CALLBACK_URL": "${ETRADE_CALLBACK_URL}",
-                "SYMBOL_ENRICHMENT_ALLOWED_JOBS": "${SYMBOL_ENRICHMENT_ALLOWED_JOBS}",
             }
         ),
     )
@@ -1009,7 +994,7 @@ from pathlib import Path
 log_path = Path(r\"\"\"{gh_log_path}\"\"\")
 payload = sys.stdin.read().rstrip("\\r\\n")
 if args[:2] == ["variable", "list"]:
-    names = ["API_PUBLIC_BASE_URL", "ETRADE_CALLBACK_URL", "SYMBOL_ENRICHMENT_ALLOWED_JOBS"]
+    names = ["API_PUBLIC_BASE_URL", "ETRADE_CALLBACK_URL"]
     if "--jq" in args:
         print("\\n".join(names))
     else:
@@ -1056,12 +1041,11 @@ else:
     assert deleted_names >= {
         "API_PUBLIC_BASE_URL",
         "ETRADE_CALLBACK_URL",
-        "SYMBOL_ENRICHMENT_ALLOWED_JOBS",
     }
     assert all(
         not (
             record["action"] == "set"
-            and record["name"] in {"API_PUBLIC_BASE_URL", "ETRADE_CALLBACK_URL", "SYMBOL_ENRICHMENT_ALLOWED_JOBS"}
+            and record["name"] in {"API_PUBLIC_BASE_URL", "ETRADE_CALLBACK_URL"}
         )
         for record in records
     )
