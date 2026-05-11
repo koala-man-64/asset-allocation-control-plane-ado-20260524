@@ -12,6 +12,7 @@ from asset_allocation_contracts.trade_desk import (
 )
 
 from api.service.broker_account_status_refresh_service import BrokerAccountStatusRefreshService
+from api.service.schwab_gateway import SchwabGatewaySessionExpiredError
 from api.service.settings import BrokerAccountStatusRefreshSettings
 from core.trade_desk_repository import TradeAccountRecord
 
@@ -147,8 +148,114 @@ class FakeAlpacaGateway:
 
 
 class FakeSchwabGateway:
+    def __init__(self, *, connected: bool = False, balance_error: Exception | None = None) -> None:
+        self.connected = connected
+        self.balance_error = balance_error
+        self.calls: list[dict[str, Any]] = []
+
     def get_session_state(self) -> dict[str, Any]:
-        return {"configured": True, "connected": False}
+        return {"configured": True, "connected": self.connected}
+
+    def get_balance(self, *, account_number: str, subject: str | None) -> dict[str, Any]:
+        self.calls.append({"operation": "balance", "account_number": account_number, "subject": subject})
+        if self.balance_error is not None:
+            raise self.balance_error
+        return {
+            "account_number": account_number,
+            "currentBalances": {
+                "cashBalance": "100000",
+                "buyingPower": "125000",
+                "liquidationValue": "150000",
+            },
+        }
+
+    def get_positions(self, *, account_number: str, subject: str | None) -> dict[str, Any]:
+        self.calls.append({"operation": "positions", "account_number": account_number, "subject": subject})
+        return {
+            "securitiesAccount": {
+                "positions": [
+                    {
+                        "instrument": {
+                            "symbol": "MSFT",
+                            "assetType": "EQUITY",
+                            "description": "Microsoft Corp",
+                        },
+                        "longQuantity": "3",
+                        "marketValue": "900",
+                        "averagePrice": "250",
+                        "currentDayProfitLoss": "12",
+                    }
+                ]
+            }
+        }
+
+    def list_orders(self, *, account_number: str, subject: str | None, status: str | None) -> dict[str, Any]:
+        self.calls.append(
+            {"operation": "orders", "account_number": account_number, "subject": subject, "status": status}
+        )
+        return {
+            "orders": [
+                {
+                    "orderId": "schwab-order-1",
+                    "status": "WORKING",
+                    "orderType": "LIMIT",
+                    "duration": "DAY",
+                    "enteredTime": "2026-05-10T13:45:00Z",
+                    "limitPrice": "300",
+                    "orderLegCollection": [
+                        {
+                            "instruction": "BUY",
+                            "quantity": "3",
+                            "instrument": {
+                                "symbol": "MSFT",
+                                "assetType": "EQUITY",
+                                "description": "Microsoft Corp",
+                            },
+                        }
+                    ],
+                }
+            ]
+        }
+
+    def list_transactions(
+        self,
+        *,
+        account_number: str,
+        subject: str | None,
+        start_date: str | None,
+        end_date: str | None,
+    ) -> dict[str, Any]:
+        self.calls.append(
+            {
+                "operation": "transactions",
+                "account_number": account_number,
+                "subject": subject,
+                "start_date": start_date,
+                "end_date": end_date,
+            }
+        )
+        return {
+            "transactions": [
+                {
+                    "activityId": "schwab-activity-1",
+                    "activityType": "FILL",
+                    "transactionDate": "2026-05-10T14:00:00Z",
+                    "orderId": "schwab-order-1",
+                    "netAmount": "-900",
+                    "transferItems": [
+                        {
+                            "amount": "3",
+                            "price": "300",
+                            "instrument": {
+                                "symbol": "MSFT",
+                                "assetType": "EQUITY",
+                                "description": "Microsoft Corp",
+                            },
+                        }
+                    ],
+                }
+            ]
+        }
 
 
 class ExplodingSchwabGateway:
@@ -331,6 +438,71 @@ def test_oauth_missing_session_is_saved_as_reconnect_required() -> None:
     saved_account = repo.saved[0]["account"]
     assert saved_account.capabilities.canReadAccount is False
     assert "Reconnect required" in str(saved_account.readinessReason)
+
+
+def test_schwab_refresh_persists_connected_snapshot_positions_orders_and_activity() -> None:
+    account = _account("schwab-live", provider="schwab", environment="live", can_read=False)
+    repo = FakeRepo([_record(account, provider_key="123456789")])
+    gateway = FakeSchwabGateway(connected=True)
+    service = _service(repo, schwab_gateway=gateway)
+
+    outcome = service.refresh_account("schwab-live")
+
+    assert outcome.status == "completed"
+    assert [call["operation"] for call in gateway.calls] == ["balance", "positions", "orders", "transactions"]
+    saved = repo.saved[0]
+    saved_account = saved["account"]
+    assert saved_account.readiness == "ready"
+    assert saved_account.capabilities.canReadAccount is True
+    assert saved_account.capabilities.canReadPositions is True
+    assert saved_account.capabilities.canReadOrders is True
+    assert saved_account.capabilities.canReadHistory is True
+    assert saved_account.cash == 100_000
+    assert saved_account.buyingPower == 125_000
+    assert saved_account.equity == 150_000
+    assert saved_account.positionCount == 1
+    assert saved_account.openOrderCount == 1
+    assert saved_account.freshness.balancesState == "fresh"
+    assert saved_account.freshness.positionsState == "fresh"
+    assert saved_account.freshness.ordersState == "fresh"
+    assert saved["positions"][0].symbol == "MSFT"
+    assert saved["positions"][0].assetClass == "equity"
+    assert saved["positions"][0].providerInstrumentId == "MSFT"
+    assert saved["positions"][0].instrumentName == "Microsoft Corp"
+    assert saved["positions"][0].quantity == 3
+    assert saved["orders"][0].providerOrderId == "schwab-order-1"
+    assert saved["orders"][0].symbol == "MSFT"
+    assert saved["orders"][0].side == "buy"
+    assert saved["orders"][0].assetClass == "equity"
+    assert saved["orders"][0].providerInstrumentId == "MSFT"
+    assert saved["orders"][0].quantity == 3
+    assert saved["orders"][0].limitPrice == 300
+    assert saved["activity"][0].providerActivityId == "schwab-activity-1"
+    assert saved["activity"][0].providerOrderId == "schwab-order-1"
+    assert saved["activity"][0].symbol == "MSFT"
+    assert saved["activity"][0].eventType == "fill"
+    assert saved["activity"][0].assetClass == "equity"
+    assert saved["activity"][0].quantity == 3
+    assert saved["activity"][0].price == 300
+    assert saved["activity"][0].cashImpact == -900
+
+
+def test_schwab_refresh_session_expiry_during_provider_call_is_reconnect_required() -> None:
+    repo = FakeRepo([_record(_account("schwab-live", provider="schwab", environment="live"), provider_key="123456789")])
+    gateway = FakeSchwabGateway(
+        connected=True,
+        balance_error=SchwabGatewaySessionExpiredError("Schwab rejected the broker session. Reconnect required."),
+    )
+    service = _service(repo, schwab_gateway=gateway)
+
+    outcome = service.refresh_account("schwab-live")
+
+    assert outcome.status == "completed"
+    assert "Reconnect required" in outcome.message
+    saved_account = repo.saved[0]["account"]
+    assert saved_account.capabilities.canReadAccount is False
+    assert saved_account.freshness.balancesState == "unknown"
+    assert saved_account.freshness.staleReason == "Schwab rejected the broker session. Reconnect required."
 
 
 def test_etrade_refresh_treats_no_open_orders_as_empty_order_set() -> None:

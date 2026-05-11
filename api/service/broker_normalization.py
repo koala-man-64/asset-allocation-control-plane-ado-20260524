@@ -42,16 +42,20 @@ def positions_from_payload(
     positions: list[TradePosition] = []
     for item in _extract_items(payload, "positions", "position", "Position", "market_positions", "event_positions"):
         raw = _as_mapping(item)
+        instrument = _instrument_from_payload(raw)
         provider_instrument_id = _first_present(raw, "ticker", "symbol", "instrumentSymbol", "event_ticker")
         raw_symbol = str(provider_instrument_id or "").strip().upper()
         if not raw_symbol:
-            instrument = _as_mapping(_first_present(raw, "instrument"))
             raw_symbol = str(_first_present(instrument, "symbol") or "").strip().upper()
         if not raw_symbol:
             continue
 
         symbol, warnings = _contract_symbol(raw_symbol)
-        asset_class = "prediction_market" if account.provider == "kalshi" else _asset_class(_first_present(raw, "assetClass", "securityType"))
+        asset_class = (
+            "prediction_market"
+            if account.provider == "kalshi"
+            else _asset_class(_first_present(raw, "assetClass", "securityType") or _first_present(instrument, "assetType", "securityType"))
+        )
         quantity = (
             _to_float(_first_present(raw, "quantity", "qty", "longQuantity", "position_fp", "total_cost_shares_fp"))
             or 0.0
@@ -68,8 +72,11 @@ def positions_from_payload(
                     symbol=symbol,
                     assetClass=asset_class,
                     providerPositionId=_optional_text(_first_present(raw, "positionId", "position_id", "ticker", "event_ticker")),
-                    providerInstrumentId=_optional_text(provider_instrument_id),
-                    instrumentName=_optional_text(_first_present(raw, "instrumentName", "title", "name")),
+                    providerInstrumentId=_optional_text(provider_instrument_id or raw_symbol),
+                    instrumentName=_optional_text(
+                        _first_present(raw, "instrumentName", "title", "name")
+                        or _first_present(instrument, "description", "name")
+                    ),
                     outcomeSide=_outcome_side(_first_present(raw, "outcomeSide", "outcome", "side")),
                     rawProviderStatus=_optional_text(_first_present(raw, "status")),
                     quantity=quantity,
@@ -104,11 +111,12 @@ def orders_from_payload(
     for item in _extract_items(payload, "orders", "order", "Order"):
         raw = _as_mapping(item)
         provider_order_id = _optional_text(_first_present(raw, "id", "orderId", "order_id"))
-        provider_instrument_id = _optional_text(_first_present(raw, "ticker", "symbol", "instrumentSymbol"))
+        leg = _first_mapping_from_collections(raw, "orderLegCollection", "orderLegs", "legs")
+        instrument = _instrument_from_payload(raw)
+        provider_instrument_id = _optional_text(
+            _first_present(raw, "ticker", "symbol", "instrumentSymbol") or _first_present(instrument, "symbol")
+        )
         raw_symbol = str(provider_instrument_id or "").strip().upper()
-        if not raw_symbol:
-            instrument = _as_mapping(_first_present(raw, "instrument"))
-            raw_symbol = str(_first_present(instrument, "symbol") or "").strip().upper()
         if not provider_order_id or not raw_symbol:
             continue
 
@@ -118,7 +126,11 @@ def orders_from_payload(
         observed_at = _to_datetime(
             _first_present(raw, "updatedAt", "last_update_time", "closeTime", "createdAt", "enteredTime", "created_time")
         ) or checked_at
-        asset_class = "prediction_market" if account.provider == "kalshi" else _asset_class(_first_present(raw, "assetClass", "securityType"))
+        asset_class = (
+            "prediction_market"
+            if account.provider == "kalshi"
+            else _asset_class(_first_present(raw, "assetClass", "securityType") or _first_present(instrument, "assetType", "securityType"))
+        )
         try:
             orders.append(
                 TradeOrder(
@@ -128,17 +140,23 @@ def orders_from_payload(
                     environment=account.environment,
                     status=status,
                     symbol=symbol,
-                    side=_order_side(_first_present(raw, "action", "side", "orderAction")),
+                    side=_order_side(_first_present(raw, "action", "side", "orderAction") or _first_present(leg, "instruction")),
                     orderType=_order_type(_first_present(raw, "type", "orderType", "priceType")),
                     timeInForce=_time_in_force(_first_present(raw, "timeInForce", "duration", "orderTerm")),
                     assetClass=asset_class,
                     clientRequestId=_optional_text(_first_present(raw, "clientRequestId", "client_order_id", "clientOrderId")),
                     providerOrderId=provider_order_id,
                     providerInstrumentId=provider_instrument_id,
-                    instrumentName=_optional_text(_first_present(raw, "instrumentName", "title", "name")),
+                    instrumentName=_optional_text(
+                        _first_present(raw, "instrumentName", "title", "name")
+                        or _first_present(instrument, "description", "name")
+                    ),
                     outcomeSide=_outcome_side(_first_present(raw, "outcomeSide", "outcome", "side")),
                     rawProviderStatus=raw_status,
-                    quantity=_to_float(_first_present(raw, "qty", "quantity", "orderedQuantity", "initial_count_fp")),
+                    quantity=_to_float(
+                        _first_present(raw, "qty", "quantity", "orderedQuantity", "initial_count_fp")
+                        or _first_present(leg, "quantity")
+                    ),
                     notional=_to_float(_first_present(raw, "notional")),
                     limitPrice=_to_float(_first_present(raw, "limitPrice", "limit_price", "yes_price_dollars", "no_price_dollars")),
                     stopPrice=_to_float(_first_present(raw, "stopPrice", "stop_price")),
@@ -182,6 +200,8 @@ def activity_rows_from_payload(
         raw = _as_mapping(item)
         provider_activity_id = _optional_text(_first_present(raw, "activityId", "activity_id", "id"))
         provider_activity_type = _optional_text(_first_present(raw, "activityType", "activity_type", "type"))
+        transfer_item = _first_mapping_from_collections(raw, "transferItems", "transferItem", "items")
+        instrument = _instrument_from_payload(raw)
         provider_event_id = (
             _optional_text(
                 _first_present(
@@ -197,11 +217,10 @@ def activity_rows_from_payload(
             )
             or _payload_hash(raw)
         )
-        provider_instrument_id = _optional_text(_first_present(raw, "ticker", "symbol", "instrumentSymbol"))
+        provider_instrument_id = _optional_text(
+            _first_present(raw, "ticker", "symbol", "instrumentSymbol") or _first_present(instrument, "symbol")
+        )
         raw_symbol = str(provider_instrument_id or "").strip().upper()
-        if not raw_symbol:
-            instrument = _as_mapping(_first_present(raw, "instrument", "Instrument"))
-            raw_symbol = str(_first_present(instrument, "symbol", "ProductId") or "").strip().upper()
         symbol, warnings = _contract_symbol(raw_symbol) if raw_symbol else (None, [])
         raw_status = _optional_text(
             _first_present(
@@ -237,7 +256,11 @@ def activity_rows_from_payload(
                 "entered_time",
             )
         ) or checked_at
-        asset_class = "prediction_market" if account.provider == "kalshi" else _asset_class(_first_present(raw, "assetClass", "securityType"))
+        asset_class = (
+            "prediction_market"
+            if account.provider == "kalshi"
+            else _asset_class(_first_present(raw, "assetClass", "securityType") or _first_present(instrument, "assetType", "securityType"))
+        )
         event_type = _activity_event_type(raw_status, raw)
         try:
             rows.append(
@@ -254,7 +277,10 @@ def activity_rows_from_payload(
                     providerActivityType=provider_activity_type,
                     providerEventId=provider_event_id,
                     providerInstrumentId=provider_instrument_id,
-                    instrumentName=_optional_text(_first_present(raw, "instrumentName", "title", "name")),
+                    instrumentName=_optional_text(
+                        _first_present(raw, "instrumentName", "title", "name")
+                        or _first_present(instrument, "description", "name")
+                    ),
                     clientRequestId=_optional_text(_first_present(raw, "clientRequestId", "client_order_id", "clientOrderId")),
                     symbol=symbol,
                     assetClass=asset_class,
@@ -262,8 +288,14 @@ def activity_rows_from_payload(
                     outcomeSide=_outcome_side(_first_present(raw, "outcomeSide", "outcome", "side")),
                     status=_optional_order_status(raw_status),
                     rawProviderStatus=raw_status,
-                    quantity=_to_float(_first_present(raw, "qty", "quantity", "orderedQuantity", "initial_count_fp", "fill_count_fp")),
-                    price=_to_float(_first_present(raw, "price", "limitPrice", "limit_price", "yes_price_dollars", "no_price_dollars")),
+                    quantity=_to_float(
+                        _first_present(raw, "qty", "quantity", "orderedQuantity", "initial_count_fp", "fill_count_fp")
+                        or _first_present(transfer_item, "amount", "quantity")
+                    ),
+                    price=_to_float(
+                        _first_present(raw, "price", "limitPrice", "limit_price", "yes_price_dollars", "no_price_dollars")
+                        or _first_present(transfer_item, "price")
+                    ),
                     fees=_to_float(_first_present(raw, "fees", "fee", "commission", "taker_fees_dollars", "maker_fees_dollars")),
                     realizedPnl=_to_float(_first_present(raw, "realizedPnl", "realized_pnl_dollars")),
                     cashImpact=_to_float(_first_present(raw, "cashImpact", "amount", "netAmount", "taker_fill_cost_dollars", "maker_fill_cost_dollars")),
@@ -316,6 +348,39 @@ def _as_mapping(value: Any) -> Mapping[str, Any]:
         return value
     if is_dataclass(value):
         return asdict(value)
+    return {}
+
+
+def _as_items(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, Mapping):
+        return [value]
+    return []
+
+
+def _first_mapping_from_collections(payload: Any, *keys: str) -> Mapping[str, Any]:
+    mapping = _as_mapping(payload)
+    for key in keys:
+        for item in _as_items(_first_present(mapping, key)):
+            item_mapping = _as_mapping(item)
+            if item_mapping:
+                return item_mapping
+    return {}
+
+
+def _instrument_from_payload(payload: Any) -> Mapping[str, Any]:
+    mapping = _as_mapping(payload)
+    direct = _as_mapping(_first_present(mapping, "instrument", "Instrument"))
+    if direct:
+        return direct
+    for collection in ("orderLegCollection", "orderLegs", "legs", "transferItems", "transferItem", "items"):
+        item = _first_mapping_from_collections(mapping, collection)
+        nested = _as_mapping(_first_present(item, "instrument", "Instrument"))
+        if nested:
+            return nested
     return {}
 
 

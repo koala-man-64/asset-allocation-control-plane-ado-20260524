@@ -31,7 +31,7 @@ from api.service.broker_normalization import (
 )
 from api.service.etrade_gateway import ETradeGateway
 from api.service.kalshi_gateway import KalshiGateway
-from api.service.schwab_gateway import SchwabGateway
+from api.service.schwab_gateway import SchwabGateway, SchwabGatewaySessionExpiredError
 from api.service.settings import BrokerAccountStatusRefreshSettings
 from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository, stable_hash, utc_now
 from schwab.notify_email import EmailConfigurationError, EmailNotifier
@@ -338,6 +338,7 @@ class BrokerAccountStatusRefreshService:
                     )
             except Exception as exc:
                 message = _summarize_error(exc)
+                reconnect_required = isinstance(exc, SchwabGatewaySessionExpiredError)
                 logger.warning(
                     "Broker account refresh failed account_id=%s provider=%s environment=%s trigger=%s error=%s",
                     account.accountId,
@@ -347,7 +348,12 @@ class BrokerAccountStatusRefreshService:
                     message,
                     exc_info=True,
                 )
-                outcome = self._save_unreadable_account(record, checked_at=started_at, message=message)
+                outcome = self._save_unreadable_account(
+                    record,
+                    checked_at=started_at,
+                    message=message,
+                    reconnect_required=reconnect_required,
+                )
 
         logger.info(
             "Broker account refresh completed account_id=%s provider=%s environment=%s trigger=%s status=%s",
