@@ -7,9 +7,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from api.endpoints import schwab_callback
+from api.endpoints import etrade_callback, schwab_callback
+from api.service.etrade_gateway import ETradeGateway
 from api.service.schwab_gateway import SchwabGateway
-from api.service.settings import SchwabSettings
+from api.service.settings import ETradeSettings, SchwabSettings
 from asset_allocation_runtime_common.foundation.postgres import connect
 from schwab.pending_auth import PostgresSchwabPendingAuthorizationRepository, pending_auth_ttl_seconds_from_env
 
@@ -52,19 +53,34 @@ def _build_schwab_gateway() -> SchwabGateway:
     )
 
 
+def _build_etrade_gateway() -> ETradeGateway:
+    return ETradeGateway(ETradeSettings.from_env(api_root_prefix=_root_prefix(), api_public_base_url=None))
+
+
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.postgres_dsn = str(os.environ.get("POSTGRES_DSN") or "").strip() or None
         app.state.schwab_gateway = _build_schwab_gateway()
+        app.state.etrade_gateway = _build_etrade_gateway()
         logger.info(
-            "OAuth callback app started: schwab_configured=%s postgres=%s",
+            "OAuth callback app started: schwab_configured=%s etrade_configured=%s postgres=%s",
             bool(os.environ.get("SCHWAB_CLIENT_ID") and os.environ.get("SCHWAB_CLIENT_SECRET")),
+            bool(
+                os.environ.get("ETRADE_SANDBOX_CONSUMER_KEY")
+                and os.environ.get("ETRADE_SANDBOX_CONSUMER_SECRET")
+                or os.environ.get("ETRADE_LIVE_CONSUMER_KEY")
+                and os.environ.get("ETRADE_LIVE_CONSUMER_SECRET")
+            ),
             bool(app.state.postgres_dsn),
         )
         yield
         try:
             app.state.schwab_gateway.close()
+        except Exception:
+            pass
+        try:
+            app.state.etrade_gateway.close()
         except Exception:
             pass
 
@@ -78,10 +94,16 @@ def create_app() -> FastAPI:
     )
     app.state.postgres_dsn = str(os.environ.get("POSTGRES_DSN") or "").strip() or None
     app.state.schwab_gateway = _build_schwab_gateway()
+    app.state.etrade_gateway = _build_etrade_gateway()
     app.include_router(
         schwab_callback.router,
         prefix=f"{_root_prefix()}/api/providers/schwab",
         tags=["Schwab OAuth Callback"],
+    )
+    app.include_router(
+        etrade_callback.router,
+        prefix=f"{_root_prefix()}/api/providers/etrade",
+        tags=["E*TRADE OAuth Callback"],
     )
 
     @app.get("/healthz")
