@@ -7,6 +7,7 @@ resources:
   pipelines:
     - pipeline: controlPlaneCi
       source: asset-allocation-control-plane-ci
+      branch: main
       trigger:
         branches:
           include:
