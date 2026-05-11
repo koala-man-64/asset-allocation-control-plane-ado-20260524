@@ -149,13 +149,15 @@ stages:
                         export UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS=""
                         export UI_BREAK_GLASS_PASSWORD_EXPIRES_AT=""
                       fi
+                      rendered_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/app_api.rendered.yaml"
+                      mkdir -p "$(dirname "${rendered_manifest_path}")"
                       python scripts/automation/render_control_plane_manifest.py \
                         --template deploy/app_api.yaml \
-                        --output artifacts/deploy-support/app_api.rendered.yaml
+                        --output "${rendered_manifest_path}"
                       az containerapp update \
                         --name "${API_APP_NAME}" \
                         --resource-group "${RESOURCE_GROUP}" \
-                        --yaml artifacts/deploy-support/app_api.rendered.yaml
+                        --yaml "${rendered_manifest_path}"
                       actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
                       test "${actual_image}" = "${IMAGE_DIGEST}"
                       latest_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestRevisionName" -o tsv)"
@@ -196,12 +198,49 @@ stages:
                       fi
                       ingress_external="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.external" -o tsv)"
                       fqdn="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.fqdn" -o tsv)"
+                      smoke_mode="private_ingress_revision_health"
                       if [ "${ingress_external}" = "true" ]; then
                         curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"
                         curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"
+                        smoke_mode="public_ingress_endpoint_curl"
                       else
                         echo "Skipping external endpoint smoke for private ingress (${fqdn}); revision readiness and ACA health probes verified ${latest_revision}." >&2
                       fi
+                      export DEPLOY_PREVIOUS_IMAGE="${previous_image}"
+                      export DEPLOY_ACTUAL_IMAGE="${actual_image}"
+                      export DEPLOY_READY_REVISION_IMAGE="${ready_revision_image}"
+                      export DEPLOY_LATEST_REVISION="${latest_revision}"
+                      export DEPLOY_LATEST_READY_REVISION="${latest_ready_revision}"
+                      export DEPLOY_REVISION_HEALTH_STATE="${revision_health_state}"
+                      export DEPLOY_INGRESS_EXTERNAL="${ingress_external}"
+                      export DEPLOY_FQDN="${fqdn}"
+                      export DEPLOY_SMOKE_MODE="${smoke_mode}"
+                      python - <<'PY'
+                      import json
+                      import os
+                      from pathlib import Path
+
+                      payload = {
+                          "image_digest": os.environ["IMAGE_DIGEST"],
+                          "release_source_sha": os.environ["RELEASE_SOURCE_SHA"],
+                          "build_id": os.environ["BUILD_BUILDID"],
+                          "build_number": os.environ["BUILD_BUILDNUMBER"],
+                          "pipeline_source_sha": os.environ["BUILD_SOURCEVERSION"],
+                          "previous_image": os.environ.get("DEPLOY_PREVIOUS_IMAGE") or "",
+                          "actual_image": os.environ["DEPLOY_ACTUAL_IMAGE"],
+                          "ready_revision_image": os.environ["DEPLOY_READY_REVISION_IMAGE"],
+                          "latest_revision": os.environ["DEPLOY_LATEST_REVISION"],
+                          "latest_ready_revision": os.environ["DEPLOY_LATEST_READY_REVISION"],
+                          "revision_health_state": os.environ["DEPLOY_REVISION_HEALTH_STATE"],
+                          "ingress_external": os.environ["DEPLOY_INGRESS_EXTERNAL"],
+                          "fqdn": os.environ.get("DEPLOY_FQDN") or "",
+                          "smoke_mode": os.environ["DEPLOY_SMOKE_MODE"],
+                      }
+                      Path("artifacts/deploy-support/deploy-provenance.json").write_text(
+                          json.dumps(payload, indent=2) + "\n",
+                          encoding="utf-8",
+                      )
+                      PY
                   env:
                     AI_RELAY_API_KEY: $(AI-RELAY-API-KEY)
                     ALPACA_LIVE_API_KEY_ID: $(ALPACA-LIVE-API-KEY-ID)
