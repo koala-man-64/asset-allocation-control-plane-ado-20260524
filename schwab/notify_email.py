@@ -48,6 +48,16 @@ class EmailNotifier:
             ),
         )
 
+    def send_account_operations_auth_link(self, authorize_url: str) -> None:
+        self._send(
+            subject="Schwab Account Operations auth link (expires soon)",
+            body=(
+                "Open this Schwab authorization link to reconnect the control-plane session:\n\n"
+                f"{authorize_url}\n\n"
+                "After Schwab redirects back to the control plane, refresh Account Operations discovery."
+            ),
+        )
+
     def send_reauth_warning(self, hours_remaining: int) -> None:
         hours = max(0, int(hours_remaining))
         self._send(

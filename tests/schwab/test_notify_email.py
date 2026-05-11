@@ -43,3 +43,19 @@ def test_email_notifier_sends_auth_link_with_starttls(monkeypatch) -> None:
     assert smtp.calls[2][0] == "sendmail"
     assert "Schwab auth link" in smtp.calls[2][1][2]
     assert "https://schwab.example/auth" in smtp.calls[2][1][2]
+
+
+def test_email_notifier_sends_account_operations_auth_link(monkeypatch) -> None:
+    _SMTP.instances.clear()
+    monkeypatch.setattr("schwab.notify_email.smtplib.SMTP", _SMTP)
+
+    notifier = EmailNotifier("from@example.com", "to@example.com", "app-password")
+    notifier.send_account_operations_auth_link("https://schwab.example/auth")
+
+    smtp = _SMTP.instances[0]
+    assert smtp.calls[2][0] == "sendmail"
+    message = smtp.calls[2][1][2]
+    assert "Schwab Account Operations auth link" in message
+    assert "https://schwab.example/auth" in message
+    assert "control plane" in message
+    assert "discovery" in message

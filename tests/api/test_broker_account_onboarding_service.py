@@ -18,6 +18,7 @@ from api.service.broker_account_onboarding_service import (
 )
 from api.service.settings import TradeDeskSettings
 from core.trade_desk_repository import TradeAccountSeedState
+from schwab.notify_email import EmailConfigurationError
 
 
 def _now() -> datetime:
@@ -145,6 +146,44 @@ class FakeETradeGateway:
         return self.payload
 
 
+class FakeSchwabGateway:
+    def __init__(self, *, connected: bool = True, pending_connect: bool = False) -> None:
+        self.connected = connected
+        self.pending_connect = pending_connect
+        self.start_connect_calls: list[str | None] = []
+        self.account_number_calls: list[str | None] = []
+
+    def get_session_state(self):
+        return {
+            "configured": True,
+            "connected": self.connected,
+            "pending_connect": self.pending_connect,
+            "pending_connect_expires_at": "2026-05-07T12:05:00Z" if self.pending_connect else None,
+        }
+
+    def start_connect(self, *, subject: str | None):
+        self.start_connect_calls.append(subject)
+        self.pending_connect = True
+        return {
+            "authorize_url": "https://schwab.example/authorize",
+            "state": "state-1",
+            "state_expires_at": "2026-05-07T12:05:00Z",
+        }
+
+    def get_account_numbers(self, *, subject: str | None):
+        self.account_number_calls.append(subject)
+        return [{"accountNumber": "123456789", "hashValue": "hash-123"}]
+
+
+class FakeAuthNotifier:
+    def __init__(self) -> None:
+        self.to_address = "desk@example.com"
+        self.links: list[str] = []
+
+    def send_account_operations_auth_link(self, authorize_url: str) -> None:
+        self.links.append(authorize_url)
+
+
 class FakeKalshiGateway:
     def __init__(self) -> None:
         self.balance_calls: list[dict[str, Any]] = []
@@ -166,8 +205,10 @@ def _service(
     settings: TradeDeskSettings | None = None,
     alpaca_gateway: FakeAlpacaGateway | None = None,
     etrade_gateway: FakeETradeGateway | None = None,
+    schwab_gateway: FakeSchwabGateway | None = None,
     kalshi_gateway: FakeKalshiGateway | None = None,
     refresh_service: FakeRefreshService | None = None,
+    schwab_auth_notifier_factory=None,
 ) -> BrokerAccountOnboardingService:
     trade_repo = repo or FakeTradeRepo()
     config_repo = FakeConfigurationRepo()
@@ -180,7 +221,9 @@ def _service(
         refresh_service=refresh_service or FakeRefreshService(),  # type: ignore[arg-type]
         alpaca_gateway=alpaca_gateway,
         etrade_gateway=etrade_gateway,
+        schwab_gateway=schwab_gateway,
         kalshi_gateway=kalshi_gateway,
+        schwab_auth_notifier_factory=schwab_auth_notifier_factory,
     )
 
 
@@ -412,6 +455,95 @@ def test_etrade_discovery_requires_provider_account_key() -> None:
     assert response.candidates[0].state == "unavailable"
     assert response.candidates[0].canOnboard is False
     assert "provider account key" in str(response.candidates[0].stateReason)
+
+
+def test_schwab_discovery_returns_candidates_when_session_is_connected() -> None:
+    gateway = FakeSchwabGateway(connected=True)
+    service = _service(schwab_gateway=gateway)
+
+    response = service.list_candidates(
+        provider="schwab",
+        environment="live",
+        actor="desk@example.com",
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "completed"
+    assert gateway.account_number_calls == ["desk@example.com"]
+    candidate = response.candidates[0]
+    assert candidate.suggestedAccountId.startswith("schwab-live-")
+    assert candidate.displayName == "Schwab Live Account 1"
+    assert candidate.canOnboard is True
+
+
+def test_schwab_discovery_starts_connect_and_emails_auth_link_when_session_is_missing() -> None:
+    gateway = FakeSchwabGateway(connected=False)
+    notifier = FakeAuthNotifier()
+    service = _service(
+        schwab_gateway=gateway,
+        schwab_auth_notifier_factory=lambda: notifier,
+    )
+
+    response = service.list_candidates(
+        provider="schwab",
+        environment="live",
+        actor="desk@example.com",
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "not_connected"
+    assert response.candidates == []
+    assert response.message is not None
+    assert "A Schwab OAuth link was sent to desk@example.com" in response.message
+    assert gateway.start_connect_calls == ["desk@example.com"]
+    assert notifier.links == ["https://schwab.example/authorize"]
+
+
+def test_schwab_discovery_reports_email_configuration_failure() -> None:
+    gateway = FakeSchwabGateway(connected=False)
+
+    def missing_notifier():
+        raise EmailConfigurationError("Missing email notification setting(s): GMAIL_APP_PASSWORD.")
+
+    service = _service(
+        schwab_gateway=gateway,
+        schwab_auth_notifier_factory=missing_notifier,
+    )
+
+    response = service.list_candidates(
+        provider="schwab",
+        environment="live",
+        actor=None,
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "not_connected"
+    assert response.message is not None
+    assert "Email was not sent" in response.message
+    assert "GMAIL_APP_PASSWORD" in response.message
+    assert gateway.start_connect_calls == [None]
+
+
+def test_schwab_discovery_does_not_create_second_pending_connect_request() -> None:
+    gateway = FakeSchwabGateway(connected=False, pending_connect=True)
+    notifier = FakeAuthNotifier()
+    service = _service(
+        schwab_gateway=gateway,
+        schwab_auth_notifier_factory=lambda: notifier,
+    )
+
+    response = service.list_candidates(
+        provider="schwab",
+        environment="live",
+        actor="desk@example.com",
+        granted_roles=[],
+    )
+
+    assert response.discoveryStatus == "not_connected"
+    assert response.message is not None
+    assert "authorization request is already pending until 2026-05-07T12:05:00Z" in response.message
+    assert gateway.start_connect_calls == []
+    assert notifier.links == []
 
 
 def test_onboard_disabled_account_reenables_and_audits_operator_reason() -> None:
