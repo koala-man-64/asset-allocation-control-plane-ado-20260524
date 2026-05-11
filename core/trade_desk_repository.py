@@ -267,10 +267,12 @@ class TradeDeskRepository:
         detail: TradeAccountDetail | None = None,
         positions: list[TradePosition] | None = None,
         orders: list[TradeOrder] | None = None,
+        activity: list[TradeBlotterRow] | None = None,
         activities: list[TradeBlotterRow] | None = None,
     ) -> None:
         account_payload = account.model_dump(mode="json")
         detail_payload = (detail or TradeAccountDetail(account=account)).model_dump(mode="json")
+        activity_rows = activities if activities is not None else activity
         now = utc_now()
         terminal_statuses = ["filled", "cancelled", "rejected", "expired"]
 
@@ -387,58 +389,54 @@ class TradeDeskRepository:
                             ),
                         )
 
-                if activities is not None:
-                    for activity in activities:
-                        activity_payload = activity.model_dump(mode="json")
+                if activity_rows is not None:
+                    for row in activity_rows:
+                        row_payload = row.model_dump(mode="json")
                         cur.execute(
                             """
-                            INSERT INTO core.trade_account_activities (
+                            INSERT INTO core.trade_blotter_activity (
                                 row_id,
                                 account_id,
                                 provider,
                                 environment,
-                                event_type,
-                                occurred_at,
-                                order_id,
+                                provider_event_id,
                                 provider_order_id,
-                                provider_activity_id,
-                                provider_activity_type,
+                                event_type,
                                 symbol,
-                                side,
-                                status,
-                                row_payload,
+                                source_observed_at,
+                                occurred_at,
+                                ingested_at,
+                                event_payload,
+                                created_at,
                                 updated_at
                             )
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
                             ON CONFLICT (row_id) DO UPDATE
                             SET
-                                event_type = EXCLUDED.event_type,
-                                occurred_at = EXCLUDED.occurred_at,
-                                order_id = EXCLUDED.order_id,
+                                provider_event_id = EXCLUDED.provider_event_id,
                                 provider_order_id = EXCLUDED.provider_order_id,
-                                provider_activity_id = EXCLUDED.provider_activity_id,
-                                provider_activity_type = EXCLUDED.provider_activity_type,
+                                event_type = EXCLUDED.event_type,
                                 symbol = EXCLUDED.symbol,
-                                side = EXCLUDED.side,
-                                status = EXCLUDED.status,
-                                row_payload = EXCLUDED.row_payload,
+                                source_observed_at = EXCLUDED.source_observed_at,
+                                occurred_at = EXCLUDED.occurred_at,
+                                ingested_at = EXCLUDED.ingested_at,
+                                event_payload = EXCLUDED.event_payload,
                                 updated_at = EXCLUDED.updated_at
                             """,
                             (
-                                activity.rowId,
-                                activity.accountId,
-                                activity.provider,
-                                activity.environment,
-                                activity.eventType,
-                                activity.occurredAt,
-                                activity.orderId,
-                                activity.providerOrderId,
-                                activity.providerActivityId,
-                                activity.providerActivityType,
-                                activity.symbol,
-                                activity.side,
-                                activity.status,
-                                _json_dumps(activity_payload),
+                                row.rowId,
+                                row.accountId,
+                                row.provider,
+                                row.environment,
+                                row.providerEventId,
+                                row.providerOrderId,
+                                row.eventType,
+                                row.symbol,
+                                row.sourceObservedAt,
+                                row.occurredAt,
+                                row.ingestedAt or now,
+                                _json_dumps(row_payload),
+                                now,
                                 now,
                             ),
                         )
@@ -466,6 +464,10 @@ class TradeDeskRepository:
             positions=positions,
             generatedAt=utc_now(),
             freshness=record.account.freshness,
+            sourceObservedAt=record.account.sourceObservedAt,
+            syncRunId=record.account.syncRunId,
+            normalizationWarnings=record.account.normalizationWarnings,
+            quarantinedRowCount=record.account.quarantinedRowCount,
         )
 
     def list_orders(self, account_id: str, *, include_terminal: bool = False) -> TradeOrderHistoryResponse:
@@ -491,7 +493,15 @@ class TradeDeskRepository:
                 )
                 rows = cur.fetchall()
         orders = [TradeOrder.model_validate(_json_payload(row[0])) for row in rows]
-        return TradeOrderHistoryResponse(accountId=account_id, orders=orders, generatedAt=utc_now())
+        return TradeOrderHistoryResponse(
+            accountId=account_id,
+            orders=orders,
+            generatedAt=utc_now(),
+            sourceObservedAt=record.account.sourceObservedAt,
+            syncRunId=record.account.syncRunId,
+            normalizationWarnings=record.account.normalizationWarnings,
+            quarantinedRowCount=record.account.quarantinedRowCount,
+        )
 
     def get_order(self, account_id: str, order_id: str) -> TradeOrder | None:
         with connect(self._dsn) as conn:
@@ -512,26 +522,50 @@ class TradeDeskRepository:
     def list_history(self, account_id: str) -> TradeOrderHistoryResponse:
         return self.list_orders(account_id, include_terminal=True)
 
-    def list_activities(self, account_id: str) -> TradeBlotterResponse:
+    def list_activity(
+        self,
+        account_id: str,
+        *,
+        since: datetime | None = None,
+        limit: int = 500,
+    ) -> TradeBlotterResponse:
         record = self.get_account_record(account_id)
         if record is None:
             raise LookupError(f"Trade account '{account_id}' not found.")
 
+        predicate = "AND occurred_at >= %s" if since is not None else ""
+        params: tuple[Any, ...] = (
+            (account_id, since, max(1, min(int(limit), 1000)))
+            if since is not None
+            else (account_id, max(1, min(int(limit), 1000)))
+        )
         with connect(self._dsn) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    """
-                    SELECT row_payload
-                    FROM core.trade_account_activities
+                    f"""
+                    SELECT event_payload
+                    FROM core.trade_blotter_activity
                     WHERE account_id = %s
+                    {predicate}
                     ORDER BY occurred_at DESC, row_id DESC
-                    LIMIT 500
+                    LIMIT %s
                     """,
-                    (account_id,),
+                    params,
                 )
                 rows = cur.fetchall()
-        activities = [TradeBlotterRow.model_validate(_json_payload(row[0])) for row in rows]
-        return TradeBlotterResponse(accountId=account_id, rows=activities, generatedAt=utc_now())
+        activity = [TradeBlotterRow.model_validate(_json_payload(row[0])) for row in rows]
+        return TradeBlotterResponse(
+            accountId=account_id,
+            rows=activity,
+            generatedAt=utc_now(),
+            sourceObservedAt=record.account.sourceObservedAt,
+            syncRunId=record.account.syncRunId,
+            normalizationWarnings=record.account.normalizationWarnings,
+            quarantinedRowCount=record.account.quarantinedRowCount,
+        )
+
+    def list_activities(self, account_id: str) -> TradeBlotterResponse:
+        return self.list_activity(account_id)
 
     def list_audit_events(self, account_id: str, *, limit: int = 100) -> TradeDeskAuditEventListResponse:
         with connect(self._dsn) as conn:
@@ -589,6 +623,7 @@ class TradeDeskRepository:
                         status = EXCLUDED.status,
                         provider_order_id = EXCLUDED.provider_order_id,
                         response_payload = EXCLUDED.response_payload,
+                        request_payload = EXCLUDED.request_payload,
                         order_payload = EXCLUDED.order_payload,
                         reconciliation_required = EXCLUDED.reconciliation_required,
                         updated_at = EXCLUDED.updated_at
@@ -613,6 +648,22 @@ class TradeDeskRepository:
                         now,
                     ),
                 )
+
+    def get_order_request_payload(self, account_id: str, order_id: str) -> dict[str, Any]:
+        with connect(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT request_payload
+                    FROM core.trade_orders
+                    WHERE account_id = %s AND order_id = %s
+                    """,
+                    (account_id, order_id),
+                )
+                row = cur.fetchone()
+        if not row:
+            return {}
+        return _json_payload(row[0]) or {}
 
     def get_idempotency(self, account_id: str, action: str, idempotency_key: str) -> IdempotencyRecord | None:
         with connect(self._dsn) as conn:

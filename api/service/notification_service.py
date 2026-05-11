@@ -281,6 +281,23 @@ class NotificationService:
                     payload={"orderHash": trade_payload.orderHash},
                 )
                 return
+            if trade_payload.order.environment == "live":
+                self._repo.update_execution(
+                    request_id=record.requestId,
+                    execution_status="blocked",
+                    execution_order_id=None,
+                    execution_message="Magic-link approval cannot release live trades; use OIDC live release.",
+                    updated_at=decided_at,
+                )
+                self._audit(
+                    request_id=record.requestId,
+                    token_id=None,
+                    event_type="execution_blocked",
+                    actor=actor,
+                    summary="Live trade release blocked for magic-link approval.",
+                    payload={"environment": trade_payload.order.environment},
+                )
+                return
 
             place_request = TradeOrderPlaceRequest(
                 **trade_payload.order.model_dump(mode="python"),

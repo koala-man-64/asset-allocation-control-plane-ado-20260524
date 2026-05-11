@@ -741,6 +741,30 @@ def test_trade_account_kalshi_seed_support_migration_widens_provider_checks_and_
     assert "WHERE provider_account_key IS NOT NULL" in text
 
 
+def test_trade_blotter_activity_migration_creates_provider_event_ledger() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0054_trade_blotter_activity.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS core.trade_blotter_activity" in text
+    assert "provider IN ('alpaca', 'etrade', 'schwab', 'kalshi')" in text
+    assert "'settlement'" in text
+    assert "'deposit'" in text
+    assert "'withdrawal'" in text
+    assert "event_payload jsonb NOT NULL" in text
+    assert "uq_trade_blotter_activity_provider_event" in text
+    assert "ON core.trade_blotter_activity (account_id, provider, provider_event_id)" in text
+    assert "idx_trade_blotter_activity_account_occurred" in text
+    assert "retained for at least seven years" in text
+
+
 def test_reusable_config_library_schema_repair_migration_is_idempotent() -> None:
     repo_root = _repo_root()
     migration = (

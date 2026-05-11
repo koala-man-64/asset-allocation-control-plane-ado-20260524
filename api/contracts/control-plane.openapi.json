@@ -23150,6 +23150,13 @@
             "title": "Name",
             "type": "string"
           },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
+          },
           "openOrderCount": {
             "default": 0,
             "minimum": 0.0,
@@ -23204,6 +23211,12 @@
             "title": "Provider",
             "type": "string"
           },
+          "quarantinedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Quarantinedrowcount",
+            "type": "integer"
+          },
           "readiness": {
             "default": "review",
             "enum": [
@@ -23236,6 +23249,31 @@
               }
             ],
             "title": "Snapshotasof"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
           },
           "unresolvedAlertCount": {
             "default": 0,
@@ -23454,12 +23492,56 @@
             ],
             "title": "Nextcursor"
           },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
+          },
+          "quarantinedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Quarantinedrowcount",
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/TradeBlotterRow"
             },
             "title": "Rows",
             "type": "array"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
+          },
+          "unmappedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unmappedrowcount",
+            "type": "integer"
           }
         },
         "required": [
@@ -23475,6 +23557,20 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Accountid",
+            "type": "string"
+          },
+          "assetClass": {
+            "default": "equity",
+            "enum": [
+              "equity",
+              "etf",
+              "option",
+              "crypto",
+              "mutual_fund",
+              "prediction_market",
+              "unknown"
+            ],
+            "title": "Assetclass",
             "type": "string"
           },
           "cashImpact": {
@@ -23513,12 +23609,17 @@
           "eventType": {
             "enum": [
               "fill",
+              "order",
               "cancel",
               "fee",
               "cash_adjustment",
               "dividend",
               "interest",
-              "journal"
+              "journal",
+              "settlement",
+              "deposit",
+              "withdrawal",
+              "other"
             ],
             "title": "Eventtype",
             "type": "string"
@@ -23533,6 +23634,38 @@
               }
             ],
             "title": "Fees"
+          },
+          "ingestedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingestedat"
+          },
+          "instrumentName": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumentname"
+          },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
           },
           "note": {
             "anyOf": [
@@ -23562,6 +23695,22 @@
               }
             ],
             "title": "Orderid"
+          },
+          "outcomeSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomeside"
           },
           "price": {
             "anyOf": [
@@ -23611,6 +23760,32 @@
             ],
             "title": "Provideractivitytype"
           },
+          "providerEventId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providereventid"
+          },
+          "providerInstrumentId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerinstrumentid"
+          },
           "providerOrderId": {
             "anyOf": [
               {
@@ -23636,6 +23811,37 @@
             ],
             "title": "Quantity"
           },
+          "quarantineReason": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantinereason"
+          },
+          "quarantined": {
+            "default": false,
+            "title": "Quarantined",
+            "type": "boolean"
+          },
+          "rawProviderStatus": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rawproviderstatus"
+          },
           "realizedPnl": {
             "anyOf": [
               {
@@ -23646,6 +23852,11 @@
               }
             ],
             "title": "Realizedpnl"
+          },
+          "reconciliationRequired": {
+            "default": false,
+            "title": "Reconciliationrequired",
+            "type": "boolean"
           },
           "rowId": {
             "maxLength": 128,
@@ -23667,6 +23878,31 @@
               }
             ],
             "title": "Side"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "sourcePayloadHash": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepayloadhash"
           },
           "status": {
             "anyOf": [
@@ -23704,6 +23940,19 @@
               }
             ],
             "title": "Symbol"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
           }
         },
         "required": [
@@ -24377,6 +24626,65 @@
         "title": "TradeListResponse",
         "type": "object"
       },
+      "TradeNormalizationWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "providerField": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerfield"
+          },
+          "rawValue": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rawvalue"
+          },
+          "severity": {
+            "default": "warning",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "TradeNormalizationWarning",
+        "type": "object"
+      },
       "TradeOrder": {
         "additionalProperties": false,
         "properties": {
@@ -24406,6 +24714,7 @@
               "option",
               "crypto",
               "mutual_fund",
+              "prediction_market",
               "unknown"
             ],
             "title": "Assetclass",
@@ -24547,6 +24856,31 @@
             ],
             "title": "Idempotencykey"
           },
+          "ingestedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingestedat"
+          },
+          "instrumentName": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumentname"
+          },
           "limitPrice": {
             "anyOf": [
               {
@@ -24558,6 +24892,13 @@
               }
             ],
             "title": "Limitprice"
+          },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
           },
           "notional": {
             "anyOf": [
@@ -24628,6 +24969,22 @@
             "title": "Ordertype",
             "type": "string"
           },
+          "outcomeSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomeside"
+          },
           "provider": {
             "enum": [
               "alpaca",
@@ -24650,6 +25007,19 @@
               }
             ],
             "title": "Providercorrelationid"
+          },
+          "providerInstrumentId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerinstrumentid"
           },
           "providerOrderId": {
             "anyOf": [
@@ -24676,6 +25046,19 @@
             ],
             "title": "Quantity"
           },
+          "rawProviderStatus": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rawproviderstatus"
+          },
           "reconciliationRequired": {
             "default": false,
             "title": "Reconciliationrequired",
@@ -24695,6 +25078,31 @@
             ],
             "title": "Side",
             "type": "string"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "sourcePayloadHash": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepayloadhash"
           },
           "status": {
             "enum": [
@@ -24753,6 +25161,19 @@
             "minLength": 1,
             "title": "Symbol",
             "type": "string"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
           },
           "timeInForce": {
             "default": "day",
@@ -24919,12 +25340,56 @@
             ],
             "title": "Nextcursor"
           },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
+          },
           "orders": {
             "items": {
               "$ref": "#/components/schemas/TradeOrder"
             },
             "title": "Orders",
             "type": "array"
+          },
+          "quarantinedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Quarantinedrowcount",
+            "type": "integer"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
+          },
+          "unmappedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unmappedrowcount",
+            "type": "integer"
           }
         },
         "required": [
@@ -24955,6 +25420,7 @@
               "option",
               "crypto",
               "mutual_fund",
+              "prediction_market",
               "unknown"
             ],
             "title": "Assetclass",
@@ -25005,6 +25471,19 @@
             "minLength": 16,
             "title": "Idempotencykey",
             "type": "string"
+          },
+          "instrumentName": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumentname"
           },
           "limitPrice": {
             "anyOf": [
@@ -25094,6 +25573,22 @@
             "title": "Ordertype",
             "type": "string"
           },
+          "outcomeSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomeside"
+          },
           "policyVersion": {
             "anyOf": [
               {
@@ -25111,6 +25606,19 @@
             "minLength": 1,
             "title": "Previewid",
             "type": "string"
+          },
+          "providerInstrumentId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerinstrumentid"
           },
           "quantity": {
             "anyOf": [
@@ -25289,6 +25797,7 @@
               "option",
               "crypto",
               "mutual_fund",
+              "prediction_market",
               "unknown"
             ],
             "title": "Assetclass",
@@ -25308,6 +25817,19 @@
             ],
             "title": "Environment",
             "type": "string"
+          },
+          "instrumentName": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumentname"
           },
           "limitPrice": {
             "anyOf": [
@@ -25383,6 +25905,35 @@
             ],
             "title": "Ordertype",
             "type": "string"
+          },
+          "outcomeSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomeside"
+          },
+          "providerInstrumentId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerinstrumentid"
           },
           "quantity": {
             "anyOf": [
@@ -25755,6 +26306,7 @@
               "option",
               "crypto",
               "mutual_fund",
+              "prediction_market",
               "unknown"
             ],
             "title": "Assetclass",
@@ -25793,6 +26345,31 @@
             ],
             "title": "Daypnl"
           },
+          "ingestedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingestedat"
+          },
+          "instrumentName": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumentname"
+          },
           "lastPrice": {
             "anyOf": [
               {
@@ -25809,16 +26386,134 @@
             "title": "Marketvalue",
             "type": "number"
           },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
+          },
+          "outcomeSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomeside"
+          },
+          "providerInstrumentId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerinstrumentid"
+          },
+          "providerPositionId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providerpositionid"
+          },
           "quantity": {
             "default": 0.0,
             "title": "Quantity",
             "type": "number"
+          },
+          "quarantineReason": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantinereason"
+          },
+          "quarantined": {
+            "default": false,
+            "title": "Quarantined",
+            "type": "boolean"
+          },
+          "rawProviderStatus": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rawproviderstatus"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "sourcePayloadHash": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepayloadhash"
           },
           "symbol": {
             "maxLength": 32,
             "minLength": 1,
             "title": "Symbol",
             "type": "string"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
           },
           "unrealizedPnl": {
             "anyOf": [
@@ -25885,12 +26580,56 @@
             ],
             "title": "Generatedat"
           },
+          "normalizationWarnings": {
+            "items": {
+              "$ref": "#/components/schemas/TradeNormalizationWarning"
+            },
+            "title": "Normalizationwarnings",
+            "type": "array"
+          },
           "positions": {
             "items": {
               "$ref": "#/components/schemas/TradePosition"
             },
             "title": "Positions",
             "type": "array"
+          },
+          "quarantinedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Quarantinedrowcount",
+            "type": "integer"
+          },
+          "sourceObservedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceobservedat"
+          },
+          "syncRunId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncrunid"
+          },
+          "unmappedRowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unmappedrowcount",
+            "type": "integer"
           }
         },
         "required": [
@@ -26051,6 +26790,7 @@
                 "option",
                 "crypto",
                 "mutual_fund",
+                "prediction_market",
                 "unknown"
               ],
               "type": "string"
@@ -47010,6 +47750,18 @@
               "title": "Account Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -47035,6 +47787,60 @@
           }
         },
         "summary": "Get Trade Activities",
+        "tags": [
+          "Trade Desk"
+        ]
+      }
+    },
+    "/api/trade-accounts/{account_id}/activity": {
+      "get": {
+        "operationId": "get_trade_activity_api_trade_accounts__account_id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeBlotterResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Trade Activity",
         "tags": [
           "Trade Desk"
         ]

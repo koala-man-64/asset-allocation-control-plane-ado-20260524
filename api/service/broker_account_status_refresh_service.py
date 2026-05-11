@@ -24,6 +24,11 @@ from asset_allocation_contracts.trade_desk import (
 )
 
 from api.service.alpaca_gateway import AlpacaGateway
+from api.service.broker_normalization import (
+    activity_rows_from_payload,
+    orders_from_payload,
+    positions_from_payload,
+)
 from api.service.etrade_gateway import ETradeGateway
 from api.service.kalshi_gateway import KalshiGateway
 from api.service.schwab_gateway import SchwabGateway
@@ -386,6 +391,10 @@ class BrokerAccountStatusRefreshService:
             return True
         return latest <= utc_now() - timedelta(seconds=self._settings.stale_after_seconds)
 
+    @staticmethod
+    def _sync_run_id() -> str:
+        return f"broker-refresh-{uuid.uuid4().hex}"
+
     def _refresh_alpaca(
         self,
         record: TradeAccountRecord,
@@ -398,6 +407,8 @@ class BrokerAccountStatusRefreshService:
                 checked_at=checked_at,
                 message="Alpaca gateway is not initialized.",
             )
+        sync_run_id = self._sync_run_id()
+        activity_start = checked_at - timedelta(days=90)
         account_payload = self._alpaca_gateway.get_account(
             environment=record.account.environment,
             subject="broker-account-refresh",
@@ -415,15 +426,25 @@ class BrokerAccountStatusRefreshService:
             environment=record.account.environment,
             subject="broker-account-refresh",
             activity_types=None,
+            after=activity_start,
+            until=checked_at,
             direction="desc",
             page_size=100,
         )
-        positions = self._positions_from_payload(record.account, positions_payload, checked_at=checked_at)
-        orders = self._orders_from_payload(record.account, orders_payload, checked_at=checked_at)
-        activities = self._activities_from_payload(record.account, activities_payload, checked_at=checked_at)
+        positions = positions_from_payload(record.account, positions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        orders = orders_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        activities = activity_rows_from_payload(
+            record.account,
+            activities_payload,
+            checked_at=checked_at,
+            sync_run_id=sync_run_id,
+        )
+        warnings = []
         updated = self._connected_account(
             record.account,
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
+            normalization_warnings=warnings,
             cash=_to_float(_first_present(account_payload, "cash")),
             buying_power=_to_float(_first_present(account_payload, "buyingPower", "buying_power")),
             equity=_to_float(_first_present(account_payload, "equity", "portfolioValue", "portfolio_value")),
@@ -481,6 +502,8 @@ class BrokerAccountStatusRefreshService:
                 message="Configured E*TRADE account is missing provider_account_key.",
             )
 
+        sync_run_id = self._sync_run_id()
+        activity_start = checked_at - timedelta(days=90)
         balance = self._etrade_gateway.get_balance(
             environment=record.account.environment,
             account_key=record.providerAccountKey,
@@ -497,19 +520,31 @@ class BrokerAccountStatusRefreshService:
             subject="broker-account-refresh",
             status="OPEN",
         )
-        positions = self._positions_from_payload(
+        transactions_payload = self._etrade_gateway.list_transactions(
+            environment=record.account.environment,
+            account_key=record.providerAccountKey,
+            subject="broker-account-refresh",
+            start_date=activity_start.date().isoformat(),
+            end_date=checked_at.date().isoformat(),
+            count=500,
+        )
+        positions = positions_from_payload(
             record.account,
             _collect_named_nodes(portfolio, "Position", "position"),
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
         )
-        orders = self._orders_from_payload(
+        orders = orders_from_payload(
             record.account,
             _collect_named_nodes(orders_payload, "Order", "order"),
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
         )
+        activity = activity_rows_from_payload(record.account, transactions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
         updated = self._connected_account(
             record.account,
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
             cash=self._etrade_cash(balance),
             buying_power=self._etrade_buying_power(balance),
             equity=self._etrade_equity(balance),
@@ -517,7 +552,7 @@ class BrokerAccountStatusRefreshService:
             open_order_count=len(orders),
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders)
+        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders, activity=activity)
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
@@ -563,6 +598,8 @@ class BrokerAccountStatusRefreshService:
                 message="Configured Schwab account is missing provider_account_key.",
             )
 
+        sync_run_id = self._sync_run_id()
+        activity_start = checked_at - timedelta(days=90)
         balance = self._schwab_gateway.get_balance(
             account_number=record.providerAccountKey,
             subject="broker-account-refresh",
@@ -576,15 +613,24 @@ class BrokerAccountStatusRefreshService:
             subject="broker-account-refresh",
             status="WORKING",
         )
-        positions = self._positions_from_payload(
+        transactions_payload = self._schwab_gateway.list_transactions(
+            account_number=record.providerAccountKey,
+            subject="broker-account-refresh",
+            start_date=activity_start.date().isoformat(),
+            end_date=checked_at.date().isoformat(),
+        )
+        positions = positions_from_payload(
             record.account,
             _collect_named_nodes(positions_payload, "positions", "position"),
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
         )
-        orders = self._orders_from_payload(record.account, orders_payload, checked_at=checked_at)
+        orders = orders_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        activity = activity_rows_from_payload(record.account, transactions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
         updated = self._connected_account(
             record.account,
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
             cash=self._schwab_balance(balance, "cashBalance", "cashAvailableForWithdrawal", "availableFunds"),
             buying_power=self._schwab_balance(balance, "buyingPower", "cashAvailableForTrading", "availableFunds"),
             equity=self._schwab_balance(balance, "liquidationValue", "accountValue", "equity"),
@@ -592,7 +638,7 @@ class BrokerAccountStatusRefreshService:
             open_order_count=len(orders),
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders)
+        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders, activity=activity)
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
@@ -665,26 +711,47 @@ class BrokerAccountStatusRefreshService:
             )
 
         provider_environment = "demo" if record.account.environment == "paper" else "live"
+        sync_run_id = self._sync_run_id()
+        activity_start = checked_at - timedelta(days=90)
         balance = self._kalshi_gateway.get_balance(
             environment=provider_environment,
             subaccount=subaccount,
             subject="broker-account-refresh",
         )
+        positions_payload = self._kalshi_gateway.list_positions(
+            environment=provider_environment,
+            subaccount=subaccount,
+            subject="broker-account-refresh",
+        )
+        orders_payload = self._kalshi_gateway.list_orders(
+            environment=provider_environment,
+            subaccount=subaccount,
+            subject="broker-account-refresh",
+            min_ts=int(activity_start.timestamp()),
+            max_ts=int(checked_at.timestamp()),
+            limit=500,
+        )
+        positions = positions_from_payload(record.account, positions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        orders = orders_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        activity = activity_rows_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
         cash = self._kalshi_money(balance, "balance")
         equity = self._kalshi_money(balance, "portfolioValue", "portfolio_value", "balance")
         updated = self._connected_kalshi_account(
             record.account,
             checked_at=checked_at,
+            sync_run_id=sync_run_id,
             cash=cash,
             buying_power=cash,
             equity=equity,
+            position_count=len(positions),
+            open_order_count=len(orders),
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail)
+        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders, activity=activity)
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
-            message="Kalshi account balance refreshed.",
+            message="Kalshi account, position, order, and activity snapshot refreshed.",
             refreshed=True,
         )
 
@@ -693,6 +760,8 @@ class BrokerAccountStatusRefreshService:
         account: TradeAccountSummary,
         *,
         checked_at: datetime,
+        sync_run_id: str,
+        normalization_warnings: list | None = None,
         cash: float | None = None,
         buying_power: float | None = None,
         equity: float | None = None,
@@ -732,6 +801,9 @@ class BrokerAccountStatusRefreshService:
                 "positionCount": max(0, position_count),
                 "lastSyncedAt": checked_at,
                 "snapshotAsOf": checked_at,
+                "sourceObservedAt": checked_at,
+                "syncRunId": sync_run_id,
+                "normalizationWarnings": normalization_warnings or [],
                 "freshness": TradeDataFreshness(
                     balancesState="fresh",
                     positionsState="fresh",
@@ -749,17 +821,20 @@ class BrokerAccountStatusRefreshService:
         account: TradeAccountSummary,
         *,
         checked_at: datetime,
+        sync_run_id: str,
         cash: float | None,
         buying_power: float | None,
         equity: float | None,
+        position_count: int,
+        open_order_count: int,
     ) -> TradeAccountSummary:
         readiness = "ready" if account.readiness != "blocked" else account.readiness
         capabilities = account.capabilities.model_copy(
             update={
                 "canReadAccount": True,
-                "canReadPositions": False,
-                "canReadOrders": False,
-                "canReadHistory": False,
+                "canReadPositions": True,
+                "canReadOrders": True,
+                "canReadHistory": True,
                 "canPreview": False,
                 "canSubmitPaper": False,
                 "canSubmitSandbox": False,
@@ -770,7 +845,7 @@ class BrokerAccountStatusRefreshService:
                 "supportsEquities": False,
                 "supportsEtfs": False,
                 "readOnly": True,
-                "unsupportedReason": "Kalshi account operations v1 supports balance visibility only.",
+                "unsupportedReason": "Kalshi trade desk execution remains disabled; read models are normalized.",
             }
         )
         return account.model_copy(
@@ -782,17 +857,20 @@ class BrokerAccountStatusRefreshService:
                 "cash": cash if cash is not None else account.cash,
                 "buyingPower": buying_power if buying_power is not None else account.buyingPower,
                 "equity": equity if equity is not None else account.equity,
-                "openOrderCount": 0,
-                "positionCount": 0,
+                "openOrderCount": max(0, open_order_count),
+                "positionCount": max(0, position_count),
                 "lastSyncedAt": checked_at,
                 "snapshotAsOf": checked_at,
+                "sourceObservedAt": checked_at,
+                "syncRunId": sync_run_id,
                 "freshness": TradeDataFreshness(
                     balancesState="fresh",
-                    positionsState="unknown",
-                    ordersState="unknown",
+                    positionsState="fresh",
+                    ordersState="fresh",
                     balancesAsOf=checked_at,
+                    positionsAsOf=checked_at,
+                    ordersAsOf=checked_at,
                     maxAgeSeconds=self._settings.stale_after_seconds,
-                    staleReason="Kalshi account operations v1 normalizes balances only.",
                 ),
             }
         )

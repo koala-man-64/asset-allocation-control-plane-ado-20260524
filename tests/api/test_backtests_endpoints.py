@@ -1259,15 +1259,19 @@ async def test_get_policy_events_returns_paginated_payload(monkeypatch: pytest.M
 
     app = create_app()
     async with get_test_client(app) as client:
-        response = await client.get("/api/backtests/run-1/replay?limit=50&offset=0")
+        response = await client.get("/api/backtests/run-1/policy-events?limit=50&offset=0")
 
     assert response.status_code == 200
     body = response.json()
-    assert body["runId"] == "run-1"
-    assert body["events"][0]["source"] == "simulated"
-    assert body["events"][0]["eventType"] == "fill_assumption"
-    assert body["events"][0]["evidence"]["derivedFrom"] == "core.backtest_trades"
-    assert body["warnings"][0].startswith("Replay events are simulated")
+    assert body["total"] == 1
+    assert body["limit"] == 50
+    assert body["offset"] == 0
+    assert body["events"][0]["run_id"] == "run-1"
+    assert body["events"][0]["event_seq"] == 1
+    assert body["events"][0]["scope"] == "strategy"
+    assert body["events"][0]["policy_type"] == "rebalance"
+    assert body["events"][0]["decision"] == "applied"
+    assert body["events"][0]["reason_code"] == "scheduled"
 
 
 @pytest.mark.asyncio

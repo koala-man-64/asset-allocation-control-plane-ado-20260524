@@ -44,6 +44,10 @@ def _trade_order() -> TradeOrderPreviewRequest:
     )
 
 
+def _live_trade_order() -> TradeOrderPreviewRequest:
+    return _trade_order().model_copy(update={"environment": "live"})
+
+
 def _message_payload(*, description: str = "Daily rebalance finished.") -> CreateNotificationRequest:
     return CreateNotificationRequest(
         sourceRepo="asset-allocation-jobs",
@@ -94,6 +98,21 @@ def _trade_payload(*, expires_at: datetime | None = None) -> CreateNotificationR
             placeIdempotencyKey="place-idem-0000001",
             order=order,
         ),
+    )
+
+
+def _live_trade_payload() -> CreateNotificationRequest:
+    order = _live_trade_order()
+    return _trade_payload().model_copy(
+        update={
+            "tradeApproval": TradeApprovalPayload(
+                accountId="acct-paper",
+                previewId="preview-1",
+                orderHash=stable_hash(order.model_dump(mode="json")),
+                placeIdempotencyKey="place-idem-0000001",
+                order=order,
+            )
+        }
     )
 
 
@@ -422,6 +441,21 @@ def test_approve_releases_trade_and_token_is_one_time() -> None:
     with pytest.raises(NotificationError) as exc:
         service.decide(raw_token, NotificationDecisionRequest(decision="approve"))
     assert exc.value.status_code == 404
+
+
+def test_magic_link_approval_cannot_release_live_trade() -> None:
+    repo = FakeNotificationRepository()
+    delivery = FakeDeliveryClient()
+    trade_desk = FakeTradeDeskService()
+    service = _service(repo, delivery, trade_desk)
+
+    service.create_notification(_live_trade_payload(), actor="jobs-service")
+    blocked = service.decide(_token_from_delivery(delivery), NotificationDecisionRequest(decision="approve"))
+
+    assert blocked.decisionStatus == "approved"
+    assert blocked.executionStatus == "blocked"
+    assert blocked.executionMessage == "Magic-link approval cannot release live trades; use OIDC live release."
+    assert trade_desk.calls == []
 
 
 def test_approved_trade_blocked_by_trade_desk_gate_records_blocked_execution() -> None:

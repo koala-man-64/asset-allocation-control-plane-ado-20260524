@@ -104,6 +104,19 @@ class FakeAlpacaGateway:
         ]
 
     def list_orders(self, **kwargs: Any) -> list[dict[str, Any]]:
+        if kwargs.get("status") == "all":
+            return [
+                {
+                    "id": "alpaca-fill-1",
+                    "symbol": "MSFT",
+                    "side": "buy",
+                    "type": "limit",
+                    "qty": "2",
+                    "limit_price": "420",
+                    "status": "filled",
+                    "updated_at": "2026-05-10T13:45:00Z",
+                }
+            ]
         return [
             {
                 "id": "alpaca-order-1",
@@ -157,6 +170,54 @@ class FakeKalshiGateway:
         )
         return {"balance": 123_45, "portfolio_value": 234_56, "updated_ts": 1_700_000_000}
 
+    def list_positions(self, *, environment: str, subaccount: int, subject: str | None) -> dict[str, Any]:
+        self.calls.append(
+            {
+                "environment": environment,
+                "subaccount": subaccount,
+                "subject": subject,
+                "operation": "positions",
+            }
+        )
+        return {
+            "market_positions": [
+                {
+                    "ticker": "KXNYC-26MAY10-T75",
+                    "position_fp": "12",
+                    "market_exposure_dollars": "720",
+                    "last_updated_ts": 1_700_000_001,
+                }
+            ],
+            "event_positions": [],
+        }
+
+    def list_orders(self, *, environment: str, subaccount: int, subject: str | None, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(
+            {
+                "environment": environment,
+                "subaccount": subaccount,
+                "subject": subject,
+                "operation": "orders",
+            }
+        )
+        return {
+            "orders": [
+                {
+                    "order_id": "kalshi-order-1",
+                    "client_order_id": "client-1",
+                    "ticker": "KXNYC-26MAY10-T75",
+                    "side": "yes",
+                    "action": "buy",
+                    "type": "limit",
+                    "status": "resting",
+                    "initial_count_fp": "10",
+                    "yes_price_dollars": "0.58",
+                    "created_time": "2026-05-10T13:45:00Z",
+                    "last_update_time": "2026-05-10T13:46:00Z",
+                }
+            ]
+        }
+
 
 class FakeETradeGateway:
     def get_session_state(self, *, environment: str) -> dict[str, Any]:
@@ -186,6 +247,30 @@ class FakeETradeGateway:
         status: str | None,
     ) -> dict[str, Any] | None:
         return None
+
+    def list_transactions(
+        self,
+        *,
+        environment: str,
+        account_key: str,
+        subject: str | None,
+        start_date: str | None,
+        end_date: str | None,
+        count: int | None,
+    ) -> dict[str, Any] | None:
+        return {
+            "TransactionListResponse": {
+                "Transaction": [
+                    {
+                        "transactionId": "etrade-txn-1",
+                        "transactionType": "DIVIDEND",
+                        "transactionDate": "2026-05-10T13:45:00Z",
+                        "amount": "12.34",
+                        "description": "Dividend payment",
+                    }
+                ]
+            }
+        }
 
 
 def _service(
@@ -226,8 +311,10 @@ def test_alpaca_refresh_persists_connected_snapshot_positions_and_orders() -> No
     assert saved_account.openOrderCount == 1
     assert saved["positions"][0].symbol == "MSFT"
     assert saved["orders"][0].providerOrderId == "alpaca-order-1"
+    assert saved["activities"][0].providerEventId == "alpaca-activity-1"
     assert saved["activities"][0].providerActivityId == "alpaca-activity-1"
     assert saved["activities"][0].providerActivityType == "FILL"
+    assert saved["activities"][0].providerOrderId == "alpaca-order-1"
     assert saved["activities"][0].eventType == "fill"
 
 
@@ -263,6 +350,7 @@ def test_etrade_refresh_treats_no_open_orders_as_empty_order_set() -> None:
     assert saved_account.buyingPower == 75_000
     assert saved_account.equity == 50_000
     assert saved_account.freshness.ordersState == "fresh"
+    assert saved["activity"][0].eventType == "dividend"
 
 
 def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() -> None:
@@ -283,16 +371,17 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     outcome = service.refresh_account("kalshi-live-subaccount-0")
 
     assert outcome.status == "completed"
-    assert gateway.calls == [
-        {
-            "environment": "live",
-            "subaccount": 0,
-            "subject": "broker-account-refresh",
-        }
-    ]
+    assert gateway.calls[0] == {
+        "environment": "live",
+        "subaccount": 0,
+        "subject": "broker-account-refresh",
+    }
     saved = repo.saved[0]
-    assert "positions" not in saved
-    assert "orders" not in saved
+    assert saved["positions"][0].assetClass == "prediction_market"
+    assert saved["positions"][0].providerInstrumentId == "KXNYC-26MAY10-T75"
+    assert saved["orders"][0].providerOrderId == "kalshi-order-1"
+    assert saved["orders"][0].outcomeSide == "yes"
+    assert saved["activity"][0].eventType == "order"
     saved_account = saved["account"]
     assert saved_account.provider == "kalshi"
     assert saved_account.readiness == "ready"
@@ -300,9 +389,11 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     assert saved_account.buyingPower == 123.45
     assert saved_account.equity == 234.56
     assert saved_account.freshness.balancesState == "fresh"
-    assert saved_account.freshness.positionsState == "unknown"
-    assert saved_account.freshness.ordersState == "unknown"
+    assert saved_account.freshness.positionsState == "fresh"
+    assert saved_account.freshness.ordersState == "fresh"
     assert saved_account.capabilities.canReadAccount is True
+    assert saved_account.capabilities.canReadPositions is True
+    assert saved_account.capabilities.canReadOrders is True
     assert saved_account.capabilities.canPreview is False
     assert saved_account.capabilities.supportsEquities is False
 
@@ -321,13 +412,11 @@ def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:
     outcome = service.refresh_account("kalshi-paper-subaccount-0")
 
     assert outcome.status == "completed"
-    assert gateway.calls == [
-        {
-            "environment": "demo",
-            "subaccount": 0,
-            "subject": "broker-account-refresh",
-        }
-    ]
+    assert gateway.calls[0] == {
+        "environment": "demo",
+        "subaccount": 0,
+        "subject": "broker-account-refresh",
+    }
     saved_account = repo.saved[0]["account"]
     assert saved_account.provider == "kalshi"
     assert saved_account.environment == "paper"

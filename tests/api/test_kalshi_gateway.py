@@ -10,7 +10,7 @@ from api.service.settings import KalshiSettings
 
 def _settings_with_live_only() -> KalshiSettings:
     return KalshiSettings(
-        enabled=True,
+        trading_enabled=True,
         live_api_key_id="live-key",
         live_private_key_pem="live-private-key",
     )
@@ -18,7 +18,7 @@ def _settings_with_live_only() -> KalshiSettings:
 
 def test_gateway_resolves_environment_specific_credentials() -> None:
     settings = KalshiSettings(
-        enabled=True,
+        trading_enabled=True,
         demo_api_key_id="demo-key",
         demo_private_key_pem="demo-private-key",
         live_api_key_id="live-key",

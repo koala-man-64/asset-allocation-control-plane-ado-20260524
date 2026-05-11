@@ -58,6 +58,21 @@ def _account(*, readiness: str = "ready", freshness: TradeDataFreshness | None =
     )
 
 
+def _live_account(*, freshness: TradeDataFreshness | None = None) -> TradeAccountSummary:
+    account = _account(freshness=freshness)
+    return account.model_copy(
+        update={
+            "environment": "live",
+            "capabilities": account.capabilities.model_copy(
+                update={
+                    "canSubmitPaper": False,
+                    "canSubmitLive": True,
+                }
+            ),
+        }
+    )
+
+
 def _configuration(policy: BrokerTradingPolicy, *, version: int = 3) -> BrokerAccountConfiguration:
     return BrokerAccountConfiguration(
         accountId="acct-paper",
@@ -78,6 +93,8 @@ class FakeTradeDeskRepository:
         self.saved_orders = []
         self.saved_audit_events = []
         self.idempotency: dict[tuple[str, str], IdempotencyRecord] = {}
+        self.last_idempotency: IdempotencyRecord | None = None
+        self.idempotency_by_key: dict[tuple[str, str, str], IdempotencyRecord] = {}
 
     def get_account_record(self, account_id: str):
         if account_id != self.account.accountId:
@@ -102,7 +119,7 @@ class FakeTradeDeskRepository:
         )
 
     def get_idempotency(self, account_id: str, action: str, idempotency_key: str):
-        return self.idempotency.get((action, idempotency_key))
+        return self.idempotency_by_key.get((account_id, action, idempotency_key))
 
     def save_idempotency(
         self,
@@ -115,16 +132,25 @@ class FakeTradeDeskRepository:
         response_payload,
         provider_order_id: str | None,
     ):
-        self.idempotency[(action, idempotency_key)] = IdempotencyRecord(
-            requestHash=request_hash,
-            responsePayload=response_payload,
-        )
+        record = IdempotencyRecord(requestHash=request_hash, responsePayload=response_payload)
+        self.last_idempotency = record
+        self.idempotency_by_key[(account_id, action, idempotency_key)] = record
+        self.idempotency[(action, idempotency_key)] = record
 
     def save_audit_event(self, event):
         self.saved_audit_events.append(event)
 
     def get_order(self, account_id: str, order_id: str):
+        for saved in reversed(self.saved_orders):
+            if saved["order"].orderId == order_id:
+                return saved["order"]
         return self.saved_orders[-1]["order"] if self.saved_orders else None
+
+    def get_order_request_payload(self, account_id: str, order_id: str):
+        for saved in reversed(self.saved_orders):
+            if saved["order"].orderId == order_id:
+                return saved["request_payload"]
+        return {}
 
 
 class FakeConfigurationRepository:
@@ -188,6 +214,63 @@ def test_trade_desk_preview_returns_blocking_risk_checks_for_stale_data() -> Non
     assert response.blocked is True
     assert response.blockReason == "Balances are older than policy."
     assert any(check.code == "balancesState" and check.blocking for check in response.riskChecks)
+
+
+def test_trade_desk_preview_fails_closed_when_fresh_timestamp_exceeds_max_age() -> None:
+    stale_time = datetime(2026, 5, 10, 12, 0, tzinfo=timezone.utc)
+    account = _account(
+        freshness=TradeDataFreshness(
+            balancesState="fresh",
+            positionsState="fresh",
+            ordersState="fresh",
+            balancesAsOf=stale_time,
+            positionsAsOf=stale_time,
+            ordersAsOf=stale_time,
+            maxAgeSeconds=1,
+        )
+    )
+    service = TradeDeskService(FakeTradeDeskRepository(account), TradeDeskSettings())
+
+    response = service.preview_order(
+        "acct-paper",
+        TradeOrderPreviewRequest(
+            accountId="acct-paper",
+            environment="paper",
+            clientRequestId="client-stale-age",
+            symbol="MSFT",
+            side="buy",
+            orderType="market",
+            quantity=1,
+        ),
+        actor="desk@example.com",
+    )
+
+    assert response.blocked is True
+    assert {"balancesAsOf", "positionsAsOf", "ordersAsOf"}.issubset(_risk_codes(response.riskChecks))
+
+
+def test_trade_desk_preview_blocks_approval_links_when_global_kill_switch_is_active() -> None:
+    service = TradeDeskService(
+        FakeTradeDeskRepository(_account()),
+        TradeDeskSettings(global_kill_switch=True),
+    )
+
+    response = service.preview_order(
+        "acct-paper",
+        TradeOrderPreviewRequest(
+            accountId="acct-paper",
+            environment="paper",
+            clientRequestId="client-global-kill",
+            symbol="MSFT",
+            side="buy",
+            orderType="market",
+            quantity=1,
+        ),
+        actor="desk@example.com",
+    )
+
+    assert response.blocked is True
+    assert "global_kill_switch" in _risk_codes(response.riskChecks)
 
 
 def test_trade_desk_place_persists_and_replays_idempotent_response() -> None:
@@ -296,6 +379,106 @@ def test_trade_desk_place_records_ambiguous_alpaca_write_for_reconciliation() ->
     assert response.order.status == "unknown_reconcile_required"
     assert response.order.reconciliationRequired is True
     assert repo.idempotency[("place", payload.idempotencyKey)].responsePayload["reconciliationRequired"] is True
+
+
+def test_live_place_requires_separate_oidc_release_actor_and_roles() -> None:
+    repo = FakeTradeDeskRepository(_live_account())
+    service = TradeDeskService(
+        repo,
+        TradeDeskSettings(
+            live_kill_switch=False,
+            live_execution_enabled=True,
+            simulated_execution_enabled=True,
+            live_account_allowlist=["acct-paper"],
+        ),
+        confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
+        alpaca_gateway=FakeAlpacaGateway(),  # type: ignore[arg-type]
+    )
+    preview_payload = TradeOrderPreviewRequest(
+        accountId="acct-paper",
+        environment="live",
+        clientRequestId="client-live-preview",
+        symbol="MSFT",
+        side="buy",
+        orderType="market",
+        quantity=1,
+    )
+    preview = service.preview_order("acct-paper", preview_payload, actor="previewer@example.com")
+
+    blocked = service.place_order(
+        "acct-paper",
+        TradeOrderPlaceRequest(
+            **preview_payload.model_dump(mode="python"),
+            idempotencyKey="idem-000000000001",
+            previewId=preview.previewId,
+            confirmedAt=_now(),
+            orderHash=preview.orderHash,
+            confirmationToken=preview.confirmationToken,
+        ),
+        actor="previewer@example.com",
+        granted_roles=["AssetAllocation.TradeDesk.Live", "AssetAllocation.TradeConfirmation.Release"],
+    )
+    released = service.place_order(
+        "acct-paper",
+        TradeOrderPlaceRequest(
+            **preview_payload.model_dump(mode="python"),
+            idempotencyKey="idem-000000000002",
+            previewId=preview.previewId,
+            confirmedAt=_now(),
+            orderHash=preview.orderHash,
+            confirmationToken=preview.confirmationToken,
+        ),
+        actor="releaser@example.com",
+        granted_roles=["AssetAllocation.TradeDesk.Live", "AssetAllocation.TradeConfirmation.Release"],
+    )
+
+    assert preview.confirmationRequired is True
+    assert preview.confirmationToken is not None
+    assert blocked.submitted is False
+    assert "live_self_approval" in _risk_codes(blocked.order.riskChecks)
+    assert released.submitted is True
+
+
+def test_live_place_blocks_magic_link_release_even_with_roles() -> None:
+    repo = FakeTradeDeskRepository(_live_account())
+    service = TradeDeskService(
+        repo,
+        TradeDeskSettings(
+            live_kill_switch=False,
+            live_execution_enabled=True,
+            simulated_execution_enabled=True,
+            live_account_allowlist=["acct-paper"],
+        ),
+        confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
+        alpaca_gateway=FakeAlpacaGateway(),  # type: ignore[arg-type]
+    )
+    preview_payload = TradeOrderPreviewRequest(
+        accountId="acct-paper",
+        environment="live",
+        clientRequestId="client-live-preview",
+        symbol="MSFT",
+        side="buy",
+        orderType="market",
+        quantity=1,
+    )
+    preview = service.preview_order("acct-paper", preview_payload, actor="previewer@example.com")
+
+    response = service.place_order(
+        "acct-paper",
+        TradeOrderPlaceRequest(
+            **preview_payload.model_dump(mode="python"),
+            idempotencyKey="idem-000000000001",
+            previewId=preview.previewId,
+            confirmedAt=_now(),
+            orderHash=preview.orderHash,
+            confirmationToken=preview.confirmationToken,
+        ),
+        actor="magic-link:token-1",
+        granted_roles=["AssetAllocation.TradeDesk.Live", "AssetAllocation.TradeConfirmation.Release"],
+    )
+
+    assert response.submitted is False
+    assert "live_oidc_required" in _risk_codes(response.order.riskChecks)
 
 
 def test_trade_desk_place_blocks_when_confirmation_policy_is_not_satisfied() -> None:

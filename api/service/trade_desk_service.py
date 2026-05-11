@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from asset_allocation_contracts.broker_accounts import BrokerAccountConfiguration, BrokerTradingPolicy
@@ -28,6 +29,16 @@ from core.broker_account_configuration_repository import BrokerAccountConfigurat
 from core.trade_desk_repository import TradeDeskRepository, new_trade_id, stable_hash, utc_now
 
 _TERMINAL_STATUSES = {"filled", "cancelled", "rejected", "expired"}
+
+
+def _as_mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _aware_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class _NoopBrokerAccountConfigurationRepository:
@@ -96,11 +107,15 @@ class TradeDeskService:
         except LookupError as exc:
             raise TradeDeskError(404, str(exc)) from exc
 
-    def list_activities(self, account_id: str) -> TradeBlotterResponse:
+    def list_activity(self, account_id: str, *, days: int = 90) -> TradeBlotterResponse:
         try:
-            return self._repo.list_activities(account_id)
+            since = utc_now() - timedelta(days=max(1, min(int(days), 366)))
+            return self._repo.list_activity(account_id, since=since)
         except LookupError as exc:
             raise TradeDeskError(404, str(exc)) from exc
+
+    def list_activities(self, account_id: str) -> TradeBlotterResponse:
+        return self.list_activity(account_id)
 
     def preview_order(
         self,
@@ -122,7 +137,7 @@ class TradeDeskService:
         preview_id = new_trade_id("preview")
         order_hash = self._order_hash(payload)
         policy_version = configuration.configurationVersion if configuration is not None else None
-        confirmation_required = bool(
+        confirmation_required = payload.environment == "live" or bool(
             configuration and configuration.effectivePolicy.requireOrderConfirmation
         )
         confirmation_token = (
@@ -165,7 +180,14 @@ class TradeDeskService:
         )
         self._repo.save_order(
             order,
-            request_payload=payload.model_dump(mode="json"),
+            request_payload={
+                **payload.model_dump(mode="json"),
+                "approval": {
+                    "previewActor": actor,
+                    "previewedAt": now.isoformat(),
+                    "approvalMode": "oidc" if actor else "unknown",
+                },
+            },
             response_payload=response.model_dump(mode="json"),
             request_hash=stable_hash(payload.model_dump(mode="json")),
         )
@@ -219,7 +241,7 @@ class TradeDeskService:
         configuration = self._configuration(account_id)
         checks = self._risk_checks(record.account, payload, configuration=configuration)
         policy_version = configuration.configurationVersion if configuration is not None else None
-        confirmation_required = bool(
+        confirmation_required = payload.environment == "live" or bool(
             configuration and configuration.effectivePolicy.requireOrderConfirmation
         )
         order_hash = self._order_hash(payload)
@@ -237,6 +259,14 @@ class TradeDeskService:
         )
         if confirmation_check is not None:
             checks.append(confirmation_check)
+        checks.extend(
+            self._live_submit_checks(
+                account_id=account_id,
+                payload=payload,
+                actor=actor,
+                granted_roles=granted_roles or [],
+            )
+        )
         gate_check = self._execution_gate_check(record.account.accountId, record.account.provider, payload.environment)
         if gate_check is not None:
             checks.append(gate_check)
@@ -373,6 +403,13 @@ class TradeDeskService:
                     f"Order is already {existing_order.status} and cannot be cancelled.",
                 )
             )
+        checks.extend(
+            self._live_cancel_checks(
+                existing_order=existing_order,
+                actor=actor,
+                granted_roles=granted_roles or [],
+            )
+        )
         if record.account.provider == "alpaca" and not existing_order.providerOrderId:
             checks.append(
                 self._fail_check(
@@ -499,6 +536,9 @@ class TradeDeskService:
             )
         if account.killSwitchActive:
             checks.append(self._fail_check("account_kill_switch", "Account kill switch", "Account kill switch is active."))
+        preview_gate_check = self._preview_gate_check(account.accountId, account.provider, payload.environment)
+        if preview_gate_check is not None:
+            checks.append(preview_gate_check)
         if not account.capabilities.canPreview:
             checks.append(self._fail_check("preview_capability", "Preview capability", "Account cannot preview orders."))
         if payload.environment == "paper" and not account.capabilities.canSubmitPaper:
@@ -586,7 +626,43 @@ class TradeDeskService:
                         freshness.staleReason or f"{label} is {state}; refresh before submitting orders.",
                     )
                 )
+                continue
+            timestamp_name = {
+                "balancesState": "balancesAsOf",
+                "positionsState": "positionsAsOf",
+                "ordersState": "ordersAsOf",
+            }[field_name]
+            as_of = getattr(freshness, timestamp_name)
+            if as_of is None:
+                checks.append(
+                    self._fail_check(
+                        timestamp_name,
+                        label,
+                        f"{label} timestamp is unknown; refresh before submitting orders.",
+                    )
+                )
+                continue
+            max_age_seconds = int(freshness.maxAgeSeconds or self._settings.data_max_age_seconds)
+            if utc_now() - _aware_utc(as_of) > timedelta(seconds=max_age_seconds):
+                checks.append(
+                    self._fail_check(
+                        timestamp_name,
+                        label,
+                        f"{label} is older than {max_age_seconds} seconds; refresh before submitting orders.",
+                    )
+                )
         return checks
+
+    def _preview_gate_check(self, account_id: str, provider: str, environment: str) -> TradeRiskCheck | None:
+        if self._settings.global_kill_switch:
+            return self._fail_check("global_kill_switch", "Global kill switch", "Global trade desk kill switch is active.")
+        if provider in set(self._settings.provider_kill_switches):
+            return self._fail_check("provider_kill_switch", "Provider kill switch", f"{provider} trading is disabled.")
+        if account_id in set(self._settings.account_kill_switches):
+            return self._fail_check("account_kill_switch", "Account kill switch", "Account kill switch is active.")
+        if environment == "live" and self._settings.live_kill_switch:
+            return self._fail_check("live_kill_switch", "Live kill switch", "Live trading kill switch is active.")
+        return None
 
     def _execution_gate_check(self, account_id: str, provider: str, environment: str) -> TradeRiskCheck | None:
         if self._settings.global_kill_switch:
@@ -622,6 +698,110 @@ class TradeDeskService:
             )
         return None
 
+    def _live_submit_checks(
+        self,
+        *,
+        account_id: str,
+        payload: TradeOrderPlaceRequest,
+        actor: str | None,
+        granted_roles: list[str],
+    ) -> list[TradeRiskCheck]:
+        if payload.environment != "live":
+            return []
+        checks = self._live_identity_and_role_checks(
+            actor=actor,
+            granted_roles=granted_roles,
+            action_label="Live submit approval",
+        )
+        preview_payload = (
+            self._repo.get_order_request_payload(account_id, payload.previewId)
+            if hasattr(self._repo, "get_order_request_payload")
+            else {}
+        )
+        preview_actor = str((_as_mapping(preview_payload.get("approval")).get("previewActor") if preview_payload else "") or "").strip()
+        if not preview_actor:
+            checks.append(
+                self._fail_check(
+                    "live_preview_actor_required",
+                    "Live preview approval separation",
+                    "Live orders require a recorded OIDC preview actor; re-preview before submitting.",
+                )
+            )
+        elif actor and preview_actor == actor:
+            checks.append(
+                self._fail_check(
+                    "live_self_approval",
+                    "Live approval separation",
+                    "Live orders require a different OIDC actor to release the preview.",
+                )
+            )
+        if not payload.confirmationToken:
+            checks.append(
+                self._fail_check(
+                    "live_confirmation_token_required",
+                    "Live confirmation token",
+                    "Live orders require a confirmation token from the approved preview.",
+                )
+            )
+        else:
+            expected_token = self._confirmation_token(payload.previewId, self._order_hash(payload), payload.policyVersion)
+            if payload.confirmationToken != expected_token:
+                checks.append(
+                    self._fail_check(
+                        "live_confirmation_token_stale",
+                        "Live confirmation token",
+                        "Live confirmation token is missing or stale; re-preview before submitting.",
+                    )
+                )
+        return checks
+
+    def _live_cancel_checks(
+        self,
+        *,
+        existing_order: TradeOrder,
+        actor: str | None,
+        granted_roles: list[str],
+    ) -> list[TradeRiskCheck]:
+        if existing_order.environment != "live":
+            return []
+        return self._live_identity_and_role_checks(
+            actor=actor,
+            granted_roles=granted_roles,
+            action_label="Live cancel approval",
+        )
+
+    def _live_identity_and_role_checks(
+        self,
+        *,
+        actor: str | None,
+        granted_roles: list[str],
+        action_label: str,
+    ) -> list[TradeRiskCheck]:
+        checks: list[TradeRiskCheck] = []
+        if not actor or actor.startswith("magic-link:"):
+            checks.append(
+                self._fail_check(
+                    "live_oidc_required",
+                    action_label,
+                    "Live writes require an authenticated OIDC actor; magic-link approval cannot release live trades.",
+                )
+            )
+        granted = set(granted_roles)
+        missing_roles = [
+            role
+            for role in [*self._settings.live_required_roles, *self._confirmation_release_required_roles]
+            if role not in granted
+        ]
+        if missing_roles:
+            checks.append(
+                self._fail_check(
+                    "live_release_roles",
+                    action_label,
+                    f"Missing required live release roles: {', '.join(missing_roles)}.",
+                )
+            )
+        return checks
+
     def _build_order(
         self,
         *,
@@ -647,6 +827,9 @@ class TradeDeskService:
             orderType=payload.orderType,
             timeInForce=payload.timeInForce,
             assetClass=payload.assetClass,
+            providerInstrumentId=payload.providerInstrumentId,
+            instrumentName=payload.instrumentName,
+            outcomeSide=payload.outcomeSide,
             clientRequestId=payload.clientRequestId,
             idempotencyKey=getattr(payload, "idempotencyKey", None),
             providerOrderId=provider_order_id,
@@ -884,6 +1067,9 @@ class TradeDeskService:
                 "orderType": payload.orderType,
                 "timeInForce": payload.timeInForce,
                 "assetClass": payload.assetClass,
+                "providerInstrumentId": payload.providerInstrumentId,
+                "instrumentName": payload.instrumentName,
+                "outcomeSide": payload.outcomeSide,
                 "quantity": payload.quantity,
                 "notional": payload.notional,
                 "limitPrice": payload.limitPrice,

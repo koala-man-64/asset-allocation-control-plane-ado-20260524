@@ -108,8 +108,8 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
     )
     monkeypatch.setattr(
         TradeDeskService,
-        "list_activities",
-        lambda self, account_id: TradeBlotterResponse(
+        "list_activity",
+        lambda self, account_id, days=90: TradeBlotterResponse(
             accountId=account_id,
             rows=[
                 TradeBlotterRow(
@@ -119,12 +119,14 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
                     environment="paper",
                     eventType="fill",
                     occurredAt=_now(),
+                    providerEventId="provider-fill-1",
                     providerActivityId="act-1",
                     providerActivityType="FILL",
                     symbol="MSFT",
                     side="buy",
                     status="filled",
                     quantity=1,
+                    price=100,
                 )
             ],
             generatedAt=_now(),
@@ -138,6 +140,7 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
         positions = await client.get("/api/trade-accounts/acct-paper/positions")
         orders = await client.get("/api/trade-accounts/acct-paper/orders")
         history = await client.get("/api/trade-accounts/acct-paper/history")
+        activity = await client.get("/api/trade-accounts/acct-paper/activity")
         activities = await client.get("/api/trade-accounts/acct-paper/activities")
 
     assert accounts.status_code == 200
@@ -146,6 +149,8 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
     assert positions.json()["positions"][0]["symbol"] == "MSFT"
     assert orders.json()["orders"][0]["status"] == "accepted"
     assert history.json()["orders"][0]["status"] == "filled"
+    assert activity.status_code == 200
+    assert activity.json()["rows"][0]["eventType"] == "fill"
     assert activities.status_code == 200
     assert activities.json()["rows"][0]["providerActivityId"] == "act-1"
 

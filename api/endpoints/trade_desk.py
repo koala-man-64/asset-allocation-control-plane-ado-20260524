@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
@@ -135,16 +135,33 @@ async def get_trade_history(
         raise
 
 
+@router.get("/trade-accounts/{account_id}/activity", response_model=TradeBlotterResponse)
+async def get_trade_activity(
+    account_id: str,
+    request: Request,
+    response: Response,
+    days: int = Query(default=90, ge=1, le=366),
+    _auth_context: AuthContext = Depends(require_trade_desk_read_access),
+) -> TradeBlotterResponse:
+    _set_no_store(response)
+    try:
+        return _service(request).list_activity(account_id, days=days)
+    except TradeDeskError as exc:
+        _handle_trade_desk_error(exc)
+        raise
+
+
 @router.get("/trade-accounts/{account_id}/activities", response_model=TradeBlotterResponse)
 async def get_trade_activities(
     account_id: str,
     request: Request,
     response: Response,
+    days: int = Query(default=90, ge=1, le=366),
     _auth_context: AuthContext = Depends(require_trade_desk_read_access),
 ) -> TradeBlotterResponse:
     _set_no_store(response)
     try:
-        return _service(request).list_activities(account_id)
+        return _service(request).list_activity(account_id, days=days)
     except TradeDeskError as exc:
         _handle_trade_desk_error(exc)
         raise
