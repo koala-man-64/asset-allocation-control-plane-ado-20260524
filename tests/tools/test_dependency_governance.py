@@ -42,7 +42,7 @@ def test_get_exact_requires_dist_version_accepts_parenthesized_metadata_pin() ->
     metadata_text = "\n".join(
         [
             "Metadata-Version: 2.4",
-            "Requires-Dist: asset-allocation-contracts (==3.7.0)",
+            "Requires-Dist: asset-allocation-contracts (==3.9.1)",
         ]
     )
 
@@ -51,7 +51,7 @@ def test_get_exact_requires_dist_version_accepts_parenthesized_metadata_pin() ->
         "asset-allocation-contracts",
     )
 
-    assert version == "3.7.0"
+    assert version == "3.9.1"
 
 
 def test_build_allowed_pip_check_lines_accepts_parenthesized_runtime_requirement(monkeypatch) -> None:
@@ -60,13 +60,13 @@ def test_build_allowed_pip_check_lines_accepts_parenthesized_runtime_requirement
     def version(package_name: str) -> str:
         versions = {
             "asset-allocation-contracts": "3.10.0",
-            "asset-allocation-runtime-common": "3.4.5",
+            "asset-allocation-runtime-common": "3.4.6",
         }
         return versions[package_name]
 
     def requires(package_name: str) -> list[str]:
         assert package_name == "asset-allocation-runtime-common"
-        return ["asset-allocation-contracts (==3.7.0)"]
+        return ["asset-allocation-contracts (==3.9.1)"]
 
     monkeypatch.setattr(dependency_governance.importlib.metadata, "version", version)
     monkeypatch.setattr(dependency_governance.importlib.metadata, "requires", requires)
@@ -74,13 +74,13 @@ def test_build_allowed_pip_check_lines_accepts_parenthesized_runtime_requirement
     allowed_lines = dependency_governance.build_allowed_pip_check_lines(
         {
             "asset-allocation-contracts": "asset-allocation-contracts==3.10.0",
-            "asset-allocation-runtime-common": "asset-allocation-runtime-common==3.4.5",
+            "asset-allocation-runtime-common": "asset-allocation-runtime-common==3.4.6",
         }
     )
 
     assert allowed_lines == {
-        "asset-allocation-runtime-common 3.4.5 has requirement "
-        "asset-allocation-contracts==3.7.0, "
+        "asset-allocation-runtime-common 3.4.6 has requirement "
+        "asset-allocation-contracts==3.9.1, "
         "but you have asset-allocation-contracts 3.10.0."
     }
 
@@ -108,9 +108,9 @@ def test_validate_shared_dependency_compatibility_can_allow_newer_contracts() ->
     incompatibility = dependency_governance.validate_shared_dependency_compatibility(
         {
             "asset-allocation-contracts": "3.10.0",
-            "asset-allocation-runtime-common": "3.4.5",
+            "asset-allocation-runtime-common": "3.4.6",
         },
-        "Requires-Dist: asset-allocation-contracts==3.7.0\n",
+        "Requires-Dist: asset-allocation-contracts==3.9.1\n",
         allow_newer_contracts=True,
     )
 

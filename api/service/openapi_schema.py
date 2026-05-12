@@ -9,6 +9,7 @@ _SCHEMA_ALIAS_ORDER: tuple[tuple[str, str], ...] = (
     ("StrategyConfig", "StrategyConfig-Output"),
     ("UniverseDefinitionOutput", "UniverseDefinition-Output"),
     ("UniverseDefinition", "UniverseDefinition-Output"),
+    ("api__openapi_models__UniversePreviewResponse", "UniversePreviewResponse"),
     ("api__endpoints__strategies__UniversePreviewResponse", "UniversePreviewResponse"),
     ("asset_allocation_contracts__strategy__UniversePreviewResponse", "UniversePreviewResponse"),
     (

@@ -15,6 +15,7 @@ from core.strategy_engine.universe import (
     _normalize_universe_definition,
     _publicize_universe_definition,
 )
+from core.strategy_risk_profile_repository import StrategyRiskProfileRepository
 from core.strategy_repository import StrategyRepository
 from core.universe_repository import UniverseRepository
 
@@ -65,6 +66,15 @@ def _normalize_strategy_config(dsn: str, config: Any) -> dict[str, Any]:
     if universe_payload is not None:
         normalized_universe = _normalize_universe_definition(universe_payload)
         payload["universe"] = normalized_universe.model_dump(exclude_none=True)
+    risk_profile_name = str(payload.get("riskProfileName") or "").strip() or None
+    if risk_profile_name:
+        risk_profile_repo = StrategyRiskProfileRepository(dsn)
+        risk_profile = risk_profile_repo.get_strategy_risk_profile(risk_profile_name)
+        if not risk_profile:
+            raise ValueError(f"Strategy risk profile '{risk_profile_name}' not found.")
+        risk_profile_config = dict(risk_profile.get("config") or {})
+        payload["riskProfileName"] = risk_profile_name
+        payload["positionPolicy"] = dict(risk_profile_config.get("positionPolicy") or {})
     normalized = StrategyConfig.model_validate(payload)
     universe_ref = normalized.componentRefs.universe if normalized.componentRefs else None
     universe_name = normalized.universeConfigName or (universe_ref.name if universe_ref else None)

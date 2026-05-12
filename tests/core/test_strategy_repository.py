@@ -427,3 +427,88 @@ def test_save_strategy_resolves_component_refs_and_dual_writes_legacy_fields(mon
     assert persisted["exitRuleSetName"] == "rank-decay"
     assert persisted["rebalancePolicy"]["cadence"] == "monthly"
     assert persisted["exits"][0]["type"] == "rank_decay"
+
+
+def test_save_strategy_pins_risk_profile_revision(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_results=[
+            ("quality-ranking", 4, "Ranking", {"universeConfigName": "large-cap-quality"}),
+            ("large-cap-quality", 9, "Universe", {"source": "postgres_gold"}),
+            (3,),
+            (6,),
+        ]
+    )
+
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    repo.save_strategy(
+        name="momentum",
+        config={
+            "universeConfigName": "large-cap-quality",
+            "rankingSchemaName": "quality-ranking",
+            "riskProfileName": "balanced",
+            "positionPolicy": {
+                "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
+                "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
+                "maxOpenPositions": 20,
+            },
+        },
+        strategy_type="configured",
+        description="Monthly momentum",
+    )
+
+    revision_sql, revision_params = cursor.execute_calls[-1]
+    assert "INSERT INTO core.strategy_revisions" in revision_sql
+    assert revision_params is not None
+    assert revision_params[4] == "quality-ranking"
+    assert revision_params[5] == 4
+    assert revision_params[6] == "large-cap-quality"
+    assert revision_params[7] == 9
+    assert revision_params[8] == "balanced"
+    assert revision_params[9] == 3
+
+
+def test_get_strategy_revision_reads_risk_profile_pins(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_result=(
+            "momentum",
+            7,
+            "Monthly momentum",
+            {"rebalance": "monthly", "riskProfileName": "balanced"},
+            "quality-ranking",
+            4,
+            "large-cap-quality",
+            9,
+            "balanced",
+            3,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "published",
+            "hash-1",
+            "2026-04-26T00:00:00Z",
+            "2026-04-26T00:00:00Z",
+        )
+    )
+
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    result = repo.get_strategy_revision("momentum")
+
+    assert result is not None
+    assert result["risk_profile_name"] == "balanced"
+    assert result["risk_profile_version"] == 3
+    assert result["config"]["riskProfileName"] == "balanced"

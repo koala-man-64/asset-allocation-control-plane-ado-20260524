@@ -20122,6 +20122,202 @@
         "title": "StrategyRiskPolicy",
         "type": "object"
       },
+      "StrategyRiskProfileConfig-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "positionPolicy": {
+            "$ref": "#/components/schemas/StrategyPositionPolicy"
+          },
+          "presetClass": {
+            "enum": [
+              "conservative",
+              "balanced",
+              "aggressive"
+            ],
+            "title": "Presetclass",
+            "type": "string"
+          }
+        },
+        "required": [
+          "presetClass",
+          "positionPolicy"
+        ],
+        "title": "StrategyRiskProfileConfig",
+        "type": "object"
+      },
+      "StrategyRiskProfileConfig-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "positionPolicy": {
+            "$ref": "#/components/schemas/StrategyPositionPolicy"
+          },
+          "presetClass": {
+            "enum": [
+              "conservative",
+              "balanced",
+              "aggressive"
+            ],
+            "title": "Presetclass",
+            "type": "string"
+          }
+        },
+        "required": [
+          "presetClass",
+          "positionPolicy"
+        ],
+        "title": "StrategyRiskProfileConfig",
+        "type": "object"
+      },
+      "StrategyRiskProfileDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/StrategyRiskProfileConfig-Output"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "isSystem": {
+            "default": false,
+            "title": "Issystem",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "presetClass": {
+            "enum": [
+              "conservative",
+              "balanced",
+              "aggressive"
+            ],
+            "title": "Presetclass",
+            "type": "string"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "usageCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Usagecount",
+            "type": "integer"
+          },
+          "version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "presetClass",
+          "config"
+        ],
+        "title": "StrategyRiskProfileDetail",
+        "type": "object"
+      },
+      "StrategyRiskProfileSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "isSystem": {
+            "default": false,
+            "title": "Issystem",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "presetClass": {
+            "enum": [
+              "conservative",
+              "balanced",
+              "aggressive"
+            ],
+            "title": "Presetclass",
+            "type": "string"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "usageCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Usagecount",
+            "type": "integer"
+          },
+          "version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "presetClass"
+        ],
+        "title": "StrategyRiskProfileSummary",
+        "type": "object"
+      },
+      "StrategyRiskProfileUpsertRequest": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/StrategyRiskProfileConfig-Input"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "config"
+        ],
+        "title": "StrategyRiskProfileUpsertRequest",
+        "type": "object"
+      },
       "StrategyRiskReentryPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -27446,27 +27642,9 @@
         "type": "object"
       },
       "UniversePreviewResponse": {
-        "additionalProperties": false,
         "properties": {
           "fieldsUsed": {
             "items": {
-              "enum": [
-                "market.close",
-                "security.is_active",
-                "security.sector",
-                "security.delisted_at",
-                "market.trade_date",
-                "market.timestamp",
-                "returns.return_20d",
-                "returns.return_126d",
-                "quality.piotroski_f_score",
-                "earnings.surprise_pct",
-                "security.market_cap",
-                "market.dollar_volume_20d",
-                "security.primary_listing",
-                "security.country",
-                "security.is_price_liquidity_eligible"
-              ],
               "type": "string"
             },
             "title": "Fieldsused",
@@ -27480,13 +27658,10 @@
             "type": "array"
           },
           "source": {
-            "const": "postgres_gold",
-            "default": "postgres_gold",
             "title": "Source",
             "type": "string"
           },
           "symbolCount": {
-            "minimum": 0.0,
             "title": "Symbolcount",
             "type": "integer"
           },
@@ -27499,7 +27674,10 @@
           }
         },
         "required": [
-          "symbolCount"
+          "source",
+          "symbolCount",
+          "sampleSymbols",
+          "fieldsUsed"
         ],
         "title": "UniversePreviewResponse",
         "type": "object"
@@ -27710,47 +27888,6 @@
           }
         },
         "title": "UniversePreviewRequest",
-        "type": "object"
-      },
-      "api__openapi_models__UniversePreviewResponse": {
-        "properties": {
-          "fieldsUsed": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Fieldsused",
-            "type": "array"
-          },
-          "sampleSymbols": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Samplesymbols",
-            "type": "array"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          },
-          "symbolCount": {
-            "title": "Symbolcount",
-            "type": "integer"
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Warnings",
-            "type": "array"
-          }
-        },
-        "required": [
-          "source",
-          "symbolCount",
-          "sampleSymbols",
-          "fieldsUsed"
-        ],
-        "title": "UniversePreviewResponse",
         "type": "object"
       },
       "asset_allocation_contracts__ranking__RankingPreviewResponse": {
@@ -34673,6 +34810,137 @@
           }
         },
         "summary": "Record Strategy Publication Reconcile Signal Route",
+        "tags": [
+          "Internal"
+        ]
+      }
+    },
+    "/api/internal/strategy-risk-profiles": {
+      "get": {
+        "operationId": "list_strategy_risk_profiles_api_internal_strategy_risk_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Strategy Risk Profiles Api Internal Strategy Risk Profiles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Strategy Risk Profiles",
+        "tags": [
+          "Internal"
+        ]
+      }
+    },
+    "/api/internal/strategy-risk-profiles/{name}": {
+      "get": {
+        "operationId": "get_strategy_risk_profile_api_internal_strategy_risk_profiles__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Strategy Risk Profile Api Internal Strategy Risk Profiles  Name  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Strategy Risk Profile",
+        "tags": [
+          "Internal"
+        ]
+      }
+    },
+    "/api/internal/strategy-risk-profiles/{name}/revision": {
+      "get": {
+        "operationId": "get_strategy_risk_profile_revision_api_internal_strategy_risk_profiles__name__revision_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Strategy Risk Profile Revision Api Internal Strategy Risk Profiles  Name  Revision Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Strategy Risk Profile Revision",
         "tags": [
           "Internal"
         ]
@@ -45094,7 +45362,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/api__openapi_models__UniversePreviewResponse"
+                  "$ref": "#/components/schemas/UniversePreviewResponse"
                 }
               }
             },
@@ -45245,6 +45513,160 @@
         "summary": "Get Strategy Detail",
         "tags": [
           "Strategies"
+        ]
+      }
+    },
+    "/api/strategy-risk-profiles/": {
+      "get": {
+        "operationId": "list_strategy_risk_profiles_api_strategy_risk_profiles__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StrategyRiskProfileSummary"
+                  },
+                  "title": "Response List Strategy Risk Profiles Api Strategy Risk Profiles  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Strategy Risk Profiles",
+        "tags": [
+          "Strategy Risk Profiles"
+        ]
+      },
+      "post": {
+        "operationId": "save_strategy_risk_profile_api_strategy_risk_profiles__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrategyRiskProfileUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Strategy Risk Profile Api Strategy Risk Profiles  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Strategy Risk Profile",
+        "tags": [
+          "Strategy Risk Profiles"
+        ]
+      }
+    },
+    "/api/strategy-risk-profiles/{name}": {
+      "delete": {
+        "operationId": "delete_strategy_risk_profile_api_strategy_risk_profiles__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Delete Strategy Risk Profile Api Strategy Risk Profiles  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Strategy Risk Profile",
+        "tags": [
+          "Strategy Risk Profiles"
+        ]
+      }
+    },
+    "/api/strategy-risk-profiles/{name}/detail": {
+      "get": {
+        "operationId": "get_strategy_risk_profile_detail_api_strategy_risk_profiles__name__detail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyRiskProfileDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Strategy Risk Profile Detail",
+        "tags": [
+          "Strategy Risk Profiles"
         ]
       }
     },
@@ -48581,7 +49003,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/api__openapi_models__UniversePreviewResponse"
+                  "$ref": "#/components/schemas/UniversePreviewResponse"
                 }
               }
             },

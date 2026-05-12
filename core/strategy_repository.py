@@ -360,6 +360,17 @@ class StrategyRepository:
                             else []
                         )
 
+                    risk_profile_name = str(normalized_config.get("riskProfileName") or "").strip() or None
+                    risk_profile_version: int | None = None
+                    if risk_profile_name:
+                        cur.execute(
+                            "SELECT version FROM core.strategy_risk_profiles WHERE name = %s",
+                            (risk_profile_name,),
+                        )
+                        risk_profile_row = cur.fetchone()
+                        if risk_profile_row:
+                            risk_profile_version = int(risk_profile_row[0])
+
                     config_hash = _stable_config_hash(normalized_config)
                     cur.execute(
                         f"""
@@ -397,6 +408,8 @@ class StrategyRepository:
                             ranking_schema_version,
                             universe_name,
                             universe_version,
+                            risk_profile_name,
+                            risk_profile_version,
                             regime_policy_name,
                             regime_policy_version,
                             risk_policy_name,
@@ -413,7 +426,7 @@ class StrategyRepository:
                         VALUES (
                             %s, %s, %s, %s, %s, %s, %s, %s,
                             %s, %s, %s, %s, %s, %s, %s, %s,
-                            'published', %s, NOW(), NOW()
+                            %s, %s, 'published', %s, NOW(), NOW()
                         )
                         """,
                         (
@@ -425,6 +438,8 @@ class StrategyRepository:
                             ranking_schema_version,
                             universe_name,
                             universe_version,
+                            risk_profile_name,
+                            risk_profile_version,
                             regime_policy_name,
                             regime_policy_version,
                             risk_policy_name,
@@ -501,6 +516,8 @@ class StrategyRepository:
                                 ranking_schema_version,
                                 universe_name,
                                 universe_version,
+                                risk_profile_name,
+                                risk_profile_version,
                                 regime_policy_name,
                                 regime_policy_version,
                                 risk_policy_name,
@@ -532,6 +549,8 @@ class StrategyRepository:
                                 ranking_schema_version,
                                 universe_name,
                                 universe_version,
+                                risk_profile_name,
+                                risk_profile_version,
                                 regime_policy_name,
                                 regime_policy_version,
                                 risk_policy_name,
@@ -561,6 +580,8 @@ class StrategyRepository:
                         "ranking_schema_version",
                         "universe_name",
                         "universe_version",
+                        "risk_profile_name",
+                        "risk_profile_version",
                         "regime_policy_name",
                         "regime_policy_version",
                         "risk_policy_name",

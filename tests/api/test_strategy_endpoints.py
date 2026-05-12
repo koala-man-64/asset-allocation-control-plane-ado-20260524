@@ -4,6 +4,7 @@ import pytest
 
 from api.endpoints import strategies as strategy_endpoints
 from api.service.app import create_app
+from core.strategy_risk_profile_repository import StrategyRiskProfileRepository
 from core.strategy_repository import StrategyRepository
 from core.universe_repository import UniverseRepository
 from tests.api._client import get_test_client
@@ -76,6 +77,114 @@ async def test_save_strategy_persists_universe_reference(monkeypatch: pytest.Mon
     assert captured["strategy_type"] == "configured"
     assert captured["description"] == "Structured universe strategy"
     assert captured["config"] == payload["config"]
+
+
+@pytest.mark.asyncio
+async def test_save_strategy_injects_risk_profile_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    captured: dict[str, object] = {}
+
+    def fake_save(self, *, name, config, strategy_type="configured", description=""):  # type: ignore[no-untyped-def]
+        captured.update(
+            {
+                "name": name,
+                "config": config,
+                "strategy_type": strategy_type,
+                "description": description,
+            }
+        )
+
+    monkeypatch.setattr(StrategyRepository, "save_strategy", fake_save)
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {"name": name, "config": _sample_universe_payload()},
+    )
+    monkeypatch.setattr(
+        StrategyRiskProfileRepository,
+        "get_strategy_risk_profile",
+        lambda self, name: {
+            "name": name,
+            "description": "System preset",
+            "presetClass": "balanced",
+            "version": 1,
+            "isSystem": True,
+            "config": {
+                "presetClass": "balanced",
+                "positionPolicy": {
+                    "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
+                    "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
+                    "maxOpenPositions": 20,
+                },
+            },
+            "usageCount": 4,
+        },
+    )
+
+    payload = {
+        "name": "mom-spy-res",
+        "type": "configured",
+        "description": "Structured universe strategy",
+        "config": {
+            "universeConfigName": "large-cap-quality",
+            "rebalance": "weekly",
+            "longOnly": True,
+            "topN": 20,
+            "lookbackWindow": 63,
+            "holdingPeriod": 21,
+            "costModel": "default",
+            "riskProfileName": "balanced",
+            "intrabarConflictPolicy": "stop_first",
+            "exits": [],
+        },
+    }
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/", json=payload)
+
+    assert response.status_code == 200
+    saved_config = captured["config"]
+    assert isinstance(saved_config, dict)
+    assert saved_config["riskProfileName"] == "balanced"
+    assert saved_config["positionPolicy"]["maxOpenPositions"] == 20
+
+
+@pytest.mark.asyncio
+async def test_save_strategy_rejects_unknown_risk_profile_reference(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {"name": name, "config": _sample_universe_payload()},
+    )
+    monkeypatch.setattr(StrategyRiskProfileRepository, "get_strategy_risk_profile", lambda self, name: None)
+
+    payload = {
+        "name": "mom-spy-res",
+        "type": "configured",
+        "description": "Structured universe strategy",
+        "config": {
+            "universeConfigName": "large-cap-quality",
+            "rebalance": "weekly",
+            "longOnly": True,
+            "topN": 20,
+            "lookbackWindow": 63,
+            "holdingPeriod": 21,
+            "costModel": "default",
+            "riskProfileName": "missing-profile",
+            "intrabarConflictPolicy": "stop_first",
+            "exits": [],
+        },
+    }
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/", json=payload)
+
+    assert response.status_code == 400
+    assert "Strategy risk profile 'missing-profile' not found." in response.text
 
 
 @pytest.mark.asyncio

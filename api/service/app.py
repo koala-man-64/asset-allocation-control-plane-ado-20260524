@@ -43,6 +43,7 @@ from api.endpoints import (
     schwab,
     strategies,
     system,
+    strategy_risk_profiles,
     trade_desk,
     universes,
 )
@@ -679,6 +680,11 @@ def create_app() -> FastAPI:
         app.include_router(system.router, prefix=f"{api_prefix}/system", tags=["System"])
         app.include_router(postgres.router, prefix=f"{api_prefix}/system/postgres", tags=["Postgres"])
         app.include_router(universes.router, prefix=f"{api_prefix}/universes", tags=["Universes"])
+        app.include_router(
+            strategy_risk_profiles.router,
+            prefix=f"{api_prefix}/strategy-risk-profiles",
+            tags=["Strategy Risk Profiles"],
+        )
         app.include_router(strategies.router, prefix=f"{api_prefix}/strategies", tags=["Strategies"])
         app.include_router(
             config_libraries.regime_policy_router,

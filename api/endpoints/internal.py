@@ -77,6 +77,7 @@ from core.intraday_monitor_repository import (
     fail_intraday_refresh_batch,
     list_intraday_symbol_status,
 )
+from core.strategy_risk_profile_repository import StrategyRiskProfileRepository
 from core.strategy_repository import StrategyRepository
 from core.universe_repository import UniverseRepository
 from .intraday import REALTIME_TOPIC_INTRADAY_MONITOR, REALTIME_TOPIC_INTRADAY_REFRESH
@@ -167,6 +168,37 @@ async def get_strategy_revision(name: str, request: Request, version: int | None
     revision = StrategyRepository(_require_postgres_dsn(request)).get_strategy_revision(name, version=version)
     if not revision:
         raise _not_found("Strategy revision", name)
+    return revision
+
+
+@router.get("/strategy-risk-profiles")
+async def list_strategy_risk_profiles(request: Request) -> list[dict[str, Any]]:
+    validate_auth(request)
+    return StrategyRiskProfileRepository(_require_postgres_dsn(request)).list_strategy_risk_profiles()
+
+
+@router.get("/strategy-risk-profiles/{name}")
+async def get_strategy_risk_profile(name: str, request: Request) -> dict[str, Any]:
+    validate_auth(request)
+    profile = StrategyRiskProfileRepository(_require_postgres_dsn(request)).get_strategy_risk_profile(name)
+    if not profile:
+        raise _not_found("Strategy risk profile", name)
+    return profile
+
+
+@router.get("/strategy-risk-profiles/{name}/revision")
+async def get_strategy_risk_profile_revision(
+    name: str,
+    request: Request,
+    version: int | None = Query(default=None, ge=1),
+) -> dict[str, Any]:
+    validate_auth(request)
+    revision = StrategyRiskProfileRepository(_require_postgres_dsn(request)).get_strategy_risk_profile_revision(
+        name,
+        version=version,
+    )
+    if not revision:
+        raise _not_found("Strategy risk profile revision", name)
     return revision
 
 

@@ -36,6 +36,9 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
     assert "/api/backtests/runs" in body["paths"]
     assert "/api/backtests/{run_id}/events" in body["paths"]
     assert "/api/rankings/generate-draft" in body["paths"]
+    assert "/api/strategy-risk-profiles/" in body["paths"]
+    assert "/api/strategy-risk-profiles/{name}/detail" in body["paths"]
+    assert "/api/internal/strategy-risk-profiles/{name}/revision" in body["paths"]
     assert "/api/providers/etrade/connect/callback-url" in body["paths"]
     assert "/api/providers/kalshi/markets" in body["paths"]
     assert "/api/providers/kalshi/markets/{ticker}" in body["paths"]
@@ -106,6 +109,12 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
     )
     assert body["components"]["schemas"]["StrategyDetailResponse"]["properties"]["config"]["$ref"] == (
         "#/components/schemas/StrategyConfig-Output"
+    )
+    assert (
+        body["paths"]["/api/strategy-risk-profiles/{name}/detail"]["get"]["responses"]["200"]["content"][
+            "application/json"
+        ]["schema"]["$ref"]
+        == "#/components/schemas/StrategyRiskProfileDetail"
     )
     assert body["components"]["schemas"]["UniverseConfigDetailResponse"]["properties"]["config"]["$ref"] == (
         "#/components/schemas/UniverseDefinition-Output"
