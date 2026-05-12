@@ -877,7 +877,14 @@ function Convert-ToAbsoluteOrigin {
 }
 
 function Get-ContainerAppIngressOrigin {
-    param([AllowNull()]$App)
+    param(
+        [AllowNull()]$App,
+        [switch]$RequireExternal
+    )
+    if ($RequireExternal) {
+        $external = Get-NestedObjectPropertyValue -Object $App -PropertyPath @("properties", "configuration", "ingress", "external")
+        if ($true -ne $external -and "true" -ne ([string]$external).Trim().ToLowerInvariant()) { return "" }
+    }
     $fqdn = [string](Get-NestedObjectPropertyValue -Object $App -PropertyPath @("properties", "configuration", "ingress", "fqdn"))
     if ([string]::IsNullOrWhiteSpace($fqdn)) { return "" }
     return (Convert-ToAbsoluteOrigin -Value $fqdn -AssumeHttpsHostname)
@@ -886,9 +893,7 @@ function Get-ContainerAppIngressOrigin {
 function Get-ApiPublicBaseUrl {
     $app = Get-ContainerApp -AppName (Get-ApiContainerAppName)
     if ($null -eq $app) { return "" }
-    $ingressExternal = Get-NestedObjectPropertyValue -Object $app -PropertyPath @("properties", "configuration", "ingress", "external")
-    if ($ingressExternal -ne $true -and ([string]$ingressExternal).ToLowerInvariant() -ne "true") { return "" }
-    return (Get-ContainerAppIngressOrigin -App $app)
+    return (Get-ContainerAppIngressOrigin -App $app -RequireExternal)
 }
 
 function Get-UiPublicBaseUrl {
@@ -901,7 +906,7 @@ function Get-UiPublicBaseUrl {
 
     $app = Get-ContainerApp -AppName (Get-UiContainerAppName)
     if ($null -eq $app) { return "" }
-    return (Get-ContainerAppIngressOrigin -App $app)
+    return (Get-ContainerAppIngressOrigin -App $app -RequireExternal)
 }
 
 function Get-UiPublicRedirectUri {
@@ -919,7 +924,7 @@ function Get-OAuthCallbackPublicBaseUrl {
 
     $app = Get-ContainerApp -AppName (Get-OAuthCallbackContainerAppName)
     if ($null -eq $app) { return "" }
-    return (Get-ContainerAppIngressOrigin -App $app)
+    return (Get-ContainerAppIngressOrigin -App $app -RequireExternal)
 }
 
 function Get-ProviderCallbackUrl {

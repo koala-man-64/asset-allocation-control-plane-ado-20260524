@@ -101,6 +101,7 @@ stages:
                       export API_RUNTIME_IDENTITY_RESOURCE_ID="${api_runtime_identity_id}"
                       export API_RUNTIME_IDENTITY_CLIENT_ID="${api_runtime_identity_client_id}"
                       export CONTAINER_APPS_ENVIRONMENT_ID="${container_apps_environment_id}"
+                      export API_PUBLIC_BASE_URL="${API_PUBLIC_BASE_URL:-}"
                       export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"
                       export API_AUTH_SESSION_MODE="${API_AUTH_SESSION_MODE:-bearer}"
                       export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"
@@ -126,6 +127,11 @@ stages:
                         ui_public_origin="https://${ui_public_host%/}"
                       fi
                       export BROKER_CONNECTION_AUTH_LINK_BASE_URL="${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-${ui_public_origin}}"
+                      if [ -n "${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-}" ]; then
+                        broker_callback_origin="${BROKER_CONNECTION_AUTH_LINK_BASE_URL%/}"
+                        export ETRADE_CALLBACK_URL="${ETRADE_CALLBACK_URL:-${broker_callback_origin}/api/providers/etrade/connect/callback}"
+                        export SCHWAB_APP_CALLBACK_URL="${SCHWAB_APP_CALLBACK_URL:-${broker_callback_origin}/api/providers/schwab/connect/callback}"
+                      fi
                       export BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS="${BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS:-60}"
                       export BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS="${BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS:-900}"
                       export BROKER_CONNECTION_MAINTAINER_BATCH_SIZE="${BROKER_CONNECTION_MAINTAINER_BATCH_SIZE:-500}"

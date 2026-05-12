@@ -341,6 +341,20 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
         assert f"name: {name}" in text
 
 
+def test_deploy_workflow_derives_broker_callback_urls_from_public_ui_origin() -> None:
+    text = (repo_root() / "azure-pipelines" / "deploy-prod.yml").read_text(encoding="utf-8")
+    assert 'export BROKER_CONNECTION_AUTH_LINK_BASE_URL="${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-${ui_public_origin}}"' in text
+    assert 'broker_callback_origin="${BROKER_CONNECTION_AUTH_LINK_BASE_URL%/}"' in text
+    assert (
+        'export ETRADE_CALLBACK_URL="${ETRADE_CALLBACK_URL:-${broker_callback_origin}/api/providers/etrade/connect/callback}"'
+        in text
+    )
+    assert (
+        'export SCHWAB_APP_CALLBACK_URL="${SCHWAB_APP_CALLBACK_URL:-${broker_callback_origin}/api/providers/schwab/connect/callback}"'
+        in text
+    )
+
+
 def test_release_workflow_smoke_tests_built_image_before_push() -> None:
     text = (repo_root() / "azure-pipelines" / "release.yml").read_text(encoding="utf-8")
     build_script = (repo_root() / "scripts" / "azure-devops" / "build-control-plane-api-image.sh").read_text(

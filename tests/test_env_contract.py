@@ -250,6 +250,13 @@ def test_setup_env_uses_github_and_runtime_discovery_paths() -> None:
     assert 'function Read-SecretFileValue' in text
 
 
+def test_setup_env_does_not_treat_private_api_ingress_as_public_base_url() -> None:
+    text = (repo_root() / "scripts" / "setup-env.ps1").read_text(encoding="utf-8")
+    assert "[switch]$RequireExternal" in text
+    assert "if ($RequireExternal)" in text
+    assert "return (Get-ContainerAppIngressOrigin -App $app -RequireExternal)" in text
+
+
 def test_postgres_bootstrap_keys_are_part_of_env_contract() -> None:
     contract = contract_map()
     assert contract["POSTGRES_SERVER_NAME"]["ado_storage"] == "variable"
