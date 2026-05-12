@@ -62,3 +62,41 @@ def test_gateway_logs_trade_audit_entries(caplog: pytest.LogCaptureFixture, monk
 
     assert payload["order"]["order_id"] == "order-1"
     assert any("Kalshi trade audit" in record.message for record in caplog.records)
+
+
+def test_gateway_exposes_read_only_fills_and_historical_methods(monkeypatch: pytest.MonkeyPatch) -> None:
+    gateway = KalshiGateway(_settings_with_live_only())
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    class _FakeClient:
+        last_request_id = "req-123"
+
+        def list_fills(self, **kwargs):
+            calls.append(("fills", kwargs))
+            return {"fills": [], "cursor": ""}
+
+        def get_historical_cutoff(self):
+            calls.append(("cutoff", {}))
+            return {"trades_created_ts": "2026-01-02T00:00:00Z", "orders_updated_ts": "2026-01-03T00:00:00Z"}
+
+        def list_historical_fills(self, **kwargs):
+            calls.append(("historical_fills", kwargs))
+            return {"fills": [], "cursor": ""}
+
+        def list_historical_orders(self, **kwargs):
+            calls.append(("historical_orders", kwargs))
+            return {"orders": [], "cursor": ""}
+
+    monkeypatch.setattr(gateway, "_client_for", lambda environment: _FakeClient())
+
+    gateway.list_fills(environment="live", subject="operator", limit=50)
+    gateway.get_historical_cutoff(environment="live", subject="operator")
+    gateway.list_historical_fills(environment="live", subject="operator", order_id="order-1")
+    gateway.list_historical_orders(environment="live", subject="operator", status="canceled")
+
+    assert calls == [
+        ("fills", {"limit": 50}),
+        ("cutoff", {}),
+        ("historical_fills", {"order_id": "order-1"}),
+        ("historical_orders", {"status": "canceled"}),
+    ]

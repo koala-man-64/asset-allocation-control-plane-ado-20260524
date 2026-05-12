@@ -22,6 +22,7 @@ from asset_allocation_contracts.trade_desk import (
     TradePosition,
     TradePositionListResponse,
 )
+from asset_allocation_contracts.kalshi_accounts import KalshiAccountSnapshot
 from asset_allocation_runtime_common.foundation.postgres import connect
 
 
@@ -108,7 +109,9 @@ class TradeDeskRepository:
 
         account = TradeAccountSummary.model_validate(_json_payload(row[0]))
         detail_payload = _json_payload(row[1])
-        detail = TradeAccountDetail.model_validate(detail_payload) if detail_payload else TradeAccountDetail(account=account)
+        detail = (
+            TradeAccountDetail.model_validate(detail_payload) if detail_payload else TradeAccountDetail(account=account)
+        )
         provider_account_key = str(row[2]).strip() if row[2] else None
         return TradeAccountRecord(account=account, detail=detail, providerAccountKey=provider_account_key or None)
 
@@ -269,10 +272,12 @@ class TradeDeskRepository:
         orders: list[TradeOrder] | None = None,
         activity: list[TradeBlotterRow] | None = None,
         activities: list[TradeBlotterRow] | None = None,
+        kalshi_snapshot: KalshiAccountSnapshot | None = None,
     ) -> None:
         account_payload = account.model_dump(mode="json")
         detail_payload = (detail or TradeAccountDetail(account=account)).model_dump(mode="json")
         activity_rows = activities if activities is not None else activity
+        kalshi_snapshot_payload = kalshi_snapshot.model_dump(mode="json") if kalshi_snapshot is not None else None
         now = utc_now()
         terminal_statuses = ["filled", "cancelled", "rejected", "expired"]
 
@@ -440,6 +445,55 @@ class TradeDeskRepository:
                                 now,
                             ),
                         )
+
+                if kalshi_snapshot_payload is not None and kalshi_snapshot is not None:
+                    cur.execute(
+                        """
+                        INSERT INTO core.kalshi_account_snapshots (
+                            account_id,
+                            provider_environment,
+                            subaccount,
+                            sync_run_id,
+                            snapshot_payload,
+                            generated_at,
+                            updated_at
+                        )
+                        VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s)
+                        ON CONFLICT (account_id) DO UPDATE
+                        SET
+                            provider_environment = EXCLUDED.provider_environment,
+                            subaccount = EXCLUDED.subaccount,
+                            sync_run_id = EXCLUDED.sync_run_id,
+                            snapshot_payload = EXCLUDED.snapshot_payload,
+                            generated_at = EXCLUDED.generated_at,
+                            updated_at = EXCLUDED.updated_at
+                        """,
+                        (
+                            account.accountId,
+                            kalshi_snapshot.environment,
+                            kalshi_snapshot.subaccount,
+                            kalshi_snapshot.balance.lineage.sync_run_id if kalshi_snapshot.balance.lineage else None,
+                            _json_dumps(kalshi_snapshot_payload),
+                            kalshi_snapshot.generated_at,
+                            now,
+                        ),
+                    )
+
+    def get_kalshi_account_snapshot(self, account_id: str) -> KalshiAccountSnapshot | None:
+        with connect(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT snapshot_payload
+                    FROM core.kalshi_account_snapshots
+                    WHERE account_id = %s
+                    """,
+                    (account_id,),
+                )
+                row = cur.fetchone()
+        if not row:
+            return None
+        return KalshiAccountSnapshot.model_validate(_json_payload(row[0]))
 
     def list_positions(self, account_id: str) -> TradePositionListResponse:
         record = self.get_account_record(account_id)

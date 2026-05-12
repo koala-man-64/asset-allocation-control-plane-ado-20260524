@@ -556,6 +556,125 @@ def kalshi_orders(
         raise
 
 
+@router.get("/fills")
+def kalshi_fills(
+    response: Response,
+    environment: KalshiEnvironment = Query(...),
+    ticker: Optional[str] = Query(default=None),
+    order_id: Optional[str] = Query(default=None),
+    min_ts: Optional[int] = Query(default=None),
+    max_ts: Optional[int] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+    cursor: Optional[str] = Query(default=None),
+    subaccount: Optional[int] = Query(default=None, ge=0),
+    auth_context: AuthContext = Depends(require_kalshi_access),
+    gateway: KalshiGateway = Depends(_get_gateway),
+) -> Any:
+    _set_no_store(response)
+    try:
+        return _encode(
+            gateway.list_fills(
+                environment=environment,
+                ticker=ticker,
+                order_id=order_id,
+                min_ts=min_ts,
+                max_ts=max_ts,
+                limit=limit,
+                cursor=cursor,
+                subaccount=subaccount,
+                subject=auth_context.subject,
+            )
+        )
+    except Exception as exc:
+        _handle_kalshi_error(exc)
+        raise
+
+
+@router.get("/historical/cutoff")
+def kalshi_historical_cutoff(
+    response: Response,
+    environment: KalshiEnvironment = Query(...),
+    auth_context: AuthContext = Depends(require_kalshi_access),
+    gateway: KalshiGateway = Depends(_get_gateway),
+) -> Any:
+    _set_no_store(response)
+    try:
+        return _encode(gateway.get_historical_cutoff(environment=environment, subject=auth_context.subject))
+    except Exception as exc:
+        _handle_kalshi_error(exc)
+        raise
+
+
+@router.get("/historical/fills")
+def kalshi_historical_fills(
+    response: Response,
+    environment: KalshiEnvironment = Query(...),
+    ticker: Optional[str] = Query(default=None),
+    order_id: Optional[str] = Query(default=None),
+    min_ts: Optional[int] = Query(default=None),
+    max_ts: Optional[int] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+    cursor: Optional[str] = Query(default=None),
+    subaccount: Optional[int] = Query(default=None, ge=0),
+    auth_context: AuthContext = Depends(require_kalshi_access),
+    gateway: KalshiGateway = Depends(_get_gateway),
+) -> Any:
+    _set_no_store(response)
+    try:
+        return _encode(
+            gateway.list_historical_fills(
+                environment=environment,
+                ticker=ticker,
+                order_id=order_id,
+                min_ts=min_ts,
+                max_ts=max_ts,
+                limit=limit,
+                cursor=cursor,
+                subaccount=subaccount,
+                subject=auth_context.subject,
+            )
+        )
+    except Exception as exc:
+        _handle_kalshi_error(exc)
+        raise
+
+
+@router.get("/historical/orders")
+def kalshi_historical_orders(
+    response: Response,
+    environment: KalshiEnvironment = Query(...),
+    ticker: Optional[str] = Query(default=None),
+    event_ticker: Optional[str] = Query(default=None),
+    min_ts: Optional[int] = Query(default=None),
+    max_ts: Optional[int] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+    cursor: Optional[str] = Query(default=None),
+    subaccount: Optional[int] = Query(default=None, ge=0),
+    auth_context: AuthContext = Depends(require_kalshi_access),
+    gateway: KalshiGateway = Depends(_get_gateway),
+) -> Any:
+    _set_no_store(response)
+    try:
+        return _encode(
+            gateway.list_historical_orders(
+                environment=environment,
+                ticker=ticker,
+                event_ticker=event_ticker,
+                min_ts=min_ts,
+                max_ts=max_ts,
+                status=status,
+                limit=limit,
+                cursor=cursor,
+                subaccount=subaccount,
+                subject=auth_context.subject,
+            )
+        )
+    except Exception as exc:
+        _handle_kalshi_error(exc)
+        raise
+
+
 @router.get("/account/limits")
 def kalshi_account_limits(
     response: Response,

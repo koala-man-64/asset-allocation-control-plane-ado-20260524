@@ -10316,6 +10316,153 @@
         "title": "IssuerGovernmentSignalDaily",
         "type": "object"
       },
+      "KalshiAccountFreshness": {
+        "additionalProperties": false,
+        "properties": {
+          "account_limits": {
+            "$ref": "#/components/schemas/KalshiStreamFreshness"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/KalshiStreamFreshness"
+          },
+          "fills": {
+            "$ref": "#/components/schemas/KalshiStreamFreshness"
+          },
+          "historical_cutoff": {
+            "$ref": "#/components/schemas/KalshiStreamFreshness"
+          },
+          "orders": {
+            "$ref": "#/components/schemas/KalshiStreamFreshness"
+          },
+          "positions": {
+            "$ref": "#/components/schemas/KalshiStreamFreshness"
+          }
+        },
+        "title": "KalshiAccountFreshness",
+        "type": "object"
+      },
+      "KalshiAccountLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read": {
+            "$ref": "#/components/schemas/KalshiRateLimitBucket"
+          },
+          "usage_tier": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Usage Tier",
+            "type": "string"
+          },
+          "write": {
+            "$ref": "#/components/schemas/KalshiRateLimitBucket"
+          }
+        },
+        "required": [
+          "usage_tier",
+          "read",
+          "write"
+        ],
+        "title": "KalshiAccountLimits",
+        "type": "object"
+      },
+      "KalshiAccountSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiAccountLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "balance": {
+            "$ref": "#/components/schemas/KalshiBalance"
+          },
+          "environment": {
+            "enum": [
+              "demo",
+              "live"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "fills": {
+            "$ref": "#/components/schemas/KalshiFillsPage"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/KalshiAccountFreshness"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "historical_cutoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiHistoricalCutoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "orders": {
+            "$ref": "#/components/schemas/KalshiOrdersPage"
+          },
+          "positions": {
+            "$ref": "#/components/schemas/KalshiPositionsPage"
+          },
+          "quarantine": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiQuarantineRecord"
+            },
+            "title": "Quarantine",
+            "type": "array"
+          },
+          "subaccount": {
+            "default": 0,
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Subaccount",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "environment",
+          "generated_at",
+          "balance"
+        ],
+        "title": "KalshiAccountSnapshot",
+        "type": "object"
+      },
       "KalshiAmendOrderRequest": {
         "additionalProperties": false,
         "properties": {
@@ -10477,6 +10624,78 @@
           "action"
         ],
         "title": "KalshiAmendOrderRequest",
+        "type": "object"
+      },
+      "KalshiBalance": {
+        "additionalProperties": false,
+        "properties": {
+          "balance": {
+            "minimum": 0.0,
+            "title": "Balance",
+            "type": "integer"
+          },
+          "balance_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiBalanceBreakdown"
+            },
+            "title": "Balance Breakdown",
+            "type": "array"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "portfolio_value": {
+            "minimum": 0.0,
+            "title": "Portfolio Value",
+            "type": "integer"
+          },
+          "subaccount": {
+            "default": 0,
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Subaccount",
+            "type": "integer"
+          },
+          "updated_ts": {
+            "minimum": 0.0,
+            "title": "Updated Ts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "balance",
+          "portfolio_value",
+          "updated_ts"
+        ],
+        "title": "KalshiBalance",
+        "type": "object"
+      },
+      "KalshiBalanceBreakdown": {
+        "additionalProperties": false,
+        "properties": {
+          "balance": {
+            "minLength": 1,
+            "title": "Balance",
+            "type": "string"
+          },
+          "exchange_index": {
+            "minimum": 0.0,
+            "title": "Exchange Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exchange_index",
+          "balance"
+        ],
+        "title": "KalshiBalanceBreakdown",
         "type": "object"
       },
       "KalshiCreateOrderRequest": {
@@ -10745,6 +10964,1278 @@
           "action"
         ],
         "title": "KalshiCreateOrderRequest",
+        "type": "object"
+      },
+      "KalshiEventPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "event_exposure_dollars": {
+            "minLength": 1,
+            "title": "Event Exposure Dollars",
+            "type": "string"
+          },
+          "event_ticker": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Event Ticker",
+            "type": "string"
+          },
+          "fees_paid_dollars": {
+            "minLength": 1,
+            "title": "Fees Paid Dollars",
+            "type": "string"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "realized_pnl_dollars": {
+            "minLength": 1,
+            "title": "Realized Pnl Dollars",
+            "type": "string"
+          },
+          "subaccount_number": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subaccount Number"
+          },
+          "total_cost_dollars": {
+            "minLength": 1,
+            "title": "Total Cost Dollars",
+            "type": "string"
+          },
+          "total_cost_shares_fp": {
+            "minLength": 1,
+            "title": "Total Cost Shares Fp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_ticker",
+          "total_cost_dollars",
+          "total_cost_shares_fp",
+          "event_exposure_dollars",
+          "realized_pnl_dollars",
+          "fees_paid_dollars"
+        ],
+        "title": "KalshiEventPosition",
+        "type": "object"
+      },
+      "KalshiFill": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "book_side": {
+            "enum": [
+              "bid",
+              "ask"
+            ],
+            "title": "Book Side",
+            "type": "string"
+          },
+          "count_fp": {
+            "minLength": 1,
+            "title": "Count Fp",
+            "type": "string"
+          },
+          "created_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Time"
+          },
+          "fee_cost": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Cost"
+          },
+          "fill_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Fill Id",
+            "type": "string"
+          },
+          "is_taker": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Taker"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_ticker": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Ticker"
+          },
+          "no_price_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Price Dollars"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "outcome_side": {
+            "enum": [
+              "yes",
+              "no"
+            ],
+            "title": "Outcome Side",
+            "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "subaccount_number": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subaccount Number"
+          },
+          "ticker": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ticker",
+            "type": "string"
+          },
+          "tier": {
+            "default": "live",
+            "enum": [
+              "live",
+              "historical"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "trade_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Id"
+          },
+          "ts": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ts"
+          },
+          "yes_price_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yes Price Dollars"
+          }
+        },
+        "required": [
+          "fill_id",
+          "ticker",
+          "outcome_side",
+          "book_side",
+          "count_fp"
+        ],
+        "title": "KalshiFill",
+        "type": "object"
+      },
+      "KalshiFillsPage": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "fills": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiFill"
+            },
+            "title": "Fills",
+            "type": "array"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "KalshiFillsPage",
+        "type": "object"
+      },
+      "KalshiHistoricalCutoff": {
+        "additionalProperties": false,
+        "properties": {
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_settled_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Settled Ts"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "orders_updated_ts": {
+            "format": "date-time",
+            "title": "Orders Updated Ts",
+            "type": "string"
+          },
+          "trades_created_ts": {
+            "format": "date-time",
+            "title": "Trades Created Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trades_created_ts",
+          "orders_updated_ts"
+        ],
+        "title": "KalshiHistoricalCutoff",
+        "type": "object"
+      },
+      "KalshiLineage": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor_in": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor In"
+          },
+          "cursor_out": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor Out"
+          },
+          "cutoff_field": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff Field"
+          },
+          "cutoff_value": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff Value"
+          },
+          "endpoint": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "ingested_at": {
+            "format": "date-time",
+            "title": "Ingested At",
+            "type": "string"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "source_observed_at": {
+            "format": "date-time",
+            "title": "Source Observed At",
+            "type": "string"
+          },
+          "source_payload_hash": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Payload Hash",
+            "type": "string"
+          },
+          "sync_run_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sync Run Id",
+            "type": "string"
+          },
+          "tier": {
+            "default": "live",
+            "enum": [
+              "live",
+              "historical"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sync_run_id",
+          "source_observed_at",
+          "ingested_at",
+          "source_payload_hash",
+          "endpoint"
+        ],
+        "title": "KalshiLineage",
+        "type": "object"
+      },
+      "KalshiMarketPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "fees_paid_dollars": {
+            "minLength": 1,
+            "title": "Fees Paid Dollars",
+            "type": "string"
+          },
+          "last_updated_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Updated Ts"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_exposure_dollars": {
+            "minLength": 1,
+            "title": "Market Exposure Dollars",
+            "type": "string"
+          },
+          "position_fp": {
+            "minLength": 1,
+            "title": "Position Fp",
+            "type": "string"
+          },
+          "realized_pnl_dollars": {
+            "minLength": 1,
+            "title": "Realized Pnl Dollars",
+            "type": "string"
+          },
+          "resting_orders_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Resting Orders Count",
+            "type": "integer"
+          },
+          "subaccount_number": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subaccount Number"
+          },
+          "ticker": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ticker",
+            "type": "string"
+          },
+          "total_traded_dollars": {
+            "minLength": 1,
+            "title": "Total Traded Dollars",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "total_traded_dollars",
+          "position_fp",
+          "market_exposure_dollars",
+          "realized_pnl_dollars",
+          "fees_paid_dollars"
+        ],
+        "title": "KalshiMarketPosition",
+        "type": "object"
+      },
+      "KalshiOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "book_side": {
+            "enum": [
+              "bid",
+              "ask"
+            ],
+            "title": "Book Side",
+            "type": "string"
+          },
+          "cancel_order_on_pause": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Order On Pause"
+          },
+          "client_order_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Order Id"
+          },
+          "created_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Time"
+          },
+          "expiration_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiration Time"
+          },
+          "fill_count_fp": {
+            "minLength": 1,
+            "title": "Fill Count Fp",
+            "type": "string"
+          },
+          "initial_count_fp": {
+            "minLength": 1,
+            "title": "Initial Count Fp",
+            "type": "string"
+          },
+          "last_update_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Update Time"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maker_fees_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maker Fees Dollars"
+          },
+          "maker_fill_cost_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maker Fill Cost Dollars"
+          },
+          "no_price_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Price Dollars"
+          },
+          "order_group_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Group Id"
+          },
+          "order_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          },
+          "outcome_side": {
+            "enum": [
+              "yes",
+              "no"
+            ],
+            "title": "Outcome Side",
+            "type": "string"
+          },
+          "remaining_count_fp": {
+            "minLength": 1,
+            "title": "Remaining Count Fp",
+            "type": "string"
+          },
+          "self_trade_prevention_type": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Self Trade Prevention Type"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "status": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Status",
+            "type": "string"
+          },
+          "subaccount_number": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subaccount Number"
+          },
+          "taker_fees_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taker Fees Dollars"
+          },
+          "taker_fill_cost_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taker Fill Cost Dollars"
+          },
+          "ticker": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ticker",
+            "type": "string"
+          },
+          "tier": {
+            "default": "live",
+            "enum": [
+              "live",
+              "historical"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Type",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "yes_price_dollars": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yes Price Dollars"
+          }
+        },
+        "required": [
+          "order_id",
+          "ticker",
+          "outcome_side",
+          "book_side",
+          "type",
+          "status",
+          "fill_count_fp",
+          "remaining_count_fp",
+          "initial_count_fp"
+        ],
+        "title": "KalshiOrder",
+        "type": "object"
+      },
+      "KalshiOrdersPage": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "KalshiOrdersPage",
+        "type": "object"
+      },
+      "KalshiPage": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "exhausted": {
+            "default": false,
+            "title": "Exhausted",
+            "type": "boolean"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "page_number": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "tier": {
+            "default": "live",
+            "enum": [
+              "live",
+              "historical"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "title": "KalshiPage",
+        "type": "object"
+      },
+      "KalshiPositionsPage": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "event_positions": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiEventPosition"
+            },
+            "title": "Event Positions",
+            "type": "array"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiLineage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_positions": {
+            "items": {
+              "$ref": "#/components/schemas/KalshiMarketPosition"
+            },
+            "title": "Market Positions",
+            "type": "array"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KalshiPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "KalshiPositionsPage",
+        "type": "object"
+      },
+      "KalshiQuarantineRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Domain",
+            "type": "string"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "source_payload_hash": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Payload Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "reason",
+          "source_payload_hash",
+          "observed_at"
+        ],
+        "title": "KalshiQuarantineRecord",
+        "type": "object"
+      },
+      "KalshiRateLimitBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket_capacity": {
+            "minimum": 0.0,
+            "title": "Bucket Capacity",
+            "type": "integer"
+          },
+          "refill_rate": {
+            "minimum": 0.0,
+            "title": "Refill Rate",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "refill_rate",
+          "bucket_capacity"
+        ],
+        "title": "KalshiRateLimitBucket",
+        "type": "object"
+      },
+      "KalshiStreamFreshness": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "cursor_exhausted": {
+            "default": false,
+            "title": "Cursor Exhausted",
+            "type": "boolean"
+          },
+          "row_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
+          "state": {
+            "default": "unknown",
+            "enum": [
+              "fresh",
+              "stale",
+              "partial",
+              "unknown",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "warning_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Warning Count",
+            "type": "integer"
+          }
+        },
+        "title": "KalshiStreamFreshness",
+        "type": "object"
+      },
+      "KalshiWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "message": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "provider_field": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Field"
+          },
+          "raw_value": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Value"
+          },
+          "severity": {
+            "default": "warning",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "KalshiWarning",
         "type": "object"
       },
       "NotificationActionDetailResponse": {
@@ -24113,7 +25604,7 @@
           "symbol": {
             "anyOf": [
               {
-                "maxLength": 32,
+                "maxLength": 128,
                 "minLength": 1,
                 "type": "string"
               },
@@ -25339,7 +26830,7 @@
             "title": "Submittedat"
           },
           "symbol": {
-            "maxLength": 32,
+            "maxLength": 128,
             "minLength": 1,
             "title": "Symbol",
             "type": "string"
@@ -25855,7 +27346,7 @@
             ]
           },
           "symbol": {
-            "maxLength": 32,
+            "maxLength": 128,
             "minLength": 1,
             "title": "Symbol",
             "type": "string"
@@ -26170,7 +27661,7 @@
             ]
           },
           "symbol": {
-            "maxLength": 32,
+            "maxLength": 128,
             "minLength": 1,
             "title": "Symbol",
             "type": "string"
@@ -26679,7 +28170,7 @@
             "title": "Sourcepayloadhash"
           },
           "symbol": {
-            "maxLength": 32,
+            "maxLength": 128,
             "minLength": 1,
             "title": "Symbol",
             "type": "string"
@@ -29761,6 +31252,48 @@
           }
         },
         "summary": "Get Broker Account Configuration",
+        "tags": [
+          "Broker Accounts"
+        ]
+      }
+    },
+    "/api/broker-accounts/{account_id}/kalshi/snapshot": {
+      "get": {
+        "operationId": "get_kalshi_broker_account_snapshot_api_broker_accounts__account_id__kalshi_snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KalshiAccountSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Kalshi Broker Account Snapshot",
         "tags": [
           "Broker Accounts"
         ]
@@ -39572,6 +41105,533 @@
           }
         },
         "summary": "Kalshi Balance",
+        "tags": [
+          "Kalshi"
+        ]
+      }
+    },
+    "/api/providers/kalshi/fills": {
+      "get": {
+        "operationId": "kalshi_fills_api_providers_kalshi_fills_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "enum": [
+                "demo",
+                "live"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ticker"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ts",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Ts"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_ts",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Ts"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subaccount",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subaccount"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kalshi Fills Api Providers Kalshi Fills Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kalshi Fills",
+        "tags": [
+          "Kalshi"
+        ]
+      }
+    },
+    "/api/providers/kalshi/historical/cutoff": {
+      "get": {
+        "operationId": "kalshi_historical_cutoff_api_providers_kalshi_historical_cutoff_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "enum": [
+                "demo",
+                "live"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kalshi Historical Cutoff Api Providers Kalshi Historical Cutoff Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kalshi Historical Cutoff",
+        "tags": [
+          "Kalshi"
+        ]
+      }
+    },
+    "/api/providers/kalshi/historical/fills": {
+      "get": {
+        "operationId": "kalshi_historical_fills_api_providers_kalshi_historical_fills_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "enum": [
+                "demo",
+                "live"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ticker"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ts",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Ts"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_ts",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Ts"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subaccount",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subaccount"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kalshi Historical Fills Api Providers Kalshi Historical Fills Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kalshi Historical Fills",
+        "tags": [
+          "Kalshi"
+        ]
+      }
+    },
+    "/api/providers/kalshi/historical/orders": {
+      "get": {
+        "operationId": "kalshi_historical_orders_api_providers_kalshi_historical_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "enum": [
+                "demo",
+                "live"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ticker"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_ticker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Ticker"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ts",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Ts"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_ts",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Ts"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subaccount",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subaccount"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kalshi Historical Orders Api Providers Kalshi Historical Orders Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kalshi Historical Orders",
         "tags": [
           "Kalshi"
         ]

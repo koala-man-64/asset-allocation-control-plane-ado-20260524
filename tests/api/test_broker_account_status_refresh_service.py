@@ -264,65 +264,120 @@ class ExplodingSchwabGateway:
 
 
 class FakeKalshiGateway:
-    def __init__(self) -> None:
+    def __init__(self, *, fail_domains: set[str] | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.fail_domains = fail_domains or set()
+
+    def _record(self, operation: str, **kwargs: Any) -> None:
+        self.calls.append({"operation": operation, **kwargs})
+        if operation in self.fail_domains:
+            raise RuntimeError(f"{operation} timeout")
 
     def get_balance(self, *, environment: str, subaccount: int, subject: str | None) -> dict[str, Any]:
-        self.calls.append(
-            {
-                "environment": environment,
-                "subaccount": subaccount,
-                "subject": subject,
-            }
-        )
+        self._record("balance", environment=environment, subaccount=subaccount, subject=subject)
         return {"balance": 123_45, "portfolio_value": 234_56, "updated_ts": 1_700_000_000}
 
-    def list_positions(self, *, environment: str, subaccount: int, subject: str | None) -> dict[str, Any]:
-        self.calls.append(
-            {
-                "environment": environment,
-                "subaccount": subaccount,
-                "subject": subject,
-                "operation": "positions",
-            }
+    def list_positions(self, *, environment: str, cursor: str | None, limit: int, subaccount: int, subject: str | None):
+        self._record(
+            "positions", environment=environment, cursor=cursor, limit=limit, subaccount=subaccount, subject=subject
         )
         return {
             "market_positions": [
                 {
-                    "ticker": "KXNYC-26MAY10-T75",
-                    "position_fp": "12",
-                    "market_exposure_dollars": "720",
-                    "last_updated_ts": 1_700_000_001,
+                    "ticker": "KXTEST-1",
+                    "total_traded_dollars": "56.00",
+                    "position_fp": "10.00",
+                    "market_exposure_dollars": "560.00",
+                    "realized_pnl_dollars": "1.00",
+                    "resting_orders_count": 1,
+                    "fees_paid_dollars": "0.10",
+                    "last_updated_ts": "2026-01-01T00:00:00Z",
+                    "subaccount_number": subaccount,
                 }
             ],
-            "event_positions": [],
+            "event_positions": [
+                {
+                    "event_ticker": "KXTEST",
+                    "total_cost_dollars": "56.00",
+                    "total_cost_shares_fp": "10.00",
+                    "event_exposure_dollars": "560.00",
+                    "realized_pnl_dollars": "1.00",
+                    "fees_paid_dollars": "0.10",
+                    "subaccount_number": subaccount,
+                }
+            ],
+            "cursor": "",
         }
 
-    def list_orders(self, *, environment: str, subaccount: int, subject: str | None, **kwargs: Any) -> dict[str, Any]:
-        self.calls.append(
-            {
-                "environment": environment,
-                "subaccount": subaccount,
-                "subject": subject,
-                "operation": "orders",
-            }
+    def list_orders(self, *, environment: str, cursor: str | None, limit: int, subaccount: int, subject: str | None):
+        self._record(
+            "orders", environment=environment, cursor=cursor, limit=limit, subaccount=subaccount, subject=subject
         )
         return {
             "orders": [
                 {
                     "order_id": "kalshi-order-1",
-                    "client_order_id": "client-1",
-                    "ticker": "KXNYC-26MAY10-T75",
+                    "client_order_id": "kalshi-client-1",
+                    "ticker": "KXTEST-1",
                     "side": "yes",
                     "action": "buy",
+                    "outcome_side": "yes",
+                    "book_side": "bid",
                     "type": "limit",
                     "status": "resting",
-                    "initial_count_fp": "10",
-                    "yes_price_dollars": "0.58",
-                    "created_time": "2026-05-10T13:45:00Z",
-                    "last_update_time": "2026-05-10T13:46:00Z",
+                    "yes_price_dollars": "0.5600",
+                    "fill_count_fp": "0.00",
+                    "remaining_count_fp": "10.00",
+                    "initial_count_fp": "10.00",
+                    "created_time": "2026-01-01T00:00:00Z",
+                    "last_update_time": "2026-01-01T00:00:00Z",
+                    "subaccount_number": subaccount,
                 }
-            ]
+            ],
+            "cursor": "",
+        }
+
+    def list_fills(self, *, environment: str, cursor: str | None, limit: int, subaccount: int, subject: str | None):
+        self._record(
+            "fills", environment=environment, cursor=cursor, limit=limit, subaccount=subaccount, subject=subject
+        )
+        return {
+            "fills": [
+                {
+                    "fill_id": "kalshi-fill-1",
+                    "trade_id": "kalshi-trade-1",
+                    "order_id": "kalshi-order-1",
+                    "ticker": "KXTEST-1",
+                    "market_ticker": "KXTEST-1",
+                    "side": "yes",
+                    "action": "buy",
+                    "outcome_side": "yes",
+                    "book_side": "bid",
+                    "count_fp": "10.00",
+                    "yes_price_dollars": "0.5600",
+                    "fee_cost": "0.0100",
+                    "created_time": "2026-01-01T00:00:00Z",
+                    "subaccount_number": subaccount,
+                    "ts": 1_767_225_600,
+                }
+            ],
+            "cursor": "",
+        }
+
+    def get_account_limits(self, *, environment: str, subject: str | None) -> dict[str, Any]:
+        self._record("account_limits", environment=environment, subject=subject)
+        return {
+            "usage_tier": "basic",
+            "read": {"refill_rate": 200, "bucket_capacity": 200},
+            "write": {"refill_rate": 100, "bucket_capacity": 100},
+        }
+
+    def get_historical_cutoff(self, *, environment: str, subject: str | None) -> dict[str, Any]:
+        self._record("historical_cutoff", environment=environment, subject=subject)
+        return {
+            "market_settled_ts": "2026-01-01T00:00:00Z",
+            "trades_created_ts": "2026-01-02T00:00:00Z",
+            "orders_updated_ts": "2026-01-03T00:00:00Z",
         }
 
 
@@ -543,17 +598,23 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     outcome = service.refresh_account("kalshi-live-subaccount-0")
 
     assert outcome.status == "completed"
-    assert gateway.calls[0] == {
-        "environment": "live",
-        "subaccount": 0,
-        "subject": "broker-account-refresh",
-    }
+    assert [call["operation"] for call in gateway.calls] == [
+        "balance",
+        "positions",
+        "orders",
+        "fills",
+        "account_limits",
+        "historical_cutoff",
+    ]
+    assert all(call["environment"] == "live" for call in gateway.calls)
+    assert gateway.calls[0]["subaccount"] == 0
     saved = repo.saved[0]
-    assert saved["positions"][0].assetClass == "prediction_market"
-    assert saved["positions"][0].providerInstrumentId == "KXNYC-26MAY10-T75"
+    assert saved["positions"][0].symbol == "KXTEST-1"
     assert saved["orders"][0].providerOrderId == "kalshi-order-1"
-    assert saved["orders"][0].outcomeSide == "yes"
-    assert saved["activity"][0].eventType == "order"
+    assert saved["activities"][0].providerActivityId == "kalshi-fill-1"
+    assert saved["kalshi_snapshot"].account_id == "kalshi-live-subaccount-0"
+    assert saved["kalshi_snapshot"].freshness.balance.state == "fresh"
+    assert saved["kalshi_snapshot"].freshness.fills.row_count == 1
     saved_account = saved["account"]
     assert saved_account.provider == "kalshi"
     assert saved_account.readiness == "ready"
@@ -566,6 +627,7 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     assert saved_account.capabilities.canReadAccount is True
     assert saved_account.capabilities.canReadPositions is True
     assert saved_account.capabilities.canReadOrders is True
+    assert saved_account.capabilities.canReadHistory is True
     assert saved_account.capabilities.canPreview is False
     assert saved_account.capabilities.supportsEquities is False
 
@@ -584,11 +646,15 @@ def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:
     outcome = service.refresh_account("kalshi-paper-subaccount-0")
 
     assert outcome.status == "completed"
-    assert gateway.calls[0] == {
-        "environment": "demo",
-        "subaccount": 0,
-        "subject": "broker-account-refresh",
-    }
+    assert [call["operation"] for call in gateway.calls] == [
+        "balance",
+        "positions",
+        "orders",
+        "fills",
+        "account_limits",
+        "historical_cutoff",
+    ]
+    assert all(call["environment"] == "demo" for call in gateway.calls)
     saved_account = repo.saved[0]["account"]
     assert saved_account.provider == "kalshi"
     assert saved_account.environment == "paper"
@@ -596,6 +662,36 @@ def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:
     assert saved_account.cash == 123.45
     assert saved_account.capabilities.canSubmitPaper is False
     assert saved_account.capabilities.readOnly is True
+
+
+def test_kalshi_optional_domain_failure_persists_successes_and_marks_degraded() -> None:
+    account = _account(
+        "kalshi-live-degraded",
+        provider="kalshi",
+        environment="live",
+        can_read=False,
+    )
+    repo = FakeRepo([_record(account, provider_key="0")])
+    gateway = FakeKalshiGateway(fail_domains={"orders"})
+    service = _service(repo, kalshi_gateway=gateway)
+
+    outcome = service.refresh_account("kalshi-live-degraded")
+
+    assert outcome.status == "completed"
+    assert "degraded domains: orders" in outcome.message
+    saved = repo.saved[0]
+    assert saved["positions"][0].symbol == "KXTEST-1"
+    assert saved["orders"] is None
+    assert saved["activities"][0].providerActivityId == "kalshi-fill-1"
+    assert saved["kalshi_snapshot"].freshness.orders.state == "failed"
+    saved_account = saved["account"]
+    assert saved_account.readiness == "review"
+    assert saved_account.freshness.balancesState == "fresh"
+    assert saved_account.freshness.positionsState == "fresh"
+    assert saved_account.freshness.ordersState == "stale"
+    assert saved_account.capabilities.canReadAccount is True
+    assert saved_account.capabilities.canReadOrders is False
+    assert "orders=orders timeout" in str(saved_account.readinessReason)
 
 
 def test_refresh_lock_reports_in_progress_without_provider_call() -> None:

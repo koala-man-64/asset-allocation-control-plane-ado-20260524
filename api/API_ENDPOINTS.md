@@ -20,6 +20,7 @@ API Root
     |
     # Broker Account Configuration (Matches ui/src/features/accounts/AccountOperationsPage.tsx)
     |-- /broker-accounts/{account_id}/configuration [GET] (broker_accounts.get_broker_account_configuration) - Returns the persisted broker-account trading policy, allocation summary, capabilities, warnings, and recent audit activity :: api/endpoints/broker_accounts.py
+    |-- /broker-accounts/{account_id}/kalshi/snapshot [GET] (broker_accounts.get_kalshi_broker_account_snapshot) - Returns the provider-native Kalshi account snapshot for Kalshi accounts :: api/endpoints/broker_accounts.py
     |-- /broker-accounts/{account_id}/trading-policy [PUT] (broker_accounts.save_broker_account_trading_policy) - Saves requested trading-policy controls with optimistic concurrency and audit capture :: api/endpoints/broker_accounts.py
     |-- /broker-accounts/{account_id}/allocation [PUT] (broker_accounts.save_broker_account_allocation) - Saves account-scoped strategy allocation through active-portfolio orchestration, including clone-on-edit when the active portfolio is shared :: api/endpoints/broker_accounts.py
 
@@ -86,7 +87,11 @@ API Root
     |   |   |-- /orders/{order_id}/amend [POST] (kalshi.kalshi_amend_order) - Amends a Kalshi order price and/or quantity :: api/endpoints/kalshi.py
     |   |   |-- /orders/{order_id}/queue-position [GET] (kalshi.kalshi_order_queue_position) - Returns the queue position for one resting Kalshi order :: api/endpoints/kalshi.py
     |   |   |-- /orders/queue-positions [GET] (kalshi.kalshi_queue_positions) - Returns queue positions for matching Kalshi resting orders :: api/endpoints/kalshi.py
-    |   |   `-- /account/limits [GET] (kalshi.kalshi_account_limits) - Returns Kalshi API tier and read/write limits :: api/endpoints/kalshi.py
+    |   |   |-- /fills [GET] (kalshi.kalshi_fills) - Returns Kalshi fills with provider filters and pagination :: api/endpoints/kalshi.py
+    |   |   |-- /account/limits [GET] (kalshi.kalshi_account_limits) - Returns Kalshi API tier and read/write limits :: api/endpoints/kalshi.py
+    |   |   |-- /historical/cutoff [GET] (kalshi.kalshi_historical_cutoff) - Returns UTC cutoff timestamps for live-versus-historical Kalshi data routing :: api/endpoints/kalshi.py
+    |   |   |-- /historical/fills [GET] (kalshi.kalshi_historical_fills) - Returns historical Kalshi fills before the fills cutoff :: api/endpoints/kalshi.py
+    |   |   `-- /historical/orders [GET] (kalshi.kalshi_historical_orders) - Returns historical Kalshi orders before the orders cutoff :: api/endpoints/kalshi.py
     |   |-- /etrade
     |   |   |-- /connect/start [POST] (etrade.etrade_connect_start) - Starts E*TRADE OAuth and returns the authorize URL plus callback metadata when configured :: api/endpoints/etrade.py
     |   |   |-- /connect/complete [POST] (etrade.etrade_connect_complete) - Completes manual E*TRADE OAuth verifier exchange :: api/endpoints/etrade.py

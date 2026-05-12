@@ -12,12 +12,20 @@ from asset_allocation_contracts.broker_accounts import (
     BrokerCapabilityFlags,
     BrokerConnectionHealth,
 )
+from asset_allocation_contracts.kalshi_accounts import KalshiAccountSnapshot
+from asset_allocation_contracts.trade_desk import (
+    TradeAccountDetail as TradeDeskAccountDetail,
+    TradeAccountSummary as TradeDeskAccountSummary,
+    TradeCapabilityFlags as TradeDeskCapabilityFlags,
+    TradeDataFreshness,
+)
 
 from api.service.app import create_app
 from api.service.broker_account_operations_service import (
     BrokerAccountOperationsError,
     BrokerAccountOperationsService,
 )
+from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository
 from tests.api._client import get_test_client
 
 
@@ -113,6 +121,30 @@ def _action_response(account_id: str, action: str) -> BrokerAccountActionRespons
     )
 
 
+def _trade_account(provider: str = "kalshi") -> TradeDeskAccountSummary:
+    return TradeDeskAccountSummary(
+        accountId="kalshi-paper",
+        name="Kalshi Paper",
+        provider=provider,
+        environment="paper",
+        readiness="ready",
+        capabilities=TradeDeskCapabilityFlags(canReadAccount=True, readOnly=True),
+        freshness=TradeDataFreshness(),
+    )
+
+
+def _kalshi_snapshot() -> KalshiAccountSnapshot:
+    return KalshiAccountSnapshot.model_validate(
+        {
+            "account_id": "kalshi-paper",
+            "environment": "demo",
+            "subaccount": 0,
+            "generated_at": _now(),
+            "balance": {"balance": 12345, "portfolio_value": 23456, "updated_ts": 1_700_000_000},
+        }
+    )
+
+
 @pytest.mark.asyncio
 async def test_broker_account_read_endpoints_return_contract_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
@@ -159,6 +191,54 @@ async def test_broker_account_detail_unknown_account_returns_404(monkeypatch: py
     assert response.status_code == 404
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["detail"] == "Trade account 'missing' not found."
+
+
+@pytest.mark.asyncio
+async def test_kalshi_snapshot_endpoint_returns_provider_native_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    account = _trade_account()
+    monkeypatch.setattr(
+        TradeDeskRepository,
+        "get_account_record",
+        lambda self, account_id: TradeAccountRecord(
+            account=account,
+            detail=TradeDeskAccountDetail(account=account),
+            providerAccountKey="0",
+        ),
+    )
+    monkeypatch.setattr(TradeDeskRepository, "get_kalshi_account_snapshot", lambda self, account_id: _kalshi_snapshot())
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/broker-accounts/kalshi-paper/kalshi/snapshot")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["account_id"] == "kalshi-paper"
+    assert response.json()["environment"] == "demo"
+    assert response.json()["balance"]["balance"] == 12345
+
+
+@pytest.mark.asyncio
+async def test_kalshi_snapshot_endpoint_returns_404_for_non_kalshi(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    account = _trade_account(provider="alpaca")
+    monkeypatch.setattr(
+        TradeDeskRepository,
+        "get_account_record",
+        lambda self, account_id: TradeAccountRecord(
+            account=account,
+            detail=TradeDeskAccountDetail(account=account),
+            providerAccountKey="0",
+        ),
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/broker-accounts/alpaca-paper/kalshi/snapshot")
+
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.asyncio
@@ -259,6 +339,7 @@ def test_broker_account_openapi_includes_operations_routes() -> None:
     for path in (
         "/api/broker-accounts",
         "/api/broker-accounts/{account_id}",
+        "/api/broker-accounts/{account_id}/kalshi/snapshot",
         "/api/broker-accounts/{account_id}/configuration",
         "/api/broker-accounts/{account_id}/trading-policy",
         "/api/broker-accounts/{account_id}/allocation",

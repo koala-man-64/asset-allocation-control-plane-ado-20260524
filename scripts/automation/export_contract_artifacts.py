@@ -122,7 +122,7 @@ def _render_artifact_texts() -> dict[Path, str]:
         # Contract artifacts are generated from the portable unprefixed API surface.
         # Deployments may add API_ROOT_PREFIX for ingress routing without changing this artifact.
         from api.service.app import create_app
-        from asset_allocation_contracts.ui_config import UiRuntimeConfig
+        from api.service.runtime_contracts import UiRuntimeConfig
 
         app = create_app()
         openapi_text = _serialize_json(app.openapi())
@@ -225,9 +225,7 @@ def _build_openapi_path_summary(*, current_json: object | None, expected_json: o
     removed_paths = sorted(current_path_keys - expected_path_keys)
     added_paths = sorted(expected_path_keys - current_path_keys)
     changed_paths = sorted(
-        path
-        for path in current_path_keys & expected_path_keys
-        if current_paths.get(path) != expected_paths.get(path)
+        path for path in current_path_keys & expected_path_keys if current_paths.get(path) != expected_paths.get(path)
     )
 
     lines = [

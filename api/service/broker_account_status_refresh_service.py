@@ -15,12 +15,23 @@ from asset_allocation_contracts.broker_accounts import (
     BrokerAccountActionType,
     BrokerConnectionHealth,
 )
+from asset_allocation_contracts.kalshi_accounts import (
+    KalshiAccountSnapshot,
+    KalshiStreamFreshness,
+    KalshiWarning,
+)
 from asset_allocation_contracts.trade_desk import (
     TradeAccountSummary,
     TradeBlotterRow,
     TradeDataFreshness,
     TradeOrder,
     TradePosition,
+)
+from asset_allocation_runtime_common.kalshi_accounts import (
+    normalize_kalshi_account_snapshot,
+    project_kalshi_fills,
+    project_kalshi_orders,
+    project_kalshi_positions,
 )
 
 from api.service.alpaca_gateway import AlpacaGateway
@@ -34,6 +45,7 @@ from api.service.kalshi_gateway import KalshiGateway
 from api.service.schwab_gateway import SchwabGateway, SchwabGatewaySessionExpiredError
 from api.service.settings import BrokerAccountStatusRefreshSettings
 from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository, stable_hash, utc_now
+from kalshi import serialize_payload as serialize_kalshi_payload
 from schwab.notify_email import EmailConfigurationError, EmailNotifier
 
 logger = logging.getLogger("asset-allocation.api.broker_account_refresh")
@@ -50,6 +62,8 @@ _CONNECTIVITY_REASON_MARKERS = (
     "session",
     "token",
 )
+_KALSHI_REFRESH_PAGE_LIMIT = 1000
+_KALSHI_REFRESH_MAX_PAGES = 25
 
 
 @dataclass(frozen=True)
@@ -291,7 +305,9 @@ class BrokerAccountStatusRefreshService:
         self._schwab_gateway = schwab_gateway
         self._kalshi_gateway = kalshi_gateway
 
-    def refresh_due_accounts(self, *, force: bool = False, trigger: RefreshTrigger = "scheduled") -> list[BrokerAccountRefreshOutcome]:
+    def refresh_due_accounts(
+        self, *, force: bool = False, trigger: RefreshTrigger = "scheduled"
+    ) -> list[BrokerAccountRefreshOutcome]:
         outcomes: list[BrokerAccountRefreshOutcome] = []
         for record in self._trade_repo.list_account_records(limit=self._settings.batch_size):
             if not force and not self._is_due(record.account):
@@ -437,7 +453,9 @@ class BrokerAccountStatusRefreshService:
             direction="desc",
             page_size=100,
         )
-        positions = positions_from_payload(record.account, positions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        positions = positions_from_payload(
+            record.account, positions_payload, checked_at=checked_at, sync_run_id=sync_run_id
+        )
         orders = orders_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
         activities = activity_rows_from_payload(
             record.account,
@@ -455,7 +473,9 @@ class BrokerAccountStatusRefreshService:
             buying_power=_to_float(_first_present(account_payload, "buyingPower", "buying_power")),
             equity=_to_float(_first_present(account_payload, "equity", "portfolioValue", "portfolio_value")),
             account_number_masked=_mask_account(_first_present(account_payload, "accountNumber", "account_number")),
-            base_currency=str(_first_present(account_payload, "currency", "baseCurrency") or record.account.baseCurrency),
+            base_currency=str(
+                _first_present(account_payload, "currency", "baseCurrency") or record.account.baseCurrency
+            ),
             position_count=len(positions),
             open_order_count=len(orders),
         )
@@ -546,7 +566,9 @@ class BrokerAccountStatusRefreshService:
             checked_at=checked_at,
             sync_run_id=sync_run_id,
         )
-        activity = activity_rows_from_payload(record.account, transactions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        activity = activity_rows_from_payload(
+            record.account, transactions_payload, checked_at=checked_at, sync_run_id=sync_run_id
+        )
         updated = self._connected_account(
             record.account,
             checked_at=checked_at,
@@ -558,7 +580,9 @@ class BrokerAccountStatusRefreshService:
             open_order_count=len(orders),
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders, activity=activity)
+        self._trade_repo.save_account_snapshot(
+            account=updated, detail=detail, positions=positions, orders=orders, activity=activity
+        )
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
@@ -632,7 +656,9 @@ class BrokerAccountStatusRefreshService:
             sync_run_id=sync_run_id,
         )
         orders = orders_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
-        activity = activity_rows_from_payload(record.account, transactions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
+        activity = activity_rows_from_payload(
+            record.account, transactions_payload, checked_at=checked_at, sync_run_id=sync_run_id
+        )
         updated = self._connected_account(
             record.account,
             checked_at=checked_at,
@@ -644,7 +670,9 @@ class BrokerAccountStatusRefreshService:
             open_order_count=len(orders),
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders, activity=activity)
+        self._trade_repo.save_account_snapshot(
+            account=updated, detail=detail, positions=positions, orders=orders, activity=activity
+        )
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
@@ -658,7 +686,9 @@ class BrokerAccountStatusRefreshService:
         try:
             pending = self._schwab_gateway.start_connect(subject="account-operations", source=source)
         except Exception as exc:
-            return f"Schwab OAuth session is not connected. Failed to create authorization link: {_summarize_error(exc)}"
+            return (
+                f"Schwab OAuth session is not connected. Failed to create authorization link: {_summarize_error(exc)}"
+            )
         try:
             notifier = EmailNotifier()
             notifier.send_cloud_auth_link(
@@ -718,28 +748,116 @@ class BrokerAccountStatusRefreshService:
 
         provider_environment = "demo" if record.account.environment == "paper" else "live"
         sync_run_id = self._sync_run_id()
-        activity_start = checked_at - timedelta(days=90)
-        balance = self._kalshi_gateway.get_balance(
-            environment=provider_environment,
-            subaccount=subaccount,
-            subject="broker-account-refresh",
+        balance = self._kalshi_payload(
+            self._kalshi_gateway.get_balance(
+                environment=provider_environment,
+                subaccount=subaccount,
+                subject="broker-account-refresh",
+            )
         )
-        positions_payload = self._kalshi_gateway.list_positions(
+
+        failures: dict[str, str] = {}
+        positions_payload: dict[str, Any] | None = None
+        orders_payload: dict[str, Any] | None = None
+        fills_payload: dict[str, Any] | None = None
+        account_limits_payload: dict[str, Any] | None = None
+        historical_cutoff_payload: dict[str, Any] | None = None
+
+        try:
+            positions_payload = self._collect_kalshi_pages(
+                fetch=lambda cursor: self._kalshi_gateway.list_positions(
+                    environment=provider_environment,
+                    cursor=cursor,
+                    limit=_KALSHI_REFRESH_PAGE_LIMIT,
+                    subaccount=subaccount,
+                    subject="broker-account-refresh",
+                ),
+                collection_keys=("market_positions", "event_positions"),
+            )
+        except Exception as exc:
+            failures["positions"] = _summarize_error(exc)
+
+        try:
+            orders_payload = self._collect_kalshi_pages(
+                fetch=lambda cursor: self._kalshi_gateway.list_orders(
+                    environment=provider_environment,
+                    cursor=cursor,
+                    limit=_KALSHI_REFRESH_PAGE_LIMIT,
+                    subaccount=subaccount,
+                    subject="broker-account-refresh",
+                ),
+                collection_keys=("orders",),
+            )
+        except Exception as exc:
+            failures["orders"] = _summarize_error(exc)
+
+        try:
+            fills_payload = self._collect_kalshi_pages(
+                fetch=lambda cursor: self._kalshi_gateway.list_fills(
+                    environment=provider_environment,
+                    cursor=cursor,
+                    limit=_KALSHI_REFRESH_PAGE_LIMIT,
+                    subaccount=subaccount,
+                    subject="broker-account-refresh",
+                ),
+                collection_keys=("fills",),
+            )
+        except Exception as exc:
+            failures["fills"] = _summarize_error(exc)
+
+        try:
+            account_limits_payload = self._kalshi_payload(
+                self._kalshi_gateway.get_account_limits(
+                    environment=provider_environment,
+                    subject="broker-account-refresh",
+                )
+            )
+        except Exception as exc:
+            failures["account_limits"] = _summarize_error(exc)
+
+        try:
+            historical_cutoff_payload = self._kalshi_payload(
+                self._kalshi_gateway.get_historical_cutoff(
+                    environment=provider_environment,
+                    subject="broker-account-refresh",
+                )
+            )
+        except Exception as exc:
+            failures["historical_cutoff"] = _summarize_error(exc)
+
+        warnings = [
+            KalshiWarning(
+                code="kalshi_domain_refresh_failed",
+                message=f"Kalshi {domain} refresh failed: {message}",
+                severity="warning",
+                domain=domain,
+            )
+            for domain, message in sorted(failures.items())
+        ]
+        snapshot = normalize_kalshi_account_snapshot(
+            account_id=record.account.accountId,
             environment=provider_environment,
+            sync_run_id=sync_run_id,
+            balance_payload=balance,
+            positions_payload=positions_payload,
+            orders_payload=orders_payload,
+            fills_payload=fills_payload,
+            account_limits_payload=account_limits_payload,
+            historical_cutoff_payload=historical_cutoff_payload,
+            source_observed_at=checked_at,
+            ingested_at=checked_at,
             subaccount=subaccount,
-            subject="broker-account-refresh",
+            warnings=warnings,
         )
-        orders_payload = self._kalshi_gateway.list_orders(
-            environment=provider_environment,
-            subaccount=subaccount,
-            subject="broker-account-refresh",
-            min_ts=int(activity_start.timestamp()),
-            max_ts=int(checked_at.timestamp()),
-            limit=500,
+        if failures:
+            snapshot = self._mark_kalshi_snapshot_degraded(snapshot, failures=failures, checked_at=checked_at)
+
+        positions = project_kalshi_positions(snapshot) if "positions" not in failures else None
+        orders = project_kalshi_orders(snapshot) if "orders" not in failures else None
+        activities = project_kalshi_fills(snapshot) if "fills" not in failures else None
+        open_order_count = len(
+            [order for order in orders or [] if order.status not in {"filled", "cancelled", "rejected", "expired"}]
         )
-        positions = positions_from_payload(record.account, positions_payload, checked_at=checked_at, sync_run_id=sync_run_id)
-        orders = orders_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
-        activity = activity_rows_from_payload(record.account, orders_payload, checked_at=checked_at, sync_run_id=sync_run_id)
         cash = self._kalshi_money(balance, "balance")
         equity = self._kalshi_money(balance, "portfolioValue", "portfolio_value", "balance")
         updated = self._connected_kalshi_account(
@@ -749,15 +867,26 @@ class BrokerAccountStatusRefreshService:
             cash=cash,
             buying_power=cash,
             equity=equity,
-            position_count=len(positions),
-            open_order_count=len(orders),
+            position_count=len(positions or []),
+            open_order_count=open_order_count,
+            degraded_domains=failures,
         )
         detail = record.detail.model_copy(update={"account": updated})
-        self._trade_repo.save_account_snapshot(account=updated, detail=detail, positions=positions, orders=orders, activity=activity)
+        self._trade_repo.save_account_snapshot(
+            account=updated,
+            detail=detail,
+            positions=positions,
+            orders=orders,
+            activities=activities,
+            kalshi_snapshot=snapshot,
+        )
+        message = "Kalshi account data refreshed."
+        if failures:
+            message = "Kalshi account data refreshed with degraded domains: " + ", ".join(sorted(failures))
         return BrokerAccountRefreshOutcome(
             account=updated,
             status="completed",
-            message="Kalshi account, position, order, and activity snapshot refreshed.",
+            message=message,
             refreshed=True,
         )
 
@@ -833,14 +962,27 @@ class BrokerAccountStatusRefreshService:
         equity: float | None,
         position_count: int,
         open_order_count: int,
+        degraded_domains: Mapping[str, str],
     ) -> TradeAccountSummary:
-        readiness = "ready" if account.readiness != "blocked" else account.readiness
+        degraded = bool(degraded_domains)
+        readiness = (
+            "review"
+            if degraded and account.readiness != "blocked"
+            else "ready"
+            if account.readiness != "blocked"
+            else account.readiness
+        )
+        degraded_reason = None
+        if degraded:
+            degraded_reason = "Kalshi refresh degraded: " + ", ".join(
+                f"{domain}={message}" for domain, message in sorted(degraded_domains.items())
+            )
         capabilities = account.capabilities.model_copy(
             update={
                 "canReadAccount": True,
-                "canReadPositions": True,
-                "canReadOrders": True,
-                "canReadHistory": True,
+                "canReadPositions": "positions" not in degraded_domains,
+                "canReadOrders": "orders" not in degraded_domains,
+                "canReadHistory": "fills" not in degraded_domains and "historical_cutoff" not in degraded_domains,
                 "canPreview": False,
                 "canSubmitPaper": False,
                 "canSubmitSandbox": False,
@@ -851,14 +993,21 @@ class BrokerAccountStatusRefreshService:
                 "supportsEquities": False,
                 "supportsEtfs": False,
                 "readOnly": True,
-                "unsupportedReason": "Kalshi trade desk execution remains disabled; read models are normalized.",
+                "unsupportedReason": degraded_reason
+                or "Kalshi trade desk execution remains disabled; read models are normalized.",
             }
         )
+        positions_state = "stale" if "positions" in degraded_domains else "fresh"
+        orders_state = "stale" if {"orders", "fills"}.intersection(degraded_domains) else "fresh"
         return account.model_copy(
             update={
                 "baseCurrency": "USD",
                 "readiness": readiness,
-                "readinessReason": None if readiness == "ready" else account.readinessReason,
+                "readinessReason": degraded_reason
+                if degraded
+                else None
+                if readiness == "ready"
+                else account.readinessReason,
                 "capabilities": capabilities,
                 "cash": cash if cash is not None else account.cash,
                 "buyingPower": buying_power if buying_power is not None else account.buyingPower,
@@ -871,12 +1020,13 @@ class BrokerAccountStatusRefreshService:
                 "syncRunId": sync_run_id,
                 "freshness": TradeDataFreshness(
                     balancesState="fresh",
-                    positionsState="fresh",
-                    ordersState="fresh",
+                    positionsState=positions_state,
+                    ordersState=orders_state,
                     balancesAsOf=checked_at,
-                    positionsAsOf=checked_at,
-                    ordersAsOf=checked_at,
+                    positionsAsOf=checked_at if positions_state == "fresh" else None,
+                    ordersAsOf=checked_at if orders_state == "fresh" else None,
                     maxAgeSeconds=self._settings.stale_after_seconds,
+                    staleReason=degraded_reason,
                 ),
             }
         )
@@ -977,9 +1127,7 @@ class BrokerAccountStatusRefreshService:
                         ),
                         lastPrice=_to_float(_first_present(raw, "lastPrice", "currentPrice", "current_price")),
                         costBasis=_to_float(_first_present(raw, "costBasis", "cost_basis")),
-                        unrealizedPnl=_to_float(
-                            _first_present(raw, "unrealizedPnl", "unrealizedPL", "unrealized_pl")
-                        ),
+                        unrealizedPnl=_to_float(_first_present(raw, "unrealizedPnl", "unrealizedPL", "unrealized_pl")),
                         unrealizedPnlPercent=_to_float(
                             _first_present(raw, "unrealizedPnlPercent", "unrealizedPLPct", "unrealized_plpc")
                         ),
@@ -988,7 +1136,9 @@ class BrokerAccountStatusRefreshService:
                     )
                 )
             except ValueError:
-                logger.debug("Skipping invalid broker position payload account_id=%s symbol=%s", account.accountId, symbol)
+                logger.debug(
+                    "Skipping invalid broker position payload account_id=%s symbol=%s", account.accountId, symbol
+                )
         return positions
 
     def _orders_from_payload(
@@ -1061,7 +1211,9 @@ class BrokerAccountStatusRefreshService:
             if not provider_activity_id or not provider_activity_type:
                 continue
             occurred_at = (
-                _to_datetime(_first_present(raw, "transactionTime", "transaction_time", "createdAt", "created_at", "date"))
+                _to_datetime(
+                    _first_present(raw, "transactionTime", "transaction_time", "createdAt", "created_at", "date")
+                )
                 or checked_at
             )
             if occurred_at.tzinfo is None:
@@ -1157,6 +1309,45 @@ class BrokerAccountStatusRefreshService:
         return self._first_numeric_from_views(views, *keys)
 
     @staticmethod
+    def _kalshi_payload(payload: Any) -> dict[str, Any]:
+        serialized = serialize_kalshi_payload(payload)
+        return dict(serialized) if isinstance(serialized, Mapping) else {}
+
+    def _collect_kalshi_pages(self, *, fetch, collection_keys: tuple[str, ...]) -> dict[str, Any]:
+        combined: dict[str, Any] = {key: [] for key in collection_keys}
+        cursor: str | None = None
+        for _page_number in range(_KALSHI_REFRESH_MAX_PAGES):
+            page = self._kalshi_payload(fetch(cursor))
+            for key in collection_keys:
+                combined[key].extend(_as_list(page.get(key)))
+            cursor = str(page.get("cursor") or "").strip() or None
+            if cursor is None:
+                combined["cursor"] = None
+                return combined
+        combined["cursor"] = cursor
+        return combined
+
+    @staticmethod
+    def _mark_kalshi_snapshot_degraded(
+        snapshot: KalshiAccountSnapshot,
+        *,
+        failures: Mapping[str, str],
+        checked_at: datetime,
+    ) -> KalshiAccountSnapshot:
+        updates = {
+            domain: KalshiStreamFreshness(
+                state="failed",
+                as_of=checked_at,
+                row_count=0,
+                cursor_exhausted=False,
+                stale_reason=message,
+                warning_count=1,
+            )
+            for domain, message in failures.items()
+        }
+        return snapshot.model_copy(update={"freshness": snapshot.freshness.model_copy(update=updates)})
+
+    @staticmethod
     def _kalshi_money(payload: Any, *keys: str) -> float | None:
         cents = _to_float(_first_present(payload, *keys))
         return cents / 100.0 if cents is not None else None
@@ -1203,7 +1394,9 @@ class BrokerAccountStatusRefreshService:
             connection_state = "degraded"
 
         return BrokerConnectionHealth(
-            overallStatus="healthy" if can_read and sync_status == "fresh" and account.readiness == "ready" else "warning",
+            overallStatus="healthy"
+            if can_read and sync_status == "fresh" and account.readiness == "ready"
+            else "warning",
             authStatus="reauth_required" if reconnect_required else "authenticated" if can_read else "not_connected",
             connectionState=connection_state,
             syncStatus=sync_status,

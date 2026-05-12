@@ -45,5 +45,5 @@ class KalshiEnvironmentConfig:
         if self.base_url:
             return str(self.base_url).rstrip("/")
         if self.environment == "demo":
-            return "https://demo-api.kalshi.co/trade-api/v2"
-        return "https://api.elections.kalshi.com/trade-api/v2"
+            return "https://external-api.demo.kalshi.co/trade-api/v2"
+        return "https://external-api.kalshi.com/trade-api/v2"

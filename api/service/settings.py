@@ -698,10 +698,10 @@ class KalshiSettings:
     trading_required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.Kalshi.Trade"])
     demo_api_key_id: Optional[str] = None
     demo_private_key_pem: Optional[str] = None
-    demo_base_url: str = "https://demo-api.kalshi.co/trade-api/v2"
+    demo_base_url: str = "https://external-api.demo.kalshi.co/trade-api/v2"
     live_api_key_id: Optional[str] = None
     live_private_key_pem: Optional[str] = None
-    live_base_url: str = "https://api.elections.kalshi.com/trade-api/v2"
+    live_base_url: str = "https://external-api.kalshi.com/trade-api/v2"
 
     @property
     def demo_configured(self) -> bool:
@@ -738,11 +738,11 @@ class KalshiSettings:
             demo_api_key_id=_get_optional_str("KALSHI_DEMO_API_KEY_ID"),
             demo_private_key_pem=_get_optional_str("KALSHI_DEMO_PRIVATE_KEY_PEM"),
             demo_base_url=_get_optional_str("KALSHI_DEMO_BASE_URL")
-            or "https://demo-api.kalshi.co/trade-api/v2",
+            or "https://external-api.demo.kalshi.co/trade-api/v2",
             live_api_key_id=_get_optional_str("KALSHI_LIVE_API_KEY_ID"),
             live_private_key_pem=_get_optional_str("KALSHI_LIVE_PRIVATE_KEY_PEM"),
             live_base_url=_get_optional_str("KALSHI_LIVE_BASE_URL")
-            or "https://api.elections.kalshi.com/trade-api/v2",
+            or "https://external-api.kalshi.com/trade-api/v2",
         )
 
         if bool(settings.demo_api_key_id) != bool(settings.demo_private_key_pem):

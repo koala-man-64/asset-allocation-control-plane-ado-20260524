@@ -7,7 +7,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from asset_allocation_contracts.ui_config import UiRuntimeConfig
+from api.service.runtime_contracts import UiRuntimeConfig
 from asset_allocation_runtime_common.foundation.postgres import connect
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -397,10 +397,7 @@ def create_app() -> FastAPI:
 
         broker_account_refresh_stop_event: asyncio.Event | None = None
         broker_account_refresh_task: asyncio.Task[None] | None = None
-        if (
-            settings.postgres_dsn
-            and workers_enabled
-        ):
+        if settings.postgres_dsn and workers_enabled:
             broker_account_refresh_service = BrokerAccountStatusRefreshService(
                 TradeDeskRepository(settings.postgres_dsn),
                 settings.broker_account_status_refresh,
@@ -792,10 +789,16 @@ def create_app() -> FastAPI:
                 "apiBaseUrl": settings.ui_oidc_config.get("apiBaseUrl") or "/api",
                 "authSessionMode": settings.auth_session_mode,
                 "authProvider": settings.ui_auth_provider,
-                "oidcAuthority": settings.ui_oidc_config.get("authority") if settings.ui_auth_provider == "oidc" else None,
-                "oidcClientId": settings.ui_oidc_config.get("clientId") if settings.ui_auth_provider == "oidc" else None,
+                "oidcAuthority": settings.ui_oidc_config.get("authority")
+                if settings.ui_auth_provider == "oidc"
+                else None,
+                "oidcClientId": settings.ui_oidc_config.get("clientId")
+                if settings.ui_auth_provider == "oidc"
+                else None,
                 "oidcScopes": settings.ui_oidc_config.get("scope") if settings.ui_auth_provider == "oidc" else [],
-                "oidcRedirectUri": settings.ui_oidc_config.get("redirectUri") if settings.ui_auth_provider == "oidc" else None,
+                "oidcRedirectUri": settings.ui_oidc_config.get("redirectUri")
+                if settings.ui_auth_provider == "oidc"
+                else None,
                 "oidcPostLogoutRedirectUri": settings.ui_oidc_config.get("postLogoutRedirectUri")
                 if settings.ui_auth_provider == "oidc"
                 else None,

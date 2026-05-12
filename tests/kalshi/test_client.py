@@ -40,6 +40,8 @@ def test_get_account_limits_parses_nested_live_bucket_shape(client: KalshiTradin
     assert limits.usage_tier == "basic"
     assert limits.read_limit == 200
     assert limits.write_limit == 100
+    assert limits.read.refill_rate == 200
+    assert limits.write.bucket_capacity == 100
     client._transport.get.assert_called_with("/account/limits", authenticated=True)
 
 
@@ -127,6 +129,67 @@ def test_get_market_parses_fixed_point_fields(client: KalshiTradingClient) -> No
     assert format(market.yes_ask_size_fp or 0, "f") == "10.00"
     assert market.fractional_trading_enabled is True
     client._transport.get.assert_called_with("/markets/KXTEST-1", authenticated=False)
+
+
+def test_list_fills_calls_portfolio_fills_and_parses_fixed_point_fields(client: KalshiTradingClient) -> None:
+    client._transport.get.return_value = {
+        "fills": [
+            {
+                "fill_id": "fill-1",
+                "trade_id": "trade-1",
+                "order_id": "order-1",
+                "ticker": "KXTEST-1",
+                "market_ticker": "KXTEST-1",
+                "side": "yes",
+                "action": "buy",
+                "outcome_side": "yes",
+                "book_side": "bid",
+                "count_fp": "10.00",
+                "yes_price_dollars": "0.5600",
+                "fee_cost": "0.0100",
+                "created_time": "2026-01-01T00:00:00Z",
+                "subaccount_number": 1,
+                "ts": 1_767_225_600,
+            }
+        ],
+        "cursor": "",
+    }
+
+    page = client.list_fills(ticker="KXTEST-1", limit=50, subaccount=1)
+
+    assert page.cursor is None
+    assert page.fills[0].fill_id == "fill-1"
+    assert format(page.fills[0].count_fp, "f") == "10.00"
+    assert format(page.fills[0].yes_price_dollars or 0, "f") == "0.5600"
+    client._transport.get.assert_called_with(
+        "/portfolio/fills",
+        params={"ticker": "KXTEST-1", "limit": 50, "subaccount": 1},
+        authenticated=True,
+    )
+
+
+def test_historical_read_methods_call_official_paths(client: KalshiTradingClient) -> None:
+    client._transport.get.side_effect = [
+        {
+            "market_settled_ts": "2026-01-01T00:00:00Z",
+            "trades_created_ts": "2026-01-02T00:00:00Z",
+            "orders_updated_ts": "2026-01-03T00:00:00Z",
+        },
+        {"fills": [], "cursor": ""},
+        {"orders": [], "cursor": ""},
+    ]
+
+    cutoff = client.get_historical_cutoff()
+    fills = client.list_historical_fills(order_id="order-1", limit=25)
+    orders = client.list_historical_orders(status="canceled", limit=25)
+
+    assert cutoff.trades_created_ts.isoformat() == "2026-01-02T00:00:00+00:00"
+    assert fills.fills == []
+    assert orders.orders == []
+    assert client._transport.get.call_args_list[0].kwargs == {"authenticated": False}
+    assert client._transport.get.call_args_list[0].args == ("/historical/cutoff",)
+    assert client._transport.get.call_args_list[1].args == ("/historical/fills",)
+    assert client._transport.get.call_args_list[2].args == ("/historical/orders",)
 
 
 def test_cancel_order_parses_reduced_quantity(client: KalshiTradingClient) -> None:

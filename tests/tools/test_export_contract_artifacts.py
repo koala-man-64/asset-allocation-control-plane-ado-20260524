@@ -12,8 +12,8 @@ import pytest
 
 
 _SHARED_PINS = {
-    "asset-allocation-contracts": "3.23.0",
-    "asset-allocation-runtime-common": "3.8.2",
+    "asset-allocation-contracts": "3.24.0",
+    "asset-allocation-runtime-common": "3.9.0",
 }
 
 
@@ -48,6 +48,9 @@ def _install_fake_ui_config(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_ui_config_module = ModuleType("asset_allocation_contracts.ui_config")
     fake_ui_config_module.UiRuntimeConfig = FakeUiRuntimeConfig  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "asset_allocation_contracts.ui_config", fake_ui_config_module)
+    fake_runtime_contracts_module = ModuleType("api.service.runtime_contracts")
+    fake_runtime_contracts_module.UiRuntimeConfig = FakeUiRuntimeConfig  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "api.service.runtime_contracts", fake_runtime_contracts_module)
 
 
 def _install_fake_export_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,7 +131,7 @@ def test_check_mode_reports_openapi_path_summary(tmp_path: Path, monkeypatch, ca
 def test_check_mode_reports_format_only_json_drift(tmp_path: Path, monkeypatch, capsys) -> None:
     export = _load_export_module()
     artifact_path = tmp_path / "ui-runtime-config.schema.json"
-    artifact_path.write_text("{\"alpha\":1,\"beta\":2}\n", encoding="utf-8")
+    artifact_path.write_text('{"alpha":1,"beta":2}\n', encoding="utf-8")
     monkeypatch.setattr(
         export,
         "_render_artifact_texts",
@@ -164,7 +167,7 @@ def test_shared_dependency_guard_rejects_mismatch_before_app_import(monkeypatch)
         monkeypatch,
         {
             "asset-allocation-contracts": "3.11.0",
-            "asset-allocation-runtime-common": "3.8.2",
+            "asset-allocation-runtime-common": "3.9.0",
         },
     )
     imported_app = False
@@ -182,9 +185,9 @@ def test_shared_dependency_guard_rejects_mismatch_before_app_import(monkeypatch)
         export._render_artifact_texts()
 
     message = str(exc_info.value)
-    assert "asset-allocation-contracts: required 3.23.0, installed 3.11.0" in message
-    assert "python -m pip install asset-allocation-contracts==3.23.0" in message
-    assert "asset-allocation-runtime-common==3.8.2 --no-deps" in message
+    assert "asset-allocation-contracts: required 3.24.0, installed 3.11.0" in message
+    assert "python -m pip install asset-allocation-contracts==3.24.0" in message
+    assert "asset-allocation-runtime-common==3.9.0 --no-deps" in message
     assert imported_app is False
 
 
@@ -203,8 +206,8 @@ def test_shared_dependency_guard_rejects_missing_package(monkeypatch) -> None:
         export._assert_shared_dependency_versions_current()
 
     message = str(exc_info.value)
-    assert "asset-allocation-contracts: required 3.23.0, installed not installed" in message
-    assert "python -m pip install asset-allocation-contracts==3.23.0" in message
+    assert "asset-allocation-contracts: required 3.24.0, installed not installed" in message
+    assert "python -m pip install asset-allocation-contracts==3.24.0" in message
 
 
 def test_openapi_export_uses_canonical_unprefixed_api_surface(monkeypatch) -> None:

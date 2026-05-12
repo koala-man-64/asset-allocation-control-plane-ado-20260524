@@ -23,6 +23,9 @@ from kalshi.models import (
     KalshiAmendOrderResult,
     KalshiBalance,
     KalshiCancelOrderResult,
+    KalshiFill,
+    KalshiFillsPage,
+    KalshiHistoricalCutoff,
     KalshiMarket,
     KalshiMarketsPage,
     KalshiOrder,
@@ -31,6 +34,7 @@ from kalshi.models import (
     KalshiOrdersPage,
     KalshiPositionsPage,
     KalshiQueuePositionsResponse,
+    KalshiRateLimitBucket,
 )
 
 __all__ = [
@@ -45,6 +49,9 @@ __all__ = [
     "KalshiConflictError",
     "KalshiEnvironmentConfig",
     "KalshiError",
+    "KalshiFill",
+    "KalshiFillsPage",
+    "KalshiHistoricalCutoff",
     "KalshiInvalidResponseError",
     "KalshiMarket",
     "KalshiMarketsPage",
@@ -58,6 +65,7 @@ __all__ = [
     "KalshiPermissionError",
     "KalshiPositionsPage",
     "KalshiQueuePositionsResponse",
+    "KalshiRateLimitBucket",
     "KalshiRateLimitError",
     "KalshiServerError",
     "KalshiTimeoutError",

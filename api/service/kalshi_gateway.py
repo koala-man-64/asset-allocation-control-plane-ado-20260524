@@ -250,6 +250,46 @@ class KalshiGateway:
             call=lambda client: client.list_orders(**kwargs),
         )
 
+    def list_fills(self, *, environment: str, subject: Optional[str], **kwargs: Any) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="fills",
+            subject=subject,
+            write_operation=False,
+            call=lambda client: client.list_fills(**kwargs),
+        )
+
+    def get_historical_cutoff(self, *, environment: str, subject: Optional[str]) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="historical_cutoff",
+            subject=subject,
+            write_operation=False,
+            call=lambda client: client.get_historical_cutoff(),
+        )
+
+    def list_historical_fills(self, *, environment: str, subject: Optional[str], **kwargs: Any) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="historical_fills",
+            subject=subject,
+            write_operation=False,
+            call=lambda client: client.list_historical_fills(**kwargs),
+        )
+
+    def list_historical_orders(self, *, environment: str, subject: Optional[str], **kwargs: Any) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="historical_orders",
+            subject=subject,
+            write_operation=False,
+            call=lambda client: client.list_historical_orders(**kwargs),
+        )
+
     def get_order(self, *, environment: str, order_id: str, subject: Optional[str]) -> Any:
         env = _normalize_environment(environment)
         return self._execute(

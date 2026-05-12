@@ -21,6 +21,9 @@ from kalshi.models import (
     KalshiQueuePosition,
     KalshiQueuePositionsResponse,
     KalshiEventPosition,
+    KalshiFill,
+    KalshiFillsPage,
+    KalshiHistoricalCutoff,
     KalshiMarketPosition,
     serialize_json,
 )
@@ -85,6 +88,28 @@ class KalshiTradingClient:
                 "Kalshi order response was invalid.",
                 payload={"body": _serialize_payload(data)},
             ) from exc
+
+    def _parse_fills_page(self, data: Any, *, error_message: str) -> KalshiFillsPage:
+        if not isinstance(data, dict) or not isinstance(data.get("fills"), list):
+            raise KalshiInvalidResponseError(error_message, payload={"body": _serialize_payload(data)})
+        try:
+            return KalshiFillsPage(
+                fills=[KalshiFill.from_api_dict(item) for item in data["fills"] if isinstance(item, dict)],
+                cursor=str(data.get("cursor") or "") or None,
+            )
+        except Exception as exc:
+            raise KalshiInvalidResponseError(error_message, payload={"body": _serialize_payload(data)}) from exc
+
+    def _parse_orders_page(self, data: Any, *, error_message: str) -> KalshiOrdersPage:
+        if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
+            raise KalshiInvalidResponseError(error_message, payload={"body": _serialize_payload(data)})
+        try:
+            return KalshiOrdersPage(
+                orders=[KalshiOrder.from_api_dict(item) for item in data["orders"] if isinstance(item, dict)],
+                cursor=str(data.get("cursor") or "") or None,
+            )
+        except Exception as exc:
+            raise KalshiInvalidResponseError(error_message, payload={"body": _serialize_payload(data)}) from exc
 
     def list_markets(
         self,
@@ -233,15 +258,108 @@ class KalshiTradingClient:
             ),
             authenticated=True,
         )
-        if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
-            raise KalshiInvalidResponseError("Kalshi orders response was invalid.", payload={"body": _serialize_payload(data)})
-        try:
-            return KalshiOrdersPage(
-                orders=[KalshiOrder.from_api_dict(item) for item in data["orders"] if isinstance(item, dict)],
-                cursor=str(data.get("cursor") or "") or None,
+        return self._parse_orders_page(data, error_message="Kalshi orders response was invalid.")
+
+    def list_fills(
+        self,
+        *,
+        ticker: str | None = None,
+        order_id: str | None = None,
+        min_ts: int | None = None,
+        max_ts: int | None = None,
+        limit: int = 100,
+        cursor: str | None = None,
+        subaccount: int | None = None,
+    ) -> KalshiFillsPage:
+        data = self._transport.get(
+            "/portfolio/fills",
+            params=_clean_params(
+                {
+                    "ticker": ticker,
+                    "order_id": order_id,
+                    "min_ts": min_ts,
+                    "max_ts": max_ts,
+                    "limit": limit,
+                    "cursor": cursor,
+                    "subaccount": subaccount,
+                }
+            ),
+            authenticated=True,
+        )
+        return self._parse_fills_page(data, error_message="Kalshi fills response was invalid.")
+
+    def get_historical_cutoff(self) -> KalshiHistoricalCutoff:
+        data = self._transport.get("/historical/cutoff", authenticated=False)
+        if not isinstance(data, dict):
+            raise KalshiInvalidResponseError(
+                "Kalshi historical cutoff response was invalid.",
+                payload={"body": _serialize_payload(data)},
             )
+        try:
+            return KalshiHistoricalCutoff.from_api_dict(data)
         except Exception as exc:
-            raise KalshiInvalidResponseError("Kalshi orders response was invalid.", payload={"body": _serialize_payload(data)}) from exc
+            raise KalshiInvalidResponseError(
+                "Kalshi historical cutoff response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            ) from exc
+
+    def list_historical_fills(
+        self,
+        *,
+        ticker: str | None = None,
+        order_id: str | None = None,
+        min_ts: int | None = None,
+        max_ts: int | None = None,
+        limit: int = 100,
+        cursor: str | None = None,
+        subaccount: int | None = None,
+    ) -> KalshiFillsPage:
+        data = self._transport.get(
+            "/historical/fills",
+            params=_clean_params(
+                {
+                    "ticker": ticker,
+                    "order_id": order_id,
+                    "min_ts": min_ts,
+                    "max_ts": max_ts,
+                    "limit": limit,
+                    "cursor": cursor,
+                    "subaccount": subaccount,
+                }
+            ),
+            authenticated=True,
+        )
+        return self._parse_fills_page(data, error_message="Kalshi historical fills response was invalid.")
+
+    def list_historical_orders(
+        self,
+        *,
+        ticker: str | None = None,
+        event_ticker: str | None = None,
+        min_ts: int | None = None,
+        max_ts: int | None = None,
+        status: str | None = None,
+        limit: int = 100,
+        cursor: str | None = None,
+        subaccount: int | None = None,
+    ) -> KalshiOrdersPage:
+        data = self._transport.get(
+            "/historical/orders",
+            params=_clean_params(
+                {
+                    "ticker": ticker,
+                    "event_ticker": event_ticker,
+                    "min_ts": min_ts,
+                    "max_ts": max_ts,
+                    "status": status,
+                    "limit": limit,
+                    "cursor": cursor,
+                    "subaccount": subaccount,
+                }
+            ),
+            authenticated=True,
+        )
+        return self._parse_orders_page(data, error_message="Kalshi historical orders response was invalid.")
 
     def get_order(self, order_id: str) -> KalshiOrder:
         data = self._transport.get(f"/portfolio/orders/{order_id}", authenticated=True)

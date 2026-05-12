@@ -8,7 +8,7 @@ from anyio import from_thread
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 from psycopg import Error as PsycopgError
-from asset_allocation_contracts.results import ResultsReconcileResponse
+from api.service.runtime_contracts import ResultsReconcileResponse
 from asset_allocation_contracts.strategy_publication import (
     StrategyPublicationReconcileSignalRequest,
     StrategyPublicationReconcileSignalResponse,
@@ -163,7 +163,9 @@ async def get_strategy(name: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/strategies/{name}/revision")
-async def get_strategy_revision(name: str, request: Request, version: int | None = Query(default=None, ge=1)) -> dict[str, Any]:
+async def get_strategy_revision(
+    name: str, request: Request, version: int | None = Query(default=None, ge=1)
+) -> dict[str, Any]:
     validate_auth(request)
     revision = StrategyRepository(_require_postgres_dsn(request)).get_strategy_revision(name, version=version)
     if not revision:
@@ -535,8 +537,7 @@ async def resolve_symbol_enrichment_route(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Symbol enrichment confidence below threshold: "
-                f"{resolved.confidence!r} < {settings.confidence_min}."
+                f"Symbol enrichment confidence below threshold: {resolved.confidence!r} < {settings.confidence_min}."
             ),
         )
     return resolved

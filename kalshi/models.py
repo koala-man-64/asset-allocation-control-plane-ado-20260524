@@ -103,6 +103,24 @@ def _resolve_account_limit(
     return parsed_values.pop()
 
 
+def _validate_account_limit_aliases(
+    data: dict[str, Any],
+    *,
+    expected: int,
+    flat_name: str,
+    alias_name: str,
+) -> None:
+    candidates: list[tuple[str, Any]] = []
+    if flat_name in data:
+        candidates.append((flat_name, data[flat_name]))
+    if alias_name in data:
+        candidates.append((alias_name, data[alias_name]))
+    for field_name, value in candidates:
+        parsed = _strict_non_negative_int(value, field_name)
+        if parsed != expected:
+            raise ValueError(f"Kalshi account limits {field_name} conflicts with bucket_capacity.")
+
+
 def _bool_or_none(value: Any) -> bool | None:
     if value is None or value == "":
         return None
@@ -411,6 +429,8 @@ class KalshiOrder(SerializableModel):
     ticker: str
     side: str
     action: str
+    outcome_side: str
+    book_side: str
     type: Optional[str] = None
     status: Optional[str] = None
     yes_price_dollars: Decimal | None = None
@@ -439,6 +459,8 @@ class KalshiOrder(SerializableModel):
             ticker=str(data["ticker"]),
             side=str(data["side"]),
             action=str(data["action"]),
+            outcome_side=str(data.get("outcome_side") or data["side"]),
+            book_side=str(data.get("book_side") or ("bid" if str(data.get("action") or "").lower() == "buy" else "ask")),
             type=str(data.get("type") or "") or None,
             status=str(data.get("status") or "") or None,
             yes_price_dollars=_decimal_or_none(data.get("yes_price_dollars")),
@@ -463,6 +485,55 @@ class KalshiOrder(SerializableModel):
 @dataclass(frozen=True)
 class KalshiOrdersPage(SerializableModel):
     orders: list[KalshiOrder] = field(default_factory=list)
+    cursor: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class KalshiFill(SerializableModel):
+    fill_id: str
+    trade_id: Optional[str]
+    order_id: Optional[str]
+    ticker: str
+    market_ticker: Optional[str]
+    side: Optional[str]
+    action: Optional[str]
+    outcome_side: str
+    book_side: str
+    count_fp: Decimal
+    yes_price_dollars: Decimal | None = None
+    no_price_dollars: Decimal | None = None
+    is_taker: bool | None = None
+    fee_cost: Decimal | None = None
+    created_time: datetime | None = None
+    subaccount_number: int | None = None
+    ts: int | None = None
+
+    @staticmethod
+    def from_api_dict(data: dict[str, Any]) -> "KalshiFill":
+        return KalshiFill(
+            fill_id=str(data["fill_id"]),
+            trade_id=str(data.get("trade_id") or "") or None,
+            order_id=str(data.get("order_id") or "") or None,
+            ticker=str(data["ticker"]),
+            market_ticker=str(data.get("market_ticker") or "") or None,
+            side=str(data.get("side") or "") or None,
+            action=str(data.get("action") or "") or None,
+            outcome_side=str(data.get("outcome_side") or data.get("side") or ""),
+            book_side=str(data.get("book_side") or ("bid" if str(data.get("action") or "").lower() == "buy" else "ask")),
+            count_fp=Decimal(str(data["count_fp"])),
+            yes_price_dollars=_decimal_or_none(data.get("yes_price_dollars")),
+            no_price_dollars=_decimal_or_none(data.get("no_price_dollars")),
+            is_taker=_bool_or_none(data.get("is_taker")),
+            fee_cost=_decimal_or_none(data.get("fee_cost")),
+            created_time=_datetime_or_none(data.get("created_time")),
+            subaccount_number=_int_or_none(data.get("subaccount_number")),
+            ts=_int_or_none(data.get("ts")),
+        )
+
+
+@dataclass(frozen=True)
+class KalshiFillsPage(SerializableModel):
+    fills: list[KalshiFill] = field(default_factory=list)
     cursor: Optional[str] = None
 
 
@@ -504,15 +575,87 @@ class KalshiOrderQueuePositionResponse(SerializableModel):
 
 
 @dataclass(frozen=True)
+class KalshiRateLimitBucket(SerializableModel):
+    refill_rate: int
+    bucket_capacity: int
+
+    @staticmethod
+    def from_api_dict(data: dict[str, Any], *, field_name: str) -> "KalshiRateLimitBucket":
+        if "refill_rate" not in data:
+            raise ValueError(f"Kalshi account limits field {field_name}.refill_rate is required.")
+        if "bucket_capacity" not in data:
+            raise ValueError(f"Kalshi account limits field {field_name}.bucket_capacity is required.")
+        return KalshiRateLimitBucket(
+            refill_rate=_strict_non_negative_int(data["refill_rate"], f"{field_name}.refill_rate"),
+            bucket_capacity=_strict_non_negative_int(data["bucket_capacity"], f"{field_name}.bucket_capacity"),
+        )
+
+
+@dataclass(frozen=True)
 class KalshiAccountLimits(SerializableModel):
     usage_tier: str
-    read_limit: int
-    write_limit: int
+    read: KalshiRateLimitBucket
+    write: KalshiRateLimitBucket
+
+    @property
+    def read_limit(self) -> int:
+        return self.read.bucket_capacity
+
+    @property
+    def write_limit(self) -> int:
+        return self.write.bucket_capacity
 
     @staticmethod
     def from_api_dict(data: dict[str, Any]) -> "KalshiAccountLimits":
+        read_payload = data.get("read")
+        write_payload = data.get("write")
+        if isinstance(read_payload, dict):
+            read = KalshiRateLimitBucket.from_api_dict(read_payload, field_name="read")
+            _validate_account_limit_aliases(
+                data,
+                expected=read.bucket_capacity,
+                flat_name="read_limit",
+                alias_name="read_rate_limit",
+            )
+        else:
+            read = KalshiRateLimitBucket(
+                refill_rate=_resolve_account_limit(data, "read", "read_limit", "read_rate_limit"),
+                bucket_capacity=_resolve_account_limit(data, "read", "read_limit", "read_rate_limit"),
+            )
+        if isinstance(write_payload, dict):
+            write = KalshiRateLimitBucket.from_api_dict(write_payload, field_name="write")
+            _validate_account_limit_aliases(
+                data,
+                expected=write.bucket_capacity,
+                flat_name="write_limit",
+                alias_name="write_rate_limit",
+            )
+        else:
+            write = KalshiRateLimitBucket(
+                refill_rate=_resolve_account_limit(data, "write", "write_limit", "write_rate_limit"),
+                bucket_capacity=_resolve_account_limit(data, "write", "write_limit", "write_rate_limit"),
+            )
         return KalshiAccountLimits(
             usage_tier=_required_non_empty_string(data, "usage_tier"),
-            read_limit=_resolve_account_limit(data, "read", "read_limit", "read_rate_limit"),
-            write_limit=_resolve_account_limit(data, "write", "write_limit", "write_rate_limit"),
+            read=read,
+            write=write,
+        )
+
+
+@dataclass(frozen=True)
+class KalshiHistoricalCutoff(SerializableModel):
+    market_settled_ts: datetime | None
+    trades_created_ts: datetime
+    orders_updated_ts: datetime
+
+    @staticmethod
+    def from_api_dict(data: dict[str, Any]) -> "KalshiHistoricalCutoff":
+        trades_created_ts = _datetime_or_none(data.get("trades_created_ts"))
+        orders_updated_ts = _datetime_or_none(data.get("orders_updated_ts"))
+        if trades_created_ts is None or orders_updated_ts is None:
+            raise ValueError("Kalshi historical cutoff requires trades_created_ts and orders_updated_ts.")
+        return KalshiHistoricalCutoff(
+            market_settled_ts=_datetime_or_none(data.get("market_settled_ts")),
+            trades_created_ts=trades_created_ts,
+            orders_updated_ts=orders_updated_ts,
         )

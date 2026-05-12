@@ -15,11 +15,7 @@ def test_migration_number_duplicates_are_known_legacy_only() -> None:
         prefix = path.name.split("_", 1)[0]
         grouped[prefix].append(path.name)
 
-    duplicates = {
-        prefix: names
-        for prefix, names in grouped.items()
-        if len(names) > 1
-    }
+    duplicates = {prefix: names for prefix, names in grouped.items() if len(names) > 1}
 
     assert duplicates == {
         "0039": [
@@ -41,6 +37,10 @@ def test_migration_number_duplicates_are_known_legacy_only() -> None:
             "0044_intraday_watchlist_events.sql",
             "0044_notifications.sql",
         ],
+        "0045": [
+            "0045_backtest_policy_events.sql",
+            "0045_strategy_risk_profiles.sql",
+        ],
         "0047": [
             "0047_reusable_rebalance_policy_configs.sql",
             "0047_strategy_publication_reconcile.sql",
@@ -50,14 +50,7 @@ def test_migration_number_duplicates_are_known_legacy_only() -> None:
 
 def test_move_public_tables_to_core_handles_prior_public_symbols_shape() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0016_move_public_tables_to_core.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0016_move_public_tables_to_core.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "IF to_regclass('public.symbols') IS NOT NULL THEN" in text, (
@@ -66,9 +59,7 @@ def test_move_public_tables_to_core_handles_prior_public_symbols_shape() -> None
     assert "information_schema.columns" in text, (
         "0016 must inspect prior public.symbols columns before referencing them"
     )
-    assert "column_name = 'source_alpha_vantage'" in text, (
-        "0016 must detect the prior source_alpha_vantage column"
-    )
+    assert "column_name = 'source_alpha_vantage'" in text, "0016 must detect the prior source_alpha_vantage column"
     assert "column_name = 'source_alphavantage'" in text, (
         "0016 must tolerate environments where source_alphavantage exists instead"
     )
@@ -82,14 +73,7 @@ def test_move_public_tables_to_core_handles_prior_public_symbols_shape() -> None
 
 def test_regime_monitor_seed_uses_canonical_v2_semantics() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0026_regime_monitor.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0026_regime_monitor.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert '"highVolEnterThreshold": 28.0' in text
@@ -131,18 +115,12 @@ def test_apply_postgres_migrations_streams_file_inputs_to_docker_psql() -> None:
     assert "[System.IO.Path]::IsPathRooted($Path)" in text, (
         "apply_postgres_migrations must accept absolute migration directories from callers"
     )
-    assert '$dockerArgs += "-f"' in text, (
-        "apply_postgres_migrations must preserve -f when rewriting Docker psql args"
-    )
-    assert '$dockerArgs += "-"' in text, (
-        "apply_postgres_migrations must rewrite Docker file inputs to stdin"
-    )
+    assert '$dockerArgs += "-f"' in text, "apply_postgres_migrations must preserve -f when rewriting Docker psql args"
+    assert '$dockerArgs += "-"' in text, "apply_postgres_migrations must rewrite Docker file inputs to stdin"
     assert 'Invoke-NativeCommandCapture -Command "docker" -Arguments $dockerArgs -InputPath $dockerStdinPath' in text, (
         "apply_postgres_migrations must stream migration SQL into dockerized psql"
     )
-    assert "2>&1" not in text, (
-        "apply_postgres_migrations must not redirect psql stderr into PowerShell's error stream"
-    )
+    assert "2>&1" not in text, "apply_postgres_migrations must not redirect psql stderr into PowerShell's error stream"
     assert "return @($result.Stdout)" in text, (
         "apply_postgres_migrations queries must ignore benign psql notices on stderr"
     )
@@ -152,16 +130,23 @@ def test_apply_postgres_migrations_streams_file_inputs_to_docker_psql() -> None:
     assert 'throw "psql failed for migration $Path with exit code $($result.ExitCode).' in text
 
 
+def test_kalshi_account_snapshot_migration_is_provider_native_and_idempotent() -> None:
+    repo_root = _repo_root()
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0055_kalshi_account_snapshots.sql"
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS core.kalshi_account_snapshots" in text
+    assert "snapshot_payload jsonb NOT NULL" in text
+    assert "provider_environment text NOT NULL CHECK (provider_environment IN ('demo', 'live'))" in text
+    assert "subaccount integer NOT NULL CHECK (subaccount BETWEEN 0 AND 32)" in text
+    assert "PRIMARY KEY REFERENCES core.trade_accounts" in text
+    assert "ON core.kalshi_account_snapshots USING gin (snapshot_payload)" in text
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE core.kalshi_account_snapshots" in text
+
+
 def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_renames() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0019_gold_postgres_sync.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0019_gold_postgres_sync.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "DROP TABLE gold.market_data;" in text
@@ -174,14 +159,7 @@ def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_re
 
 def test_cleanup_migration_drops_noncanonical_gold_tables() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0029_drop_noncanonical_gold_tables.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0029_drop_noncanonical_gold_tables.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "FROM pg_tables" not in text
@@ -205,14 +183,7 @@ def test_cleanup_migration_drops_noncanonical_gold_tables() -> None:
 
 def test_drop_forward_pe_migration_rebuilds_finance_view_before_column_drop() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0028_drop_forward_pe_from_gold_finance.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0028_drop_forward_pe_from_gold_finance.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "DROP VIEW IF EXISTS gold.finance_data_by_date;" in text
@@ -225,14 +196,7 @@ def test_drop_forward_pe_migration_rebuilds_finance_view_before_column_drop() ->
 
 def test_alpha_vantage_source_unification_migration_drops_legacy_alias_column() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0030_unify_alpha_vantage_symbol_source.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0030_unify_alpha_vantage_symbol_source.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "ALTER TABLE core.symbols ADD COLUMN IF NOT EXISTS source_alpha_vantage BOOLEAN;" in text
@@ -243,14 +207,7 @@ def test_alpha_vantage_source_unification_migration_drops_legacy_alias_column() 
 
 def test_gold_column_lookup_migration_defines_constraints_and_indexes() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0031_gold_column_lookup.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0031_gold_column_lookup.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS gold.column_lookup" in text
@@ -265,14 +222,7 @@ def test_gold_column_lookup_migration_defines_constraints_and_indexes() -> None:
 
 def test_add_gold_finance_ratio_columns_migration_rebuilds_view_and_adds_ratio_columns() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0033_add_gold_finance_ratio_columns.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0033_add_gold_finance_ratio_columns.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "DROP VIEW IF EXISTS gold.finance_data_by_date;" in text
@@ -287,14 +237,7 @@ def test_add_gold_finance_ratio_columns_migration_rebuilds_view_and_adds_ratio_c
 
 def test_backtest_results_cutover_migration_creates_result_tables_and_drops_legacy_columns() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0034_backtest_results_postgres_cutover.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0034_backtest_results_postgres_cutover.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.backtest_run_summary" in text
@@ -318,14 +261,7 @@ def test_backtest_results_cutover_migration_creates_result_tables_and_drops_lega
 
 def test_backtest_summary_metrics_v3_migration_adds_cost_and_exposure_columns() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0035_backtest_summary_metrics_v3.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0035_backtest_summary_metrics_v3.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "gross_total_return DOUBLE PRECISION" in text
@@ -342,14 +278,7 @@ def test_backtest_summary_metrics_v3_migration_adds_cost_and_exposure_columns() 
 
 def test_backtest_position_analytics_v4_migration_adds_closed_position_surface() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0036_backtest_position_analytics_v4.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0036_backtest_position_analytics_v4.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "ADD COLUMN IF NOT EXISTS closed_positions INTEGER" in text
@@ -369,14 +298,7 @@ def test_backtest_position_analytics_v4_migration_adds_closed_position_surface()
 
 def test_results_freshness_migration_creates_refresh_tables_and_canonical_run_columns() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0037_results_freshness.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0037_results_freshness.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.ranking_refresh_state" in text
@@ -389,14 +311,7 @@ def test_results_freshness_migration_creates_refresh_tables_and_canonical_run_co
 
 def test_backtest_request_fingerprint_migration_adds_lookup_columns_and_indexes() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0038_backtest_request_fingerprints.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0038_backtest_request_fingerprints.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "ADD COLUMN IF NOT EXISTS config_fingerprint TEXT" in text
@@ -409,14 +324,7 @@ def test_backtest_request_fingerprint_migration_adds_lookup_columns_and_indexes(
 
 def test_symbol_enrichment_migration_creates_profile_tables_and_current_view() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0039_symbol_enrichment.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0039_symbol_enrichment.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.symbol_profiles" in text
@@ -427,12 +335,7 @@ def test_symbol_enrichment_migration_creates_profile_tables_and_current_view() -
 
 def test_schwab_oauth_pending_authorizations_migration_enforces_one_active_request() -> None:
     migration = (
-        _repo_root()
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0051_schwab_oauth_pending_authorizations.sql"
+        _repo_root() / "deploy" / "sql" / "postgres" / "migrations" / "0051_schwab_oauth_pending_authorizations.sql"
     )
     text = migration.read_text(encoding="utf-8")
 
@@ -445,14 +348,7 @@ def test_schwab_oauth_pending_authorizations_migration_enforces_one_active_reque
 
 def test_default_regime_multilabel_cutover_migration_rewrites_schema_and_strategy_policy() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0041_default_regime_multilabel_cutover.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0041_default_regime_multilabel_cutover.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS gold.regime_macro_inputs_daily" in text
@@ -475,14 +371,7 @@ def test_default_regime_multilabel_cutover_migration_rewrites_schema_and_strateg
 
 def test_government_signals_migration_creates_serving_tables_and_mapping_state() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0039_government_signals.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0039_government_signals.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.government_signal_source_state" in text
@@ -501,14 +390,7 @@ def test_government_signals_migration_creates_serving_tables_and_mapping_state()
 
 def test_add_gold_market_liquidity_features_migration_rebuilds_view_and_adds_columns() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0043_add_gold_market_liquidity_features.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0043_add_gold_market_liquidity_features.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "ADD COLUMN IF NOT EXISTS dist_prev_week_high_atr DOUBLE PRECISION" in text
@@ -529,12 +411,8 @@ def test_provision_azure_postgres_uses_valid_do_block_sql_for_app_user_creation(
     assert "function ConvertTo-SqlLiteral" in text, (
         "provision_azure_postgres must escape SQL string literals when building role SQL"
     )
-    assert "DO \\$\\$" not in text, (
-        "provision_azure_postgres must not emit backslash-escaped DO block delimiters"
-    )
-    assert "DO $$" in text, (
-        "provision_azure_postgres must emit literal DO block delimiters for psql"
-    )
+    assert "DO \\$\\$" not in text, "provision_azure_postgres must not emit backslash-escaped DO block delimiters"
+    assert "DO $$" in text, "provision_azure_postgres must emit literal DO block delimiters for psql"
     assert "$sqlTemplate = @'" in text, (
         "provision_azure_postgres should build the role-creation SQL from a single-quoted here-string template"
     )
@@ -597,14 +475,7 @@ def test_provision_azure_postgres_auto_falls_back_to_dockerized_psql_when_local_
 
 def test_portfolio_workspace_migration_creates_revisioned_domain_and_materialization_tables() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0039_portfolio_workspace.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0039_portfolio_workspace.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.portfolio_definitions" in text
@@ -627,14 +498,7 @@ def test_portfolio_workspace_migration_creates_revisioned_domain_and_materializa
 
 def test_portfolio_notional_allocations_migration_adds_revision_mode_columns() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0043_portfolio_notional_allocations.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0043_portfolio_notional_allocations.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "ALTER TABLE IF EXISTS core.portfolio_revisions" in text
@@ -649,14 +513,7 @@ def test_portfolio_notional_allocations_migration_adds_revision_mode_columns() -
 
 def test_notifications_migration_creates_request_delivery_token_and_audit_tables() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0044_notifications.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0044_notifications.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.notification_requests" in text
@@ -673,14 +530,7 @@ def test_notifications_migration_creates_request_delivery_token_and_audit_tables
 
 def test_backtest_policy_events_migration_creates_diagnostics_table_without_jsonb_indexes() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0045_backtest_policy_events.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0045_backtest_policy_events.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.backtest_policy_events" in text
@@ -697,14 +547,7 @@ def test_backtest_policy_events_migration_creates_diagnostics_table_without_json
 
 def test_strategy_publication_reconcile_migration_creates_durable_signal_table() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0047_strategy_publication_reconcile.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0047_strategy_publication_reconcile.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.strategy_publication_reconcile_signals" in text
@@ -720,14 +563,7 @@ def test_strategy_publication_reconcile_migration_creates_durable_signal_table()
 
 def test_trade_account_kalshi_seed_support_migration_widens_provider_checks_and_adds_key_guard() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0049_trade_account_kalshi_seed_support.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0049_trade_account_kalshi_seed_support.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE" not in text
@@ -743,14 +579,7 @@ def test_trade_account_kalshi_seed_support_migration_widens_provider_checks_and_
 
 def test_trade_blotter_activity_migration_creates_provider_event_ledger() -> None:
     repo_root = _repo_root()
-    migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0054_trade_blotter_activity.sql"
-    )
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0054_trade_blotter_activity.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.trade_blotter_activity" in text
@@ -768,12 +597,7 @@ def test_trade_blotter_activity_migration_creates_provider_event_ledger() -> Non
 def test_reusable_config_library_schema_repair_migration_is_idempotent() -> None:
     repo_root = _repo_root()
     migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0050_reusable_config_library_schema_repair.sql"
+        repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0050_reusable_config_library_schema_repair.sql"
     )
     text = migration.read_text(encoding="utf-8")
 
@@ -817,12 +641,7 @@ def test_reusable_config_library_schema_repair_migration_is_idempotent() -> None
 def test_option_strategy_configuration_library_migration_is_idempotent() -> None:
     repo_root = _repo_root()
     migration = (
-        repo_root
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0052_option_strategy_configuration_library.sql"
+        repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0052_option_strategy_configuration_library.sql"
     )
     text = migration.read_text(encoding="utf-8")
 
@@ -841,14 +660,7 @@ def test_option_strategy_configuration_library_migration_is_idempotent() -> None
 
 
 def test_trade_account_activities_migration_creates_blotter_table_indexes_and_grants() -> None:
-    migration = (
-        _repo_root()
-        / "deploy"
-        / "sql"
-        / "postgres"
-        / "migrations"
-        / "0053_trade_account_activities.sql"
-    )
+    migration = _repo_root() / "deploy" / "sql" / "postgres" / "migrations" / "0053_trade_account_activities.sql"
     text = migration.read_text(encoding="utf-8")
 
     assert "CREATE TABLE IF NOT EXISTS core.trade_account_activities" in text

@@ -17,6 +17,7 @@ from asset_allocation_contracts.broker_accounts import (
     ReconnectBrokerAccountRequest,
     RefreshBrokerAccountRequest,
 )
+from asset_allocation_contracts.kalshi_accounts import KalshiAccountSnapshot
 
 from api.service.auth import AuthContext
 from api.service.broker_account_configuration_service import (
@@ -90,6 +91,17 @@ def _operations_service(request: Request) -> BrokerAccountOperationsService:
         ),
         refresh_service,
     )
+
+
+def _trade_repository(request: Request) -> TradeDeskRepository:
+    dsn = str(request.app.state.settings.postgres_dsn or "").strip()
+    if not dsn:
+        raise HTTPException(
+            status_code=503,
+            detail="Postgres is required for broker account endpoints.",
+            headers={"Cache-Control": "no-store"},
+        )
+    return TradeDeskRepository(dsn)
 
 
 def _onboarding_service(request: Request) -> BrokerAccountOnboardingService:
@@ -249,6 +261,32 @@ async def get_broker_account(
     except BrokerAccountOperationsError as exc:
         _handle_operations_error(exc)
         raise
+
+
+@router.get("/broker-accounts/{account_id}/kalshi/snapshot", response_model=KalshiAccountSnapshot)
+async def get_kalshi_broker_account_snapshot(
+    account_id: str,
+    request: Request,
+    response: Response,
+    _auth_context: AuthContext = Depends(require_trade_desk_read_access),
+) -> KalshiAccountSnapshot:
+    _set_no_store(response)
+    repository = _trade_repository(request)
+    record = repository.get_account_record(account_id)
+    if record is None or record.account.provider != "kalshi":
+        raise HTTPException(
+            status_code=404,
+            detail=f"Kalshi account snapshot for '{account_id}' was not found.",
+            headers={"Cache-Control": "no-store"},
+        )
+    snapshot = repository.get_kalshi_account_snapshot(account_id)
+    if snapshot is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Kalshi account snapshot for '{account_id}' was not found.",
+            headers={"Cache-Control": "no-store"},
+        )
+    return snapshot
 
 
 @router.post("/broker-accounts/{account_id}/reconnect", response_model=BrokerAccountActionResponse)

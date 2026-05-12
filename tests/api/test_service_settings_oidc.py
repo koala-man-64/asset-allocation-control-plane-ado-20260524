@@ -274,6 +274,8 @@ def test_kalshi_settings_allow_unconfigured_environments(monkeypatch: pytest.Mon
 
     assert settings.kalshi.demo_configured is False
     assert settings.kalshi.live_configured is False
+    assert settings.kalshi.demo_base_url == "https://external-api.demo.kalshi.co/trade-api/v2"
+    assert settings.kalshi.live_base_url == "https://external-api.kalshi.com/trade-api/v2"
 
 
 def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from asset_allocation_contracts.ui_config import UiRuntimeConfig
+from api.service.runtime_contracts import UiRuntimeConfig
 
 from api.service.app import create_app
 from tests.api._client import get_test_client
@@ -116,5 +116,3 @@ async def test_config_js_preserves_explicit_oidc_redirect_uri(monkeypatch: pytes
     assert validated.oidcAudience == ["asset-allocation-api"]
     assert validated.oidcRedirectUri == "https://asset-allocation.example.com/auth/callback"
     assert validated.oidcPostLogoutRedirectUri == "https://asset-allocation.example.com/auth/logout-complete"
-
-
