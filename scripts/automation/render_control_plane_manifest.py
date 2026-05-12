@@ -91,7 +91,42 @@ def _render_placeholders(template: str, env: dict[str, str]) -> str:
         return _render_yaml_scalar(match.group(2), env, fallback=match.group(0))
 
     rendered = _QUOTED_PLACEHOLDER_PATTERN.sub(replace_quoted, template)
-    return _PLACEHOLDER_PATTERN.sub(lambda match: _render_yaml_scalar(match.group(1), env, fallback=match.group(0)), rendered)
+
+    def replace_remaining(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in env:
+            return match.group(0)
+        value = _normalize_quoted_scalar_env_value(
+            _normalize_optional_placeholder_env_value(name, env[name])
+        )
+        quote_context = _placeholder_quote_context(rendered, match.start(), match.end())
+        if quote_context == '"':
+            return json.dumps(value)[1:-1]
+        if quote_context == "'":
+            return value.replace("'", "''")
+        return json.dumps(value)
+
+    return _PLACEHOLDER_PATTERN.sub(replace_remaining, rendered)
+
+
+def _placeholder_quote_context(text: str, start: int, end: int) -> str:
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    if line_end == -1:
+        line_end = len(text)
+    prefix = text[line_start:start]
+    suffix = text[end:line_end]
+
+    for quote in ('"', "'"):
+        prefix_count = 0
+        index = 0
+        while index < len(prefix):
+            if prefix[index] == quote and (quote == "'" or index == 0 or prefix[index - 1] != "\\"):
+                prefix_count += 1
+            index += 1
+        if prefix_count % 2 == 1 and quote in suffix:
+            return quote
+    return ""
 
 
 def _normalize_quoted_scalar_env_value(value: str) -> str:

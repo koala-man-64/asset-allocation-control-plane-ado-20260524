@@ -37,6 +37,7 @@ AZURE_FOLDER_EARNINGS,deploy_var,variable,deploy_config,true,Canonical earnings 
 AZURE_FOLDER_TARGETS,deploy_var,variable,deploy_config,true,Canonical price-target folder name.
 API_APP_NAME,deploy_var,variable,deploy_config,true,Control-plane Container App name.
 API_DEPLOY_MANIFEST,deploy_var,variable,deploy_config,true,Manifest path used by deploy-prod.yml. Default is deploy/app_api.yaml for internal-only API; deploy/app_api_public.yaml is break-glass only.
+API_PRIVATE_CUSTOM_HOSTNAME,deploy_var,variable,deploy_config,true,Optional private/internal custom hostname for asset-allocation-api private UI-to-API routing only; must not be registered with Schwab or E*TRADE.
 ALLOW_PUBLIC_API_INGRESS,deploy_var,variable,deploy_config,true,Break-glass guard that must be true before deploy-prod.yml accepts deploy/app_api_public.yaml.
 OAUTH_CALLBACK_APP_NAME,deploy_var,variable,deploy_config,true,Public OAuth callback Container App name.
 OAUTH_CALLBACK_DEPLOY_MANIFEST,deploy_var,variable,deploy_config,true,Manifest path for the public OAuth callback Container App.

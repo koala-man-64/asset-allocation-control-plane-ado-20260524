@@ -46,13 +46,13 @@ E*TRADE does not self-serve callback registration. Per the official developer gu
 - your consumer key
 - the callback URL you want associated with that key
 
-Production public callback origin:
+Production public callback origin. After custom-domain cutover, this should be the custom UI hostname, not the generated API hostname:
 
-- `https://{asset-allocation-ui-fqdn}`
+- `https://{ui-public-host}`
 
 Register this exact callback URL for both sandbox and live keys unless a separate approved E*TRADE app requires a different key-specific URL:
 
-- `https://{asset-allocation-ui-fqdn}/api/providers/etrade/connect/callback`
+- `https://{ui-public-host}/api/providers/etrade/connect/callback`
 
 Official references:
 

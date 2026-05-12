@@ -992,6 +992,8 @@ function Get-ContainerAppIngressOrigin {
 function Get-ApiPublicBaseUrl {
     $app = Get-ContainerApp -AppName (Get-ApiContainerAppName)
     if ($null -eq $app) { return "" }
+    $ingressExternal = Get-NestedObjectPropertyValue -Object $app -PropertyPath @("properties", "configuration", "ingress", "external")
+    if ($ingressExternal -ne $true -and ([string]$ingressExternal).ToLowerInvariant() -ne "true") { return "" }
     return (Get-ContainerAppIngressOrigin -App $app)
 }
 
@@ -1008,9 +1010,18 @@ function Get-UiPublicBaseUrl {
     return (Get-ContainerAppIngressOrigin -App $app)
 }
 
+function Get-UiPublicRedirectUri {
+    $origin = Get-UiPublicBaseUrl
+    if ([string]::IsNullOrWhiteSpace($origin)) { return "" }
+    return "$($origin.TrimEnd("/"))/auth/callback"
+}
+
 function Get-OAuthCallbackPublicBaseUrl {
     $configuredOrigin = Convert-ToAbsoluteOrigin -Value (Get-ConfiguredValue -Keys @("BROKER_CONNECTION_AUTH_LINK_BASE_URL"))
     if (-not [string]::IsNullOrWhiteSpace($configuredOrigin)) { return $configuredOrigin }
+
+    $uiOrigin = Get-UiPublicBaseUrl
+    if (-not [string]::IsNullOrWhiteSpace($uiOrigin)) { return $uiOrigin }
 
     $app = Get-ContainerApp -AppName (Get-OAuthCallbackContainerAppName)
     if ($null -eq $app) { return "" }
@@ -1360,8 +1371,7 @@ function Resolve-DiscoveredValue {
             }
         }
         "UI_OIDC_REDIRECT_URI" {
-            $app = Get-ContainerApp -AppName (Get-UiContainerAppName)
-            $redirectUri = Get-ContainerAppRedirectUri -App $app
+            $redirectUri = Get-UiPublicRedirectUri
             if (-not [string]::IsNullOrWhiteSpace($redirectUri)) { return (New-Resolution -Key $Key -Value $redirectUri -Source "azure") }
         }
         "BROKER_CONNECTION_AUTH_LINK_BASE_URL" {

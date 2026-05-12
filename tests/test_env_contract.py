@@ -137,6 +137,21 @@ def test_template_matches_contract_surface() -> None:
     assert env_keys(repo_root() / ".env.template") == set(contract_map())
 
 
+def test_custom_domain_contract_keeps_api_private_and_callbacks_on_ui() -> None:
+    contract = contract_map()
+    assert "API_PRIVATE_CUSTOM_HOSTNAME" in contract
+    assert contract["API_PRIVATE_CUSTOM_HOSTNAME"]["ado_storage"] == "variable"
+    assert "must not be registered with Schwab or E*TRADE" in contract["API_PRIVATE_CUSTOM_HOSTNAME"]["notes"]
+    assert (
+        env_map(repo_root() / ".env.template")["API_PRIVATE_CUSTOM_HOSTNAME"] == ""
+    )
+    docs = (repo_root() / "docs" / "ops" / "custom-domains.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Do not give Schwab or E*TRADE an API hostname" in docs
+    assert "ALLOW_PUBLIC_API_INGRESS=false" in docs
+
+
 def test_workflow_refs_are_documented() -> None:
     contract = contract_map()
     for name in workflow_refs(WORKFLOW_VAR_PATTERN):
@@ -246,6 +261,10 @@ def test_setup_env_uses_github_and_runtime_discovery_paths() -> None:
     assert "function Format-SuggestedDisplayValue" in text
     assert "function Get-UiContainerAppName" in text
     assert "function Get-ApiCorsAllowOrigins" in text
+    assert "function Get-UiPublicRedirectUri" in text
+    assert "function Get-OAuthCallbackPublicBaseUrl" in text
+    assert "$uiOrigin = Get-UiPublicBaseUrl" in text
+    assert "if ($ingressExternal -ne $true" in text
     assert '"API_CORS_ALLOW_ORIGINS" {' in text
     assert "Convert-ToAbsoluteOrigin -Value $uiPublicHostname -AssumeHttpsHostname" in text
     assert "Convert-ToAbsoluteOrigin -Value $uiRedirectUri" in text

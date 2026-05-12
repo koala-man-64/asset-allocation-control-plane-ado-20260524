@@ -50,9 +50,9 @@ Do not expose the full control-plane API just to complete Schwab OAuth. The main
 - Route: `GET /api/providers/schwab/connect/callback`
 - UI proxy: forwards `/api/` paths to the private API and preserves the callback query string
 
-Use the UI app FQDN and register this exact Schwab app callback URL:
+Use the UI public host. After custom-domain cutover, this should be the custom UI hostname, not the generated API hostname. Register this exact Schwab app callback URL:
 
-- `https://{asset-allocation-ui-fqdn}/api/providers/schwab/connect/callback`
+- `https://{ui-public-host}/api/providers/schwab/connect/callback`
 
 Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Azure DevOps variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, the internal API URL, the thin callback app after UI validation, or the break-glass public API URL for cloud operation.
 
@@ -101,7 +101,7 @@ The browser callback accepts Schwab's no-state redirect by consuming the one act
 2. emails the operator the Schwab authorization link,
 3. exits with reauth-required status code `2`.
 
-The public callback app completes the browser redirect later and writes the shared token store.
+The public UI host completes the browser redirect later by proxying the callback route to the private API, which writes the shared token store.
 
 ## Local Bootstrap Break-Glass
 
@@ -118,7 +118,7 @@ One-time setup:
 Emergency local reauth:
 
 1. Prefer Account Operations or the scheduled refresh job email in cloud.
-2. If the public callback app is unavailable, run `python -m schwab.bootstrap_token` on the laptop.
+2. If the public UI callback path is unavailable, run `python -m schwab.bootstrap_token` on the laptop.
 3. Complete Schwab consent in the browser.
 4. The API and scheduled refresh job use the updated token on their next read or 10-minute tick.
 
