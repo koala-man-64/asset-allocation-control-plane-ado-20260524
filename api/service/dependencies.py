@@ -278,6 +278,18 @@ def require_ai_relay_access(request: Request) -> AuthContext:
     return auth_context
 
 
+def require_universe_generation_access(request: Request) -> AuthContext:
+    auth_context = require_ai_relay_access(request)
+    settings = get_settings(request)
+    _require_configured_roles(
+        request=request,
+        auth_context=auth_context,
+        required_roles=settings.universe_generation.required_roles,
+        log_prefix="Universe generation",
+    )
+    return auth_context
+
+
 def require_data_discovery_read_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).data_discovery

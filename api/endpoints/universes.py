@@ -7,8 +7,17 @@ from typing import Any, List
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
+from asset_allocation_contracts.strategy import (
+    UniverseConfigDraftGenerationRequest,
+    UniverseConfigDraftGenerationResponse,
+)
 from api.openapi_models import UniverseDefinitionOutput, UniversePreviewResponse
-from api.service.dependencies import validate_auth
+from api.service.dependencies import require_universe_generation_access, validate_auth
+from api.service.openai_responses_gateway import AiRelayGatewayError
+from api.service.universe_config_draft_generator import (
+    UniverseConfigDraftGenerationError,
+    UniverseConfigDraftGenerator,
+)
 from core.strategy_engine.universe import (
     list_gold_universe_catalog,
     preview_gold_universe,
@@ -81,6 +90,14 @@ def _build_detail_response(universe: dict[str, Any]) -> UniverseConfigDetailResp
     )
 
 
+def _request_id(request: Request) -> str:
+    return str(
+        getattr(getattr(request, "state", object()), "request_id", "")
+        or request.headers.get("x-request-id", "")
+        or "-"
+    )
+
+
 @router.get("/", response_model=List[UniverseConfigSummaryResponse])
 async def list_universe_configs(request: Request) -> List[dict[str, Any]]:
     validate_auth(request)
@@ -123,6 +140,31 @@ async def preview_universe(payload: UniversePreviewRequest, request: Request) ->
     except Exception as exc:
         logger.exception("Universe preview failed.")
         raise HTTPException(status_code=500, detail=f"Failed to preview universe: {exc}") from exc
+
+
+@router.post("/generate-draft", response_model=UniverseConfigDraftGenerationResponse)
+async def generate_universe_config_draft(
+    payload: UniverseConfigDraftGenerationRequest,
+    request: Request,
+) -> UniverseConfigDraftGenerationResponse:
+    auth_context = require_universe_generation_access(request)
+    dsn = _require_postgres_dsn(request)
+    settings = request.app.state.settings
+    generator = UniverseConfigDraftGenerator(
+        gateway=request.app.state.ai_relay_gateway,
+        settings=settings.universe_generation,
+    )
+    try:
+        return await generator.generate_draft(
+            request_id=_request_id(request),
+            auth_context=auth_context,
+            dsn=dsn,
+            payload=payload,
+        )
+    except AiRelayGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except UniverseConfigDraftGenerationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
 @router.get("/{name}/detail", response_model=UniverseConfigDetailResponse)

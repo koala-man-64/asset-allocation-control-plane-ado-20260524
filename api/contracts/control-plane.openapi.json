@@ -27130,6 +27130,156 @@
         "title": "UniverseConfigDetailResponse",
         "type": "object"
       },
+      "UniverseConfigDraftGenerationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "descriptionHint": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descriptionhint"
+          },
+          "intendedUse": {
+            "anyOf": [
+              {
+                "enum": [
+                  "research",
+                  "validation",
+                  "production_candidate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intendeduse"
+          },
+          "nameHint": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Namehint"
+          },
+          "plaintext": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Plaintext",
+            "type": "string"
+          },
+          "previewSampleLimit": {
+            "default": 25,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Previewsamplelimit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plaintext"
+        ],
+        "title": "UniverseConfigDraftGenerationRequest",
+        "type": "object"
+      },
+      "UniverseConfigDraftGenerationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/UniverseConfigPreset"
+          },
+          "explanation": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "fieldsUsed": {
+            "items": {
+              "enum": [
+                "market.close",
+                "security.is_active",
+                "security.sector",
+                "security.delisted_at",
+                "market.trade_date",
+                "market.timestamp",
+                "returns.return_20d",
+                "returns.return_126d",
+                "quality.piotroski_f_score",
+                "earnings.surprise_pct",
+                "security.market_cap",
+                "market.dollar_volume_20d",
+                "security.primary_listing",
+                "security.country",
+                "security.is_price_liquidity_eligible"
+              ],
+              "type": "string"
+            },
+            "title": "Fieldsused",
+            "type": "array"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniversePreviewResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft",
+          "explanation"
+        ],
+        "title": "UniverseConfigDraftGenerationResponse",
+        "type": "object"
+      },
+      "UniverseConfigPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/UniverseDefinition-Output"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ConfigIdentity"
+          }
+        },
+        "required": [
+          "identity",
+          "config"
+        ],
+        "title": "UniverseConfigPreset",
+        "type": "object"
+      },
       "UniverseConfigSummaryResponse": {
         "properties": {
           "description": {
@@ -27310,9 +27460,27 @@
         "type": "object"
       },
       "UniversePreviewResponse": {
+        "additionalProperties": false,
         "properties": {
           "fieldsUsed": {
             "items": {
+              "enum": [
+                "market.close",
+                "security.is_active",
+                "security.sector",
+                "security.delisted_at",
+                "market.trade_date",
+                "market.timestamp",
+                "returns.return_20d",
+                "returns.return_126d",
+                "quality.piotroski_f_score",
+                "earnings.surprise_pct",
+                "security.market_cap",
+                "market.dollar_volume_20d",
+                "security.primary_listing",
+                "security.country",
+                "security.is_price_liquidity_eligible"
+              ],
               "type": "string"
             },
             "title": "Fieldsused",
@@ -27326,10 +27494,13 @@
             "type": "array"
           },
           "source": {
+            "const": "postgres_gold",
+            "default": "postgres_gold",
             "title": "Source",
             "type": "string"
           },
           "symbolCount": {
+            "minimum": 0.0,
             "title": "Symbolcount",
             "type": "integer"
           },
@@ -27342,10 +27513,7 @@
           }
         },
         "required": [
-          "source",
-          "symbolCount",
-          "sampleSymbols",
-          "fieldsUsed"
+          "symbolCount"
         ],
         "title": "UniversePreviewResponse",
         "type": "object"
@@ -27556,6 +27724,47 @@
           }
         },
         "title": "UniversePreviewRequest",
+        "type": "object"
+      },
+      "api__openapi_models__UniversePreviewResponse": {
+        "properties": {
+          "fieldsUsed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fieldsused",
+            "type": "array"
+          },
+          "sampleSymbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Samplesymbols",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "symbolCount": {
+            "title": "Symbolcount",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "symbolCount",
+          "sampleSymbols",
+          "fieldsUsed"
+        ],
+        "title": "UniversePreviewResponse",
         "type": "object"
       },
       "asset_allocation_contracts__ranking__RankingPreviewResponse": {
@@ -44919,7 +45128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UniversePreviewResponse"
+                  "$ref": "#/components/schemas/api__openapi_models__UniversePreviewResponse"
                 }
               }
             },
@@ -48347,6 +48556,47 @@
         ]
       }
     },
+    "/api/universes/generate-draft": {
+      "post": {
+        "operationId": "generate_universe_config_draft_api_universes_generate_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UniverseConfigDraftGenerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniverseConfigDraftGenerationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Universe Config Draft",
+        "tags": [
+          "Universes"
+        ]
+      }
+    },
     "/api/universes/preview": {
       "post": {
         "operationId": "preview_universe_api_universes_preview_post",
@@ -48365,7 +48615,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UniversePreviewResponse"
+                  "$ref": "#/components/schemas/api__openapi_models__UniversePreviewResponse"
                 }
               }
             },

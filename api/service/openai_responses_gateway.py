@@ -208,15 +208,18 @@ class OpenAIResponsesGateway:
         chat_request: AiChatRequest,
         attachments: Sequence[AiRelayAttachment],
         model_override: str | None = None,
+        instructions_override: str | None = None,
+        json_schema_format: dict[str, Any] | None = None,
+        max_output_tokens_override: int | None = None,
         stream: bool = True,
         text_format: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         input_items = self.build_input_items(chat_request, attachments)
         payload: dict[str, Any] = {
             "model": str(model_override or self._settings.model),
-            "instructions": _SERVICE_INSTRUCTIONS,
+            "instructions": instructions_override or _SERVICE_INSTRUCTIONS,
             "input": input_items,
-            "max_output_tokens": self._settings.max_output_tokens,
+            "max_output_tokens": int(max_output_tokens_override or self._settings.max_output_tokens),
             "store": False,
             "stream": bool(stream),
             "reasoning": {
@@ -225,8 +228,9 @@ class OpenAIResponsesGateway:
             },
             "safety_identifier": auth_context.subject or f"anonymous-local:{request_id}",
         }
-        if text_format is not None:
-            payload["text"] = {"format": text_format}
+        response_format = text_format or json_schema_format
+        if response_format is not None:
+            payload["text"] = {"format": response_format}
         return payload
 
     @staticmethod
@@ -307,6 +311,9 @@ class OpenAIResponsesGateway:
         attachments: Sequence[AiRelayAttachment],
         model_override: str | None = None,
         text_format: dict[str, Any] | None = None,
+        instructions_override: str | None = None,
+        json_schema_format: dict[str, Any] | None = None,
+        max_output_tokens_override: int | None = None,
     ) -> str:
         self.assert_ready()
         AsyncOpenAI, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError = self._load_openai_sdk()
@@ -318,6 +325,9 @@ class OpenAIResponsesGateway:
             chat_request=chat_request,
             attachments=attachments,
             model_override=model_override,
+            instructions_override=instructions_override,
+            json_schema_format=json_schema_format,
+            max_output_tokens_override=max_output_tokens_override,
             stream=False,
             text_format=text_format,
         )

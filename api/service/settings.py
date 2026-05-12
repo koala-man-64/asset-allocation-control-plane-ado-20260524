@@ -433,6 +433,34 @@ class SymbolEnrichmentSettings:
 
 
 @dataclass(frozen=True)
+class UniverseGenerationSettings:
+    model: str = "gpt-5.4-mini"
+    max_prompt_chars: int = 4_000
+    max_output_tokens: int = 4_000
+    required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.Universe.Generate"])
+
+    @staticmethod
+    def from_env(*, default_model: str) -> "UniverseGenerationSettings":
+        return UniverseGenerationSettings(
+            model=_get_optional_str("UNIVERSE_GENERATION_MODEL") or default_model,
+            max_prompt_chars=_get_optional_int(
+                "UNIVERSE_GENERATION_MAX_PROMPT_CHARS",
+                default=4_000,
+                minimum=1,
+                maximum=40_000,
+            ),
+            max_output_tokens=_get_optional_int(
+                "UNIVERSE_GENERATION_MAX_OUTPUT_TOKENS",
+                default=4_000,
+                minimum=1,
+                maximum=32_000,
+            ),
+            required_roles=_split_csv(_get_optional_str("UNIVERSE_GENERATION_REQUIRED_ROLES"))
+            or ["AssetAllocation.Universe.Generate"],
+        )
+
+
+@dataclass(frozen=True)
 class ResultsReconcileSettings:
     allowed_jobs: list[str] = field(default_factory=lambda: ["results-reconcile-job"])
     required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.ResultsReconcile.Run"])
@@ -1125,6 +1153,7 @@ class ServiceSettings:
     schwab: SchwabSettings = field(default_factory=SchwabSettings)
     schwab_callback_url: Optional[str] = None
     symbol_enrichment: SymbolEnrichmentSettings = field(default_factory=SymbolEnrichmentSettings)
+    universe_generation: UniverseGenerationSettings = field(default_factory=UniverseGenerationSettings)
     results_reconcile: ResultsReconcileSettings = field(default_factory=ResultsReconcileSettings)
     intraday_monitor: IntradayMonitorSettings = field(default_factory=IntradayMonitorSettings)
     data_discovery: DataDiscoverySettings = field(default_factory=DataDiscoverySettings)
@@ -1286,6 +1315,7 @@ class ServiceSettings:
         if symbol_enrichment.enabled:
             if not ai_relay.enabled:
                 raise ValueError("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true.")
+        universe_generation = UniverseGenerationSettings.from_env(default_model=ai_relay.model)
         results_reconcile = ResultsReconcileSettings.from_env()
         intraday_monitor = IntradayMonitorSettings.from_env()
         data_discovery = DataDiscoverySettings.from_env()
@@ -1338,6 +1368,7 @@ class ServiceSettings:
             schwab=schwab,
             schwab_callback_url=schwab.callback_url,
             symbol_enrichment=symbol_enrichment,
+            universe_generation=universe_generation,
             results_reconcile=results_reconcile,
             intraday_monitor=intraday_monitor,
             data_discovery=data_discovery,

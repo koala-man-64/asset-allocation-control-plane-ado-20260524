@@ -77,6 +77,7 @@ Evidence:
 
 - Confirmed: `api/service/app.py` is the application composition root. It constructs the FastAPI app, owns lifespan startup and shutdown, wires auth and provider gateways, initializes realtime/log streaming support, and registers the route surfaces.
 - Confirmed: the API surface includes system, data, Postgres, universes, strategy configuration libraries, strategies, rankings, regimes, backtests, internal, realtime, and provider routes.
+- Confirmed: universe draft generation is control-plane-owned. `/api/universes/generate-draft` accepts plaintext intent, calls Azure OpenAI through `OpenAIResponsesGateway`, validates the generated JSON against shared contracts and the live universe catalog, previews the draft, and never persists it.
 - Confirmed: the repo also owns monitoring and control-plane inspection logic used to build richer system-health views than the simple liveness and readiness endpoints.
 - Confirmed: the repo publishes runtime contract artifacts for downstream consumers.
 - Inference: this control plane exists to centralize operator-visible runtime state, monitoring, and command surfaces so the UI and jobs runtimes can consume a stable control boundary instead of sharing source code.

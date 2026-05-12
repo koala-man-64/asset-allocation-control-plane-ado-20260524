@@ -172,6 +172,32 @@ def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPat
     assert settings.symbol_enrichment.max_symbols_per_run == 750
 
 
+def test_universe_generation_settings_default_to_ai_relay_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_RELAY_MODEL", "gpt-5.4")
+
+    settings = ServiceSettings.from_env()
+
+    assert settings.universe_generation.model == "gpt-5.4"
+    assert settings.universe_generation.max_prompt_chars == 4000
+    assert settings.universe_generation.max_output_tokens == 4000
+    assert settings.universe_generation.required_roles == ["AssetAllocation.Universe.Generate"]
+
+
+def test_universe_generation_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_RELAY_MODEL", "gpt-5.4-mini")
+    monkeypatch.setenv("UNIVERSE_GENERATION_MODEL", "gpt-5.4")
+    monkeypatch.setenv("UNIVERSE_GENERATION_MAX_PROMPT_CHARS", "2500")
+    monkeypatch.setenv("UNIVERSE_GENERATION_MAX_OUTPUT_TOKENS", "1500")
+    monkeypatch.setenv("UNIVERSE_GENERATION_REQUIRED_ROLES", "Role.One,Role.Two")
+
+    settings = ServiceSettings.from_env()
+
+    assert settings.universe_generation.model == "gpt-5.4"
+    assert settings.universe_generation.max_prompt_chars == 2500
+    assert settings.universe_generation.max_output_tokens == 1500
+    assert settings.universe_generation.required_roles == ["Role.One", "Role.Two"]
+
+
 def test_system_access_role_defaults() -> None:
     settings = ServiceSettings.from_env()
 

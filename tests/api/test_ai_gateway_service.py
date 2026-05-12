@@ -190,6 +190,54 @@ async def test_generate_text_response_uses_non_streaming_payload(monkeypatch: py
 
 
 @pytest.mark.asyncio
+async def test_generate_text_response_can_request_structured_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload_holder: dict[str, object] = {}
+
+    class _FakeResponses:
+        async def create(self, **kwargs):
+            payload_holder.update(kwargs)
+            return SimpleNamespace(output_text='{"ok":true}', status="completed")
+
+    class _FakeAsyncOpenAI:
+        def __init__(self, *, api_key: str, timeout: float):
+            self.responses = _FakeResponses()
+
+        async def close(self):
+            return None
+
+    fake_openai = types.ModuleType("openai")
+    fake_openai.AsyncOpenAI = _FakeAsyncOpenAI
+    fake_openai.APIConnectionError = type("APIConnectionError", (Exception,), {})
+    fake_openai.APIStatusError = type("APIStatusError", (Exception,), {})
+    fake_openai.APITimeoutError = type("APITimeoutError", (Exception,), {})
+    fake_openai.RateLimitError = type("RateLimitError", (Exception,), {})
+    monkeypatch.setitem(sys.modules, "openai", fake_openai)
+
+    schema_format = {
+        "type": "json_schema",
+        "name": "test_schema",
+        "schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]},
+        "strict": True,
+    }
+    gateway = OpenAIResponsesGateway(_gateway_settings())
+    output = await gateway.generate_text_response(
+        request_id="req-json",
+        auth_context=AuthContext(mode="anonymous", subject=None, claims={}),
+        chat_request=AiChatRequest(prompt="Return JSON."),
+        attachments=[],
+        instructions_override="Return strict JSON.",
+        json_schema_format=schema_format,
+        max_output_tokens_override=256,
+    )
+
+    assert output == '{"ok":true}'
+    assert payload_holder["instructions"] == "Return strict JSON."
+    assert payload_holder["text"] == {"format": schema_format}
+    assert payload_holder["max_output_tokens"] == 256
+    assert payload_holder["stream"] is False
+
+
+@pytest.mark.asyncio
 async def test_generate_text_response_uses_azure_openai_v1_base_url_and_token_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

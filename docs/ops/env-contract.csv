@@ -90,6 +90,10 @@ AI_RELAY_MAX_FILE_BYTES,deploy_var,variable,deploy_config,true,Maximum bytes acc
 AI_RELAY_MAX_TOTAL_FILE_BYTES,deploy_var,variable,deploy_config,true,Maximum combined upload bytes accepted by the AI relay endpoint.
 AI_RELAY_MAX_OUTPUT_TOKENS,deploy_var,variable,deploy_config,true,Maximum completion token budget passed to the AI relay model.
 AI_RELAY_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required to use the AI relay endpoint.
+UNIVERSE_GENERATION_MODEL,deploy_var,variable,deploy_config,true,Deploy-time fixed OpenAI model used by plaintext-to-universe draft generation.
+UNIVERSE_GENERATION_MAX_PROMPT_CHARS,deploy_var,variable,deploy_config,true,Maximum plaintext prompt size accepted by the universe draft generator.
+UNIVERSE_GENERATION_MAX_OUTPUT_TOKENS,deploy_var,variable,deploy_config,true,Maximum completion token budget passed to the universe draft generator.
+UNIVERSE_GENERATION_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required to generate universe config drafts.
 AZURE_OPENAI_ENDPOINT,deploy_var,variable,deploy_config,true,Azure OpenAI resource endpoint used when AI_RELAY_PROVIDER=azure_openai. Deploy resolves this from AZURE_OPENAI_ACCOUNT_NAME when unset.
 AZURE_OPENAI_TOKEN_SCOPE,deploy_var,variable,deploy_config,true,Managed identity token scope for Azure OpenAI v1 API calls.
 QUIVER_BASE_URL,deploy_var,variable,deploy_config,true,Quiver API base url.

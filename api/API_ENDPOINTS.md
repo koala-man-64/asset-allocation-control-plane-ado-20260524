@@ -14,6 +14,7 @@ API Root
     |-- /auth/session [GET] (auth.get_auth_session) - Returns the authenticated session summary used by the UI auth boundary :: api/endpoints/auth.py
     |-- /ai
     |   `-- /chat/stream [POST] (ai.stream_chat) - Authenticated SSE relay to the OpenAI Responses API; accepts JSON or multipart with optional files :: api/endpoints/ai.py
+    |-- /universes/generate-draft [POST] (universes.generate_universe_config_draft) - Azure OpenAI-backed plaintext-to-universe draft generator; validates and previews without saving :: api/endpoints/universes.py
     |-- /realtime/ticket [POST] (realtime.issue_realtime_ticket) - Issues a single-use websocket ticket for authenticated clients :: api/endpoints/realtime.py <== ui/src/hooks/useRealtime.ts
     |-- /ws/updates [WebSocket] (realtime.websocket_updates) - Real-time updates (system health/jobs/container apps/runtime config/debug symbols) :: api/endpoints/realtime.py <== ui/src/hooks/useRealtime.ts
     |
