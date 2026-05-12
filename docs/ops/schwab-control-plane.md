@@ -24,7 +24,7 @@ Set the following environment variables before using the routes:
 
 - `SCHWAB_CLIENT_ID`
 - `SCHWAB_CLIENT_SECRET`
-- `SCHWAB_APP_CALLBACK_URL` set to the public OAuth callback app URL
+- `SCHWAB_APP_CALLBACK_URL` set to the public UI-host callback URL
 - `POSTGRES_DSN`
 - `AZURE_STORAGE_ACCOUNT_NAME`
 - `GMAIL_FROM_ADDRESS`
@@ -43,19 +43,18 @@ Optional controls:
 
 ## Cloud Callback Architecture
 
-Do not expose the full control-plane API just to complete Schwab OAuth. The main API remains internal. Schwab browser redirects land on the dedicated public OAuth callback Container App:
+Do not expose the full control-plane API just to complete Schwab OAuth. The main API remains internal. Schwab browser redirects land on the public UI Container App, which proxies the callback path to the private API:
 
-- Container App: `asset-allocation-oauth-callback`
-- Manifest: `deploy/app_oauth_callback.yaml`
+- Public Container App: `asset-allocation-ui`
+- Private API Container App: `asset-allocation-api`
 - Route: `GET /api/providers/schwab/connect/callback`
-- Docs/OpenAPI: disabled
-- Account Operations, broker read/write, and system routes: not mounted
+- UI proxy: forwards `/api/` paths to the private API and preserves the callback query string
 
-Deploy the callback app, read its generated FQDN, and register this exact Schwab app callback URL:
+Use the UI app FQDN and register this exact Schwab app callback URL:
 
-- `https://{asset-allocation-oauth-callback-fqdn}/api/providers/schwab/connect/callback`
+- `https://{asset-allocation-ui-fqdn}/api/providers/schwab/connect/callback`
 
-Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Azure DevOps variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, the internal API URL, or the break-glass public API URL for cloud operation.
+Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Azure DevOps variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, the internal API URL, the thin callback app after UI validation, or the break-glass public API URL for cloud operation.
 
 Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 
@@ -73,8 +72,8 @@ Cloud cellphone/browser flow:
 2. The API or `schwab-token-refresh` job creates or reuses the single active row in `core.schwab_oauth_pending_authorizations`.
 3. The operator receives an email with the Schwab `authorize_url`.
 4. The operator opens the link on any browser, including a cellphone.
-5. Schwab redirects the browser to `GET /api/providers/schwab/connect/callback?code=...` on the public callback app.
-6. The callback app consumes the pending row, exchanges the code, and writes tokens to `schwab-oauth/tokens.json`.
+5. Schwab redirects the browser to `GET /api/providers/schwab/connect/callback?code=...` on the public UI host.
+6. The UI proxy forwards the callback to the private API; the API consumes the pending row, exchanges the code, and writes tokens to `schwab-oauth/tokens.json`.
 7. Verify with `GET /api/providers/schwab/session` or Account Operations.
 
 Manual API flow:

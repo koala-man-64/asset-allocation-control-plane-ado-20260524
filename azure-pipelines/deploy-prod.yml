@@ -117,7 +117,13 @@ stages:
                       export SCHWAB_REAUTH_NOTIFY_TO="${SCHWAB_REAUTH_NOTIFY_TO:-rdprokes@gmail.com}"
                       export GMAIL_FROM_ADDRESS="${GMAIL_FROM_ADDRESS:-rdprokes@gmail.com}"
                       export BROKER_CONNECTION_MAINTAINER_APP_NAME="${BROKER_CONNECTION_MAINTAINER_APP_NAME:-asset-allocation-broker-connection-maintainer}"
-                      export BROKER_CONNECTION_AUTH_LINK_BASE_URL="${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-${API_PUBLIC_BASE_URL:-}}"
+                      export ui_public_origin=""
+                      if [ -n "${UI_PUBLIC_HOSTNAME:-}" ]; then
+                        ui_public_host="${UI_PUBLIC_HOSTNAME#https://}"
+                        ui_public_host="${ui_public_host#http://}"
+                        ui_public_origin="https://${ui_public_host%/}"
+                      fi
+                      export BROKER_CONNECTION_AUTH_LINK_BASE_URL="${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-${ui_public_origin}}"
                       export BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS="${BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS:-60}"
                       export BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS="${BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS:-900}"
                       export BROKER_CONNECTION_MAINTAINER_BATCH_SIZE="${BROKER_CONNECTION_MAINTAINER_BATCH_SIZE:-500}"
@@ -127,7 +133,7 @@ stages:
                       export NOTIFICATIONS_DELIVERY_PROVIDER="${NOTIFICATIONS_DELIVERY_PROVIDER:-log}"
                       export NOTIFICATIONS_ACS_CONNECTION_STRING="${NOTIFICATIONS_ACS_CONNECTION_STRING:-}"
                       export NOTIFICATIONS_ACS_EMAIL_SENDER="${NOTIFICATIONS_ACS_EMAIL_SENDER:-}"
-                      export NOTIFICATIONS_APP_BASE_URL="${NOTIFICATIONS_APP_BASE_URL:-${API_PUBLIC_BASE_URL:-}}"
+                      export NOTIFICATIONS_APP_BASE_URL="${NOTIFICATIONS_APP_BASE_URL:-${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-}}"
                       export KALSHI_REQUIRED_ROLES="${KALSHI_REQUIRED_ROLES:-}"
                       export KALSHI_DEMO_BASE_URL="${KALSHI_DEMO_BASE_URL:-https://demo-api.kalshi.co/trade-api/v2}"
                       export KALSHI_DEMO_API_KEY_ID="${KALSHI_DEMO_API_KEY_ID:-}"

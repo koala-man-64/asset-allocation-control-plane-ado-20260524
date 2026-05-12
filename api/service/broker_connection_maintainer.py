@@ -619,7 +619,7 @@ class BrokerConnectionMaintainer:
     def _landing_url(self, provider: str, auth_request_id: str) -> str:
         base = str(self._settings.auth_link_base_url or "").rstrip("/")
         if not base:
-            raise ValueError("BROKER_CONNECTION_AUTH_LINK_BASE_URL or API_PUBLIC_BASE_URL is required for auth emails.")
+            raise ValueError("BROKER_CONNECTION_AUTH_LINK_BASE_URL is required for auth emails.")
         return f"{base}/api/providers/{provider}/connect/authorize/{auth_request_id}"
 
     def _send_auth_email(self, *, scope: ConnectionScope, landing_url: str, auth_request: AuthRequest) -> None:
@@ -948,15 +948,12 @@ def broker_connection_maintainer_settings_from_env(
             raise ValueError(f"{name} must be between {minimum} and {maximum}.")
         return value
 
-    resolved_api_public_base_url = api_public_base_url
     resolved_notifications_app_base_url = notifications_app_base_url
     if service_settings is not None:
-        resolved_api_public_base_url = service_settings.api_public_base_url
         resolved_notifications_app_base_url = service_settings.notifications.app_base_url
 
     auth_base = (
         str(os.environ.get("BROKER_CONNECTION_AUTH_LINK_BASE_URL") or "").strip()
-        or resolved_api_public_base_url
         or resolved_notifications_app_base_url
     )
     if auth_base:
