@@ -149,6 +149,10 @@ class SchwabGateway:
         )
         return _connect_payload(pending)
 
+    def get_pending_connect(self) -> dict[str, Any] | None:
+        pending = self._require_pending_authorizations().get_active(now=_utc_now())
+        return _connect_payload(pending) if pending is not None else None
+
     def complete_connect(self, *, code: str, state: str, subject: Optional[str]) -> dict[str, Any]:
         pending = self._pending_state(state=state)
         if pending.subject and subject and pending.subject != subject:
@@ -376,12 +380,14 @@ class SchwabGateway:
 
     def _finish_connect(self, *, code: str, pending: SchwabPendingAuthorization) -> dict[str, Any]:
         authorization_code = _nonblank(code, "code")
-        tokens = self._client.exchange_authorization_code(authorization_code)
+        pending_authorizations = self._require_pending_authorizations()
         now = _utc_now()
-        self._get_token_store().save(tokens, obtained_at=now, refresh_token_obtained_at=now)
-        consumed = self._require_pending_authorizations().consume(state=pending.state, now=now)
+        consumed = pending_authorizations.consume(state=pending.state, now=now)
         if consumed is None:
             raise SchwabGatewayValidationError("The callback did not match an active Schwab authorization request.")
+        tokens = self._client.exchange_authorization_code(authorization_code)
+        token_obtained_at = _utc_now()
+        self._get_token_store().save(tokens, obtained_at=token_obtained_at, refresh_token_obtained_at=token_obtained_at)
         stored = self._load_stored_tokens()
         token_state = self._token_state_from_stored(stored)
         return {

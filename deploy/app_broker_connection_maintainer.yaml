@@ -1,0 +1,177 @@
+location: East US
+name: ${BROKER_CONNECTION_MAINTAINER_APP_NAME}
+type: Microsoft.App/containerApps
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    "${ACR_PULL_IDENTITY_RESOURCE_ID}": {}
+    "${API_RUNTIME_IDENTITY_RESOURCE_ID}": {}
+properties:
+  managedEnvironmentId: ${CONTAINER_APPS_ENVIRONMENT_ID}
+  configuration:
+    activeRevisionsMode: Single
+    registries:
+    - server: ${ACR_LOGIN_SERVER}
+      identity: "${ACR_PULL_IDENTITY_RESOURCE_ID}"
+    secrets:
+    - name: backtest-pg-dsn
+      value: "${POSTGRES_DSN}"
+    - name: etrade-sandbox-consumer-key
+      value: "${ETRADE_SANDBOX_CONSUMER_KEY}"
+    - name: etrade-sandbox-consumer-secret
+      value: "${ETRADE_SANDBOX_CONSUMER_SECRET}"
+    - name: etrade-live-consumer-key
+      value: "${ETRADE_LIVE_CONSUMER_KEY}"
+    - name: etrade-live-consumer-secret
+      value: "${ETRADE_LIVE_CONSUMER_SECRET}"
+    - name: schwab-client-id
+      value: "${SCHWAB_CLIENT_ID}"
+    - name: schwab-client-secret
+      value: "${SCHWAB_CLIENT_SECRET}"
+    - name: alpaca-paper-api-key-id
+      value: "${ALPACA_PAPER_API_KEY_ID}"
+    - name: alpaca-paper-secret-key
+      value: "${ALPACA_PAPER_SECRET_KEY}"
+    - name: alpaca-live-api-key-id
+      value: "${ALPACA_LIVE_API_KEY_ID}"
+    - name: alpaca-live-secret-key
+      value: "${ALPACA_LIVE_SECRET_KEY}"
+    - name: kalshi-demo-api-key-id
+      value: "${KALSHI_DEMO_API_KEY_ID}"
+    - name: kalshi-demo-private-key-pem
+      value: "${KALSHI_DEMO_PRIVATE_KEY_PEM}"
+    - name: kalshi-live-api-key-id
+      value: "${KALSHI_LIVE_API_KEY_ID}"
+    - name: kalshi-live-private-key-pem
+      value: "${KALSHI_LIVE_PRIVATE_KEY_PEM}"
+    - name: notifications-acs-connection-string
+      value: "${NOTIFICATIONS_ACS_CONNECTION_STRING}"
+  template:
+    serviceAccountName: ${SERVICE_ACCOUNT_NAME}
+    containers:
+    - image: ${API_IMAGE}
+      imageType: ContainerImage
+      name: asset-allocation-broker-connection-maintainer
+      command:
+      - python
+      - -m
+      - scripts.ops.broker_connection_maintainer
+      env:
+      - name: AZURE_STORAGE_ACCOUNT_NAME
+        value: "${AZURE_STORAGE_ACCOUNT_NAME}"
+      - name: AZURE_CLIENT_ID
+        value: "${API_RUNTIME_IDENTITY_CLIENT_ID}"
+      - name: POSTGRES_DSN
+        secretRef: backtest-pg-dsn
+      - name: API_ROOT_PREFIX
+        value: "${API_ROOT_PREFIX}"
+      - name: API_PUBLIC_BASE_URL
+        value: "${API_PUBLIC_BASE_URL}"
+      - name: BROKER_CONNECTION_AUTH_LINK_BASE_URL
+        value: "${BROKER_CONNECTION_AUTH_LINK_BASE_URL}"
+      - name: BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS
+        value: "${BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS}"
+      - name: BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS
+        value: "${BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS}"
+      - name: BROKER_CONNECTION_MAINTAINER_BATCH_SIZE
+        value: "${BROKER_CONNECTION_MAINTAINER_BATCH_SIZE}"
+      - name: BROKER_CONNECTION_NOTIFY_TO
+        value: "${BROKER_CONNECTION_NOTIFY_TO}"
+      - name: BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER
+        value: "${BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER}"
+      - name: BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME
+        value: "${BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME}"
+      - name: ETRADE_CALLBACK_URL
+        value: "${ETRADE_CALLBACK_URL}"
+      - name: ETRADE_TOKEN_STORE_CONTAINER
+        value: "${ETRADE_TOKEN_STORE_CONTAINER}"
+      - name: ETRADE_TOKEN_STORE_BLOB_NAME
+        value: "${ETRADE_TOKEN_STORE_BLOB_NAME}"
+      - name: ETRADE_TIMEOUT_SECONDS
+        value: "${ETRADE_TIMEOUT_SECONDS}"
+      - name: ETRADE_READ_RETRY_ATTEMPTS
+        value: "${ETRADE_READ_RETRY_ATTEMPTS}"
+      - name: ETRADE_READ_RETRY_BASE_DELAY_SECONDS
+        value: "${ETRADE_READ_RETRY_BASE_DELAY_SECONDS}"
+      - name: ETRADE_PENDING_AUTH_TTL_SECONDS
+        value: "${ETRADE_PENDING_AUTH_TTL_SECONDS}"
+      - name: ETRADE_IDLE_RENEW_SECONDS
+        value: "${ETRADE_IDLE_RENEW_SECONDS}"
+      - name: ETRADE_SESSION_EXPIRY_GUARD_SECONDS
+        value: "${ETRADE_SESSION_EXPIRY_GUARD_SECONDS}"
+      - name: ETRADE_SANDBOX_CONSUMER_KEY
+        secretRef: etrade-sandbox-consumer-key
+      - name: ETRADE_SANDBOX_CONSUMER_SECRET
+        secretRef: etrade-sandbox-consumer-secret
+      - name: ETRADE_LIVE_CONSUMER_KEY
+        secretRef: etrade-live-consumer-key
+      - name: ETRADE_LIVE_CONSUMER_SECRET
+        secretRef: etrade-live-consumer-secret
+      - name: SCHWAB_APP_CALLBACK_URL
+        value: "${SCHWAB_APP_CALLBACK_URL}"
+      - name: SCHWAB_TIMEOUT_SECONDS
+        value: "${SCHWAB_TIMEOUT_SECONDS}"
+      - name: SCHWAB_PENDING_AUTH_TTL_SECONDS
+        value: "${SCHWAB_PENDING_AUTH_TTL_SECONDS}"
+      - name: SCHWAB_TOKEN_STORE_CONTAINER
+        value: "${SCHWAB_TOKEN_STORE_CONTAINER}"
+      - name: SCHWAB_TOKEN_STORE_BLOB_NAME
+        value: "${SCHWAB_TOKEN_STORE_BLOB_NAME}"
+      - name: SCHWAB_CLIENT_ID
+        secretRef: schwab-client-id
+      - name: SCHWAB_CLIENT_SECRET
+        secretRef: schwab-client-secret
+      - name: ALPACA_TIMEOUT_SECONDS
+        value: "${ALPACA_TIMEOUT_SECONDS}"
+      - name: ALPACA_MAX_RETRIES
+        value: "${ALPACA_MAX_RETRIES}"
+      - name: ALPACA_BACKOFF_BASE_SECONDS
+        value: "${ALPACA_BACKOFF_BASE_SECONDS}"
+      - name: ALPACA_PAPER_TRADING_BASE_URL
+        value: "${ALPACA_PAPER_TRADING_BASE_URL}"
+      - name: ALPACA_PAPER_API_KEY_ID
+        secretRef: alpaca-paper-api-key-id
+      - name: ALPACA_PAPER_SECRET_KEY
+        secretRef: alpaca-paper-secret-key
+      - name: ALPACA_LIVE_TRADING_BASE_URL
+        value: "${ALPACA_LIVE_TRADING_BASE_URL}"
+      - name: ALPACA_LIVE_API_KEY_ID
+        secretRef: alpaca-live-api-key-id
+      - name: ALPACA_LIVE_SECRET_KEY
+        secretRef: alpaca-live-secret-key
+      - name: KALSHI_TIMEOUT_SECONDS
+        value: "${KALSHI_TIMEOUT_SECONDS}"
+      - name: KALSHI_READ_RETRY_ATTEMPTS
+        value: "${KALSHI_READ_RETRY_ATTEMPTS}"
+      - name: KALSHI_READ_RETRY_BASE_DELAY_SECONDS
+        value: "${KALSHI_READ_RETRY_BASE_DELAY_SECONDS}"
+      - name: KALSHI_DEMO_BASE_URL
+        value: "${KALSHI_DEMO_BASE_URL}"
+      - name: KALSHI_DEMO_API_KEY_ID
+        secretRef: kalshi-demo-api-key-id
+      - name: KALSHI_DEMO_PRIVATE_KEY_PEM
+        secretRef: kalshi-demo-private-key-pem
+      - name: KALSHI_LIVE_BASE_URL
+        value: "${KALSHI_LIVE_BASE_URL}"
+      - name: KALSHI_LIVE_API_KEY_ID
+        secretRef: kalshi-live-api-key-id
+      - name: KALSHI_LIVE_PRIVATE_KEY_PEM
+        secretRef: kalshi-live-private-key-pem
+      - name: NOTIFICATIONS_DELIVERY_PROVIDER
+        value: "${NOTIFICATIONS_DELIVERY_PROVIDER}"
+      - name: NOTIFICATIONS_ACS_CONNECTION_STRING
+        secretRef: notifications-acs-connection-string
+      - name: NOTIFICATIONS_ACS_EMAIL_SENDER
+        value: "${NOTIFICATIONS_ACS_EMAIL_SENDER}"
+      - name: NOTIFICATIONS_APP_BASE_URL
+        value: "${NOTIFICATIONS_APP_BASE_URL}"
+      - name: LOG_FORMAT
+        value: "JSON"
+      - name: LOG_LEVEL
+        value: "${LOG_LEVEL}"
+      resources:
+        cpu: 0.5
+        memory: 1.0Gi
+    scale:
+      minReplicas: 1
+      maxReplicas: 1

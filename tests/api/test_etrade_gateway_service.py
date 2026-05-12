@@ -238,10 +238,14 @@ def test_gateway_connect_flow_sets_request_ttl_and_eastern_midnight_expiry(monke
     gateway, _client = _gateway()
 
     start = gateway.start_connect(environment="sandbox")
+    pending = gateway.get_pending_connect(environment="sandbox")
     complete = gateway.complete_connect(environment="sandbox", verifier="verifier-123")
     session = gateway.get_session_state(environment="sandbox")
 
     assert start["request_token_expires_at"] == "2026-04-19T15:05:00Z"
+    assert pending is not None
+    assert pending["authorize_url"] == start["authorize_url"]
+    assert pending["callback_confirmed"] is True
     assert start["callback_confirmed"] is True
     assert start["callback_url"] == "http://localhost:8000/api/providers/etrade/connect/callback"
     assert gateway._clients["sandbox"].request_token_callback_uri == "http://localhost:8000/api/providers/etrade/connect/callback"

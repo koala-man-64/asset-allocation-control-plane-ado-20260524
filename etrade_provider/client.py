@@ -172,8 +172,7 @@ class ETradeClient:
         )
 
     def fetch_request_token(self, *, callback_uri: str | None = None) -> dict[str, Any]:
-        del callback_uri
-        session = self._oauth_session(callback_uri="oob")
+        session = self._oauth_session(callback_uri=callback_uri or "oob")
         try:
             payload = session.fetch_request_token(self.config.request_token_url, timeout=self.timeout_seconds)
         except TokenRequestDenied as exc:

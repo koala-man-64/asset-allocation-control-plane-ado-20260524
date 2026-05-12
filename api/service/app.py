@@ -20,6 +20,7 @@ from api.endpoints import (
     alpaca,
     auth,
     alpha_vantage,
+    broker_auth_landing,
     backtests,
     broker_accounts,
     config_libraries,
@@ -51,6 +52,12 @@ from api.service.alpha_vantage_gateway import AlphaVantageGateway
 from api.service.broker_account_status_refresh_service import (
     BrokerAccountStatusRefreshService,
     run_broker_account_status_refresh_loop,
+)
+from api.service.broker_connection_maintainer import (
+    BrokerAuthLandingService,
+    broker_connection_maintainer_settings_from_env,
+    build_broker_connection_registry,
+    build_maintenance_state_store,
 )
 from api.service.dependencies import validate_auth
 from api.service.etrade_gateway import ETradeGateway
@@ -88,6 +95,13 @@ def _is_truthy(raw: str | None) -> bool:
 
 def _is_test_environment() -> bool:
     return "PYTEST_CURRENT_TEST" in os.environ or _is_truthy(os.environ.get("TEST_MODE"))
+
+
+def _broker_auth_landing_storage_configured() -> bool:
+    return bool(
+        str(os.environ.get("AZURE_STORAGE_CONNECTION_STRING") or "").strip()
+        or str(os.environ.get("AZURE_STORAGE_ACCOUNT_NAME") or "").strip()
+    )
 
 
 def _background_workers_enabled() -> bool:
@@ -247,6 +261,32 @@ def create_app() -> FastAPI:
             app.state.log_stream_manager = log_stream_manager
         if not hasattr(app.state, "websocket_ticket_store"):
             app.state.websocket_ticket_store = WebSocketTicketStore(ttl_seconds=60)
+        if not hasattr(app.state, "broker_auth_landing_service"):
+            app.state.broker_auth_landing_service = _build_broker_auth_landing_service(app, settings)
+
+    def _build_broker_auth_landing_service(
+        app: FastAPI,
+        settings: ServiceSettings,
+    ) -> BrokerAuthLandingService | None:
+        if not _broker_auth_landing_storage_configured():
+            logger.info("Broker auth landing service disabled: Azure Storage configuration is missing.")
+            return None
+        try:
+            maintainer_settings = broker_connection_maintainer_settings_from_env(settings)
+            registry = build_broker_connection_registry(
+                settings=settings,
+                etrade_gateway=app.state.etrade_gateway,
+                schwab_gateway=app.state.schwab_gateway,
+                alpaca_gateway=app.state.alpaca_gateway,
+                kalshi_gateway=app.state.kalshi_gateway,
+            )
+            return BrokerAuthLandingService(
+                registry=registry,
+                state_store=build_maintenance_state_store(maintainer_settings),
+            )
+        except Exception as exc:
+            logger.warning("Broker auth landing service disabled: %s", exc)
+            return None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -702,6 +742,11 @@ def create_app() -> FastAPI:
             kalshi.router,
             prefix=f"{api_prefix}/providers/kalshi",
             tags=["Kalshi"],
+        )
+        app.include_router(
+            broker_auth_landing.router,
+            prefix=f"{api_prefix}/providers",
+            tags=["Broker Auth Landing"],
         )
         app.include_router(
             etrade.router,

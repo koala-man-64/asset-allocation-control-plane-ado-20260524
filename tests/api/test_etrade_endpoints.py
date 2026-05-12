@@ -93,14 +93,32 @@ async def test_etrade_callback_route_completes_without_outer_auth(monkeypatch: p
         )
 
     assert response.status_code == 200
-    assert response.json()["connected"] is True
-    assert response.json()["oauth_token"] == "request-token"
+    assert "E*TRADE Connected" in response.text
+    assert "request-token" not in response.text
+    assert "verifier-123" not in response.text
+    assert "no-store" in response.headers["cache-control"]
+
+
+@pytest.mark.asyncio
+async def test_etrade_callback_route_returns_browser_failure_without_parameters() -> None:
+    app = create_app()
+
+    async with get_test_client(app) as client:
+        response = await client.get("/api/providers/etrade/connect/callback?oauth_token=request-token")
+
+    assert response.status_code == 400
+    assert "E*TRADE Connection Failed" in response.text
+    assert "request-token" not in response.text
+    assert "no-store" in response.headers["cache-control"]
 
 
 @pytest.mark.asyncio
 async def test_etrade_callback_url_route_returns_resolved_url(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
+    monkeypatch.setenv(
+        "ETRADE_CALLBACK_URL",
+        "https://ui.example.com/api/providers/etrade/connect/callback",
+    )
 
     app = create_app()
     install_auth_stub(
@@ -120,7 +138,7 @@ async def test_etrade_callback_url_route_returns_resolved_url(monkeypatch: pytes
         )
 
     assert response.status_code == 200
-    assert response.json() == {"callback_url": "https://api.example.com/api/providers/etrade/connect/callback"}
+    assert response.json() == {"callback_url": "https://ui.example.com/api/providers/etrade/connect/callback"}
 
 
 @pytest.mark.asyncio

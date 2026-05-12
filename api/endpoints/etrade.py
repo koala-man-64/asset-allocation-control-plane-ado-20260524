@@ -5,10 +5,11 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api.openapi_models import ProviderCallbackUrlResponse
+from api.endpoints.oauth_callback_pages import broker_oauth_callback_page
 from api.service.auth import AuthContext
 from api.service.dependencies import get_settings, require_etrade_access, require_etrade_trade_access, validate_auth
 from api.service.etrade_gateway import ETradeGateway
@@ -206,18 +207,45 @@ def etrade_connect_complete(
     return JSONResponse(response, headers={"Cache-Control": "no-store"})
 
 
-@router.get("/connect/callback")
+@router.get("/connect/callback", response_class=HTMLResponse)
 def etrade_connect_callback(
-    oauth_token: str = Query(..., min_length=1),
-    oauth_verifier: str = Query(..., min_length=1),
+    oauth_token: str | None = Query(default=None, min_length=1, max_length=2048),
+    oauth_verifier: str | None = Query(default=None, min_length=1, max_length=1024),
     gateway: ETradeGateway = Depends(_get_gateway),
-) -> JSONResponse:
+) -> HTMLResponse:
+    if not oauth_token or not oauth_verifier:
+        logger.warning(
+            "etrade_oauth_callback_failed: error_type=MissingOAuthParameters has_oauth_token=%s",
+            bool(oauth_token),
+        )
+        return broker_oauth_callback_page(
+            title="E*TRADE Connection Failed",
+            message="The E*TRADE authorization could not be completed. Start a new connection request from the control plane.",
+            status_code=400,
+        )
     try:
         response = gateway.complete_connect_from_callback(request_token=oauth_token, verifier=oauth_verifier)
     except Exception as exc:
-        _handle_etrade_error(exc)
-        raise
-    return JSONResponse(response, headers={"Cache-Control": "no-store"})
+        logger.warning(
+            "etrade_oauth_callback_failed: error_type=%s has_oauth_token=%s",
+            type(exc).__name__,
+            bool(oauth_token),
+            exc_info=True,
+        )
+        return broker_oauth_callback_page(
+            title="E*TRADE Connection Failed",
+            message="The E*TRADE authorization could not be completed. Start a new connection request from the control plane.",
+            status_code=400,
+        )
+    logger.info(
+        "etrade_oauth_callback_completed: connected=%s",
+        bool(isinstance(response, dict) and response.get("connected")),
+    )
+    return broker_oauth_callback_page(
+        title="E*TRADE Connected",
+        message="The E*TRADE connection is complete. You can close this browser tab.",
+        status_code=200,
+    )
 
 
 @router.get("/connect/callback-url", response_model=ProviderCallbackUrlResponse)

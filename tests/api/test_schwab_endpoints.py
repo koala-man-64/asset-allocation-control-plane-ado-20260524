@@ -43,8 +43,10 @@ async def test_schwab_callback_route_is_unauthenticated(monkeypatch: pytest.Monk
         )
 
     assert response.status_code == 200
-    assert response.json() == {"connected": True, "state": "opaque"}
+    assert "Schwab Connected" in response.text
     assert "auth-code-123" not in response.text
+    assert "opaque" not in response.text
+    assert "no-store" in response.headers["cache-control"]
 
 
 @pytest.mark.asyncio
@@ -64,8 +66,9 @@ async def test_schwab_callback_route_allows_missing_state(monkeypatch: pytest.Mo
         )
 
     assert response.status_code == 200
-    assert response.json() == {"connected": True, "state": None}
+    assert "Schwab Connected" in response.text
     assert "auth-code-123" not in response.text
+    assert "no-store" in response.headers["cache-control"]
 
 
 @pytest.mark.asyncio
@@ -80,7 +83,27 @@ async def test_schwab_callback_route_rejects_unmatched_state(monkeypatch: pytest
         )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "The callback did not match an active Schwab authorization request."
+    assert "Schwab Connection Failed" in response.text
+    assert "auth-code-123" not in response.text
+    assert "opaque" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_schwab_callback_route_returns_browser_failure_without_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+
+    app = create_app()
+
+    async with get_test_client(app) as client:
+        response = await client.get(
+            "/api/providers/schwab/connect/callback",
+            params={"state": "opaque", "session": "session-1"},
+        )
+
+    assert response.status_code == 400
+    assert "Schwab Connection Failed" in response.text
+    assert "opaque" not in response.text
+    assert "no-store" in response.headers["cache-control"]
 
 
 @pytest.mark.asyncio
@@ -99,7 +122,10 @@ async def test_schwab_callback_url_route_requires_auth_when_deployed(monkeypatch
 @pytest.mark.asyncio
 async def test_schwab_callback_url_route_returns_resolved_url(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
+    monkeypatch.setenv(
+        "SCHWAB_APP_CALLBACK_URL",
+        "https://ui.example.com/api/providers/schwab/connect/callback",
+    )
 
     app = create_app()
     _install_auth(monkeypatch, app)
@@ -111,7 +137,7 @@ async def test_schwab_callback_url_route_returns_resolved_url(monkeypatch: pytes
         )
 
     assert response.status_code == 200
-    assert response.json() == {"callback_url": "https://api.example.com/api/providers/schwab/connect/callback"}
+    assert response.json() == {"callback_url": "https://ui.example.com/api/providers/schwab/connect/callback"}
 
 
 @pytest.mark.asyncio

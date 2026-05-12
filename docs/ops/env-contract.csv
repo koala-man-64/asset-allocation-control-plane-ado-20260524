@@ -38,11 +38,11 @@ AZURE_FOLDER_TARGETS,deploy_var,variable,deploy_config,true,Canonical price-targ
 API_APP_NAME,deploy_var,variable,deploy_config,true,Control-plane Container App name.
 API_DEPLOY_MANIFEST,deploy_var,variable,deploy_config,true,Manifest path used by deploy-prod.yml. Default is deploy/app_api.yaml for internal-only API; deploy/app_api_public.yaml is break-glass only.
 ALLOW_PUBLIC_API_INGRESS,deploy_var,variable,deploy_config,true,Break-glass guard that must be true before deploy-prod.yml accepts deploy/app_api_public.yaml.
-OAUTH_CALLBACK_APP_NAME,deploy_var,variable,deploy_config,true,Public OAuth callback Container App name used only for broker browser redirects.
-OAUTH_CALLBACK_DEPLOY_MANIFEST,deploy_var,variable,deploy_config,true,Manifest path for the dedicated public OAuth callback Container App.
+OAUTH_CALLBACK_APP_NAME,deploy_var,variable,deploy_config,true,Public OAuth callback Container App name.
+OAUTH_CALLBACK_DEPLOY_MANIFEST,deploy_var,variable,deploy_config,true,Manifest path for the public OAuth callback Container App.
 ENABLE_PUBLIC_OAUTH_CALLBACK,deploy_var,variable,deploy_config,true,Guard that must be true before deploy-prod.yml applies the external OAuth callback app.
 API_ROOT_PREFIX,deploy_var,variable,deploy_config,true,Optional API root prefix.
-API_PUBLIC_BASE_URL,deploy_var,variable,deploy_config,true,Absolute public API origin used to derive provider OAuth callback URLs when provider-specific callback overrides are unset.
+API_PUBLIC_BASE_URL,deploy_var,variable,deploy_config,true,Optional public API origin for break-glass discovery. Standard broker callback URLs should use provider-specific OAuth callback app overrides.
 API_CSP,deploy_var,variable,deploy_config,true,Control-plane CSP header.
 API_CORS_ALLOW_ORIGINS,deploy_var,variable,deploy_config,true,Allowed browser origins for the API.
 API_OIDC_ISSUER,deploy_var,variable,deploy_config,true,OIDC issuer url for API auth.
@@ -100,7 +100,7 @@ QUIVER_MAX_RETRIES,deploy_var,variable,deploy_config,true,Maximum retry attempts
 QUIVER_BACKOFF_BASE_SECONDS,deploy_var,variable,deploy_config,true,Base backoff in seconds between retryable Quiver GET requests.
 QUIVER_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for Quiver read access.
 ETRADE_TRADING_ENABLED,deploy_var,variable,deploy_config,true,Separately enable or disable E*TRADE preview
-ETRADE_CALLBACK_URL,deploy_var,variable,deploy_config,true,Optional explicit E*TRADE callback URL override. When unset
+ETRADE_CALLBACK_URL,deploy_var,variable,deploy_config,true,Explicit E*TRADE callback URL. In cloud this should be https://<ui-host>/api/providers/etrade/connect/callback.
 ETRADE_TOKEN_STORE_CONTAINER,deploy_var,variable,deploy_config,true,ADLS-backed container used for the shared E*TRADE OAuth token store.
 ETRADE_TOKEN_STORE_BLOB_NAME,deploy_var,variable,deploy_config,true,Blob name used for the shared E*TRADE OAuth token JSON document.
 ETRADE_TIMEOUT_SECONDS,deploy_var,variable,deploy_config,true,Timeout in seconds for outbound E*TRADE API and OAuth requests.
@@ -113,7 +113,7 @@ ETRADE_SESSION_EXPIRY_GUARD_SECONDS,deploy_var,variable,deploy_config,true,Safet
 ETRADE_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional route-specific roles required for E*TRADE read access.
 ETRADE_TRADING_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for E*TRADE preview
 SCHWAB_TRADING_ENABLED,deploy_var,variable,deploy_config,true,Separately enable or disable Schwab preview
-SCHWAB_APP_CALLBACK_URL,deploy_var,variable,deploy_config,true,Optional explicit Schwab callback URL override. When unset
+SCHWAB_APP_CALLBACK_URL,deploy_var,variable,deploy_config,true,Explicit Schwab callback URL. In cloud this should be https://<ui-host>/api/providers/schwab/connect/callback.
 SCHWAB_TIMEOUT_SECONDS,deploy_var,variable,deploy_config,true,Timeout in seconds for outbound Schwab OAuth and Trader API requests.
 SCHWAB_PENDING_AUTH_TTL_SECONDS,deploy_var,variable,deploy_config,true,Maximum lifetime in seconds for the single durable pending Schwab OAuth authorization request.
 SCHWAB_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional route-specific roles required for Schwab read access.
@@ -247,3 +247,12 @@ PYTHON_PACKAGE_INDEX_URL,secret,feed,secret_store,true,Optional primary Python p
 PYTHON_PACKAGE_EXTRA_INDEX_URL,secret,feed,secret_store,true,Optional extra Python package index used by CI and release workflows when private package publication is enabled.
 ASSET_ALLOCATION_API_SCOPE,deploy_var,variable,deploy_config,true,OAuth scope used by gateway clients when authenticating to the Asset Allocation API via managed identity. Provisioned by provision_entra_oidc.ps1.
 ENTRA_OPERATOR_USER_OBJECT_ID,deploy_var,variable,deploy_config,true,Azure AD object ID of the operator user assigned application roles during Entra OIDC provisioning. Provisioned by provision_entra_oidc.ps1.
+BROKER_CONNECTION_MAINTAINER_APP_NAME,deploy_var,variable,deploy_config,true,Container App name for the no-ingress broker connection maintainer worker.
+BROKER_CONNECTION_AUTH_LINK_BASE_URL,deploy_var,variable,deploy_config,true,Public origin used in broker reauthorization emails. Should point to the OAuth callback app origin.
+BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS,deploy_var,variable,deploy_config,true,Polling interval for the broker connection maintainer worker.
+BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS,deploy_var,variable,deploy_config,true,Minimum seconds between reauthorization emails for the same broker credential scope.
+BROKER_CONNECTION_MAINTAINER_BATCH_SIZE,deploy_var,variable,deploy_config,true,Maximum enabled trade accounts discovered per maintainer cycle.
+BROKER_CONNECTION_NOTIFY_TO,deploy_var,variable,deploy_config,true,Operator email recipient for broker reauthorization links.
+BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER,deploy_var,variable,deploy_config,true,ADLS container for non-secret broker connection maintenance state.
+BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME,deploy_var,variable,deploy_config,true,Blob name for non-secret broker connection maintenance state.
+NOTIFICATIONS_ACS_CONNECTION_STRING_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the ACS notification connection string Container App secret.
