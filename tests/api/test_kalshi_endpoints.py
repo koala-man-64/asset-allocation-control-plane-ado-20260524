@@ -176,6 +176,34 @@ async def test_kalshi_account_limits_invalid_provider_response_returns_502(
 
 
 @pytest.mark.asyncio
+async def test_kalshi_create_order_requires_demo_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    monkeypatch.delenv("KALSHI_DEMO_API_KEY_ID", raising=False)
+    monkeypatch.delenv("KALSHI_DEMO_PRIVATE_KEY_PEM", raising=False)
+    monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade")
+
+    app = create_app()
+    _install_auth(monkeypatch, app, ["AssetAllocation.Access", "AssetAllocation.Kalshi.Trade"])
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/providers/kalshi/orders",
+            json={
+                "environment": "demo",
+                "ticker": "KXTEST-1",
+                "side": "yes",
+                "action": "buy",
+                "count": 1,
+                "yes_price": 1,
+            },
+            headers={"Authorization": "Bearer placeholder"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Kalshi demo credentials are not configured."
+
+
+@pytest.mark.asyncio
 async def test_kalshi_create_order_requires_trade_role(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
     monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade")

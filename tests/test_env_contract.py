@@ -650,6 +650,7 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "SCHWAB_TIMEOUT_SECONDS",
         "SCHWAB_REQUIRED_ROLES",
         "SCHWAB_TRADING_REQUIRED_ROLES",
+        "GMAIL_FROM_ADDRESS",
         "KALSHI_TIMEOUT_SECONDS",
         "KALSHI_READ_RETRY_ATTEMPTS",
         "KALSHI_READ_RETRY_BASE_DELAY_SECONDS",

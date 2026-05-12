@@ -93,3 +93,38 @@ Expected output includes the loaded env files, selected market ticker, orderbook
 ### Failure Behavior
 
 The script exits nonzero if credentials are missing, no active market is available for the requested series or explicit ticker, order placement fails, or cancellation fails.
+
+## Demo Broker Trading Lifecycle Smoke
+
+`demo_trading_lifecycle_smoke.py` verifies an open-monitor-close lifecycle in demo-only broker environments. It refuses live environments and refuses to submit orders unless `--acknowledge-demo-trade` is present.
+
+Supported provider/environment pairs:
+
+- Alpaca `paper`
+- Kalshi `demo`
+
+Examples:
+
+```powershell
+python .\scripts\ops\demo_trading_lifecycle_smoke.py `
+  --provider alpaca `
+  --environment paper `
+  --monitor-seconds 600 `
+  --sample-interval-seconds 30 `
+  --acknowledge-demo-trade
+```
+
+```powershell
+python .\scripts\ops\demo_trading_lifecycle_smoke.py `
+  --provider kalshi `
+  --environment demo `
+  --monitor-seconds 600 `
+  --sample-interval-seconds 30 `
+  --acknowledge-demo-trade
+```
+
+Alpaca defaults to a `SPY` paper market buy using `notional=1.00`, then sells the exact filled quantity. The script refuses to trade if an existing paper `SPY` position or open `SPY` order is present.
+
+Kalshi defaults to demo credentials from `KALSHI_DEMO_API_KEY_ID` and `KALSHI_DEMO_PRIVATE_KEY_PEM`. If either is missing and `--non-interactive` is not set, the script prompts locally without echoing input. It selects an open demo market with liquidity and a yes/no ask at or below `$0.10`, buys one contract, monitors provider metrics, and closes with a reduce-only sell.
+
+Output is newline-delimited JSON evidence with masked account identifiers, timestamps, order ids, sampled metric names/values, and final close status. Do not paste credentials or private keys into Azure Boards comments.

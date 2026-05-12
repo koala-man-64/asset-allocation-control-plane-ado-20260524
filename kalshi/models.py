@@ -544,6 +544,44 @@ class KalshiCancelOrderResult(SerializableModel):
 
 
 @dataclass(frozen=True)
+class KalshiEventOrderCreateResult(SerializableModel):
+    order_id: str
+    fill_count: Decimal
+    remaining_count: Decimal
+    client_order_id: Optional[str] = None
+    average_fill_price: Decimal | None = None
+    average_fee_paid: Decimal | None = None
+
+    @staticmethod
+    def from_api_dict(data: dict[str, Any]) -> "KalshiEventOrderCreateResult":
+        return KalshiEventOrderCreateResult(
+            order_id=str(data["order_id"]),
+            fill_count=Decimal(str(data["fill_count"])),
+            remaining_count=Decimal(str(data["remaining_count"])),
+            client_order_id=str(data.get("client_order_id") or "") or None,
+            average_fill_price=_decimal_or_none(data.get("average_fill_price")),
+            average_fee_paid=_decimal_or_none(data.get("average_fee_paid")),
+        )
+
+
+@dataclass(frozen=True)
+class KalshiEventOrderCancelResult(SerializableModel):
+    order_id: str
+    reduced_by: Decimal
+    ts_ms: int
+    client_order_id: Optional[str] = None
+
+    @staticmethod
+    def from_api_dict(data: dict[str, Any]) -> "KalshiEventOrderCancelResult":
+        return KalshiEventOrderCancelResult(
+            order_id=str(data["order_id"]),
+            reduced_by=Decimal(str(data["reduced_by"])),
+            ts_ms=int(data["ts_ms"]),
+            client_order_id=str(data.get("client_order_id") or "") or None,
+        )
+
+
+@dataclass(frozen=True)
 class KalshiAmendOrderResult(SerializableModel):
     old_order: KalshiOrder
     order: KalshiOrder

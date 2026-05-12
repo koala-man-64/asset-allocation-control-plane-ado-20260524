@@ -11,6 +11,8 @@ from kalshi.models import (
     KalshiAmendOrderResult,
     KalshiBalance,
     KalshiCancelOrderResult,
+    KalshiEventOrderCancelResult,
+    KalshiEventOrderCreateResult,
     KalshiMarket,
     KalshiMarketsPage,
     KalshiOrder,
@@ -439,6 +441,21 @@ class KalshiTradingClient:
             )
         return self._parse_order(data["order"])
 
+    def create_event_order(self, order: dict[str, Any]) -> KalshiEventOrderCreateResult:
+        data = self._transport.post("/portfolio/events/orders", json_data=_clean_body(order), authenticated=True)
+        if not isinstance(data, dict) or "order_id" not in data or "fill_count" not in data or "remaining_count" not in data:
+            raise KalshiInvalidResponseError(
+                "Kalshi create-event-order response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            )
+        try:
+            return KalshiEventOrderCreateResult.from_api_dict(data)
+        except Exception as exc:
+            raise KalshiInvalidResponseError(
+                "Kalshi create-event-order response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            ) from exc
+
     def cancel_order(self, order_id: str, *, subaccount: int | None = None) -> KalshiCancelOrderResult:
         data = self._transport.delete(
             f"/portfolio/orders/{order_id}",
@@ -454,6 +471,25 @@ class KalshiTradingClient:
             order=self._parse_order(data["order"]),
             reduced_by_fp=Decimal(str(data["reduced_by_fp"])),
         )
+
+    def cancel_event_order(self, order_id: str, *, subaccount: int | None = None) -> KalshiEventOrderCancelResult:
+        data = self._transport.delete(
+            f"/portfolio/events/orders/{order_id}",
+            params=_clean_params({"subaccount": subaccount}),
+            authenticated=True,
+        )
+        if not isinstance(data, dict) or "order_id" not in data or "reduced_by" not in data or "ts_ms" not in data:
+            raise KalshiInvalidResponseError(
+                "Kalshi cancel-event-order response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            )
+        try:
+            return KalshiEventOrderCancelResult.from_api_dict(data)
+        except Exception as exc:
+            raise KalshiInvalidResponseError(
+                "Kalshi cancel-event-order response was invalid.",
+                payload={"body": _serialize_payload(data)},
+            ) from exc
 
     def amend_order(self, order_id: str, order: dict[str, Any]) -> KalshiAmendOrderResult:
         data = self._transport.post(

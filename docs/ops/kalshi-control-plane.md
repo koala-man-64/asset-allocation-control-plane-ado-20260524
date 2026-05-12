@@ -112,8 +112,11 @@ Use `reduce_only` when the intention is to flatten or shrink existing exposure i
 
 - all routes require normal operator auth and any optional `KALSHI_REQUIRED_ROLES`
 - create, amend, and cancel additionally require `KALSHI_TRADING_REQUIRED_ROLES`
+- create, amend, and cancel require a configured keypair for the requested `demo` or `live` environment
 
 Create, amend, and cancel routes are active when Kalshi credentials and `KALSHI_TRADING_REQUIRED_ROLES` are configured.
+
+Keep live credentials unset until there is a clear owner for live prediction-market order flow, write reconciliation, and rollback. Demo credentials can be supplied locally for controlled verification without enabling a separate feature flag.
 
 ## Demo Smoke Evidence
 

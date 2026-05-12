@@ -344,6 +344,20 @@ class KalshiGateway:
             },
         )
 
+    def create_event_order(self, *, environment: str, order: dict[str, Any], subject: Optional[str]) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="create_event_order",
+            subject=subject,
+            write_operation=True,
+            call=lambda client: client.create_event_order(order),
+            audit_fields={
+                "ticker": order.get("ticker"),
+                "client_order_id": order.get("client_order_id"),
+            },
+        )
+
     def cancel_order(
         self,
         *,
@@ -359,6 +373,24 @@ class KalshiGateway:
             subject=subject,
             write_operation=True,
             call=lambda client: client.cancel_order(order_id, subaccount=subaccount),
+            audit_fields={"order_id": order_id},
+        )
+
+    def cancel_event_order(
+        self,
+        *,
+        environment: str,
+        order_id: str,
+        subaccount: int | None,
+        subject: Optional[str],
+    ) -> Any:
+        env = _normalize_environment(environment)
+        return self._execute(
+            environment=env,
+            operation="cancel_event_order",
+            subject=subject,
+            write_operation=True,
+            call=lambda client: client.cancel_event_order(order_id, subaccount=subaccount),
             audit_fields={"order_id": order_id},
         )
 

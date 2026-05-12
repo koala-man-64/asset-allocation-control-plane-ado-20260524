@@ -25,9 +25,43 @@ def test_ops_readme_documents_kalshi_env_loading_and_market_override() -> None:
     repo_root = _repo_root()
     readme = repo_root / "scripts" / "ops" / "README.md"
     text = readme.read_text(encoding="utf-8")
+    kalshi_weather_section = text.split("## Kalshi NYC Weather Smoke Script", 1)[1].split(
+        "## Demo Broker Trading Lifecycle Smoke",
+        1,
+    )[0]
 
-    assert "mirrors the env-file loading pattern used by the Schwab" in text
-    assert "KALSHI_DEMO_API_KEY_ID" not in text
-    assert "KALSHI_LIVE_API_KEY_ID" in text
-    assert "--market-ticker" in text
-    assert "--env-file" in text
+    assert "mirrors the env-file loading pattern used by the Schwab" in kalshi_weather_section
+    assert "KALSHI_DEMO_API_KEY_ID" not in kalshi_weather_section
+    assert "KALSHI_LIVE_API_KEY_ID" in kalshi_weather_section
+    assert "--market-ticker" in kalshi_weather_section
+    assert "--env-file" in kalshi_weather_section
+
+
+def test_demo_trading_lifecycle_smoke_exposes_demo_safety_controls() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "demo_trading_lifecycle_smoke.py"
+    text = script.read_text(encoding="utf-8")
+
+    assert "--provider" in text
+    assert "--environment" in text
+    assert "--monitor-seconds" in text
+    assert "--sample-interval-seconds" in text
+    assert "--acknowledge-demo-trade" in text
+    assert "Refusing to trade without --acknowledge-demo-trade." in text
+    assert "Alpaca lifecycle smoke supports only --environment paper." in text
+    assert "Kalshi lifecycle smoke supports only --environment demo." in text
+    assert "KALSHI_DEMO_API_KEY_ID" in text
+    assert "KALSHI_DEMO_PRIVATE_KEY_PEM" in text
+    assert "--kalshi-side" in text
+
+
+def test_ops_readme_documents_demo_trading_lifecycle_smoke() -> None:
+    repo_root = _repo_root()
+    readme = repo_root / "scripts" / "ops" / "README.md"
+    text = readme.read_text(encoding="utf-8")
+
+    assert "demo_trading_lifecycle_smoke.py" in text
+    assert "--acknowledge-demo-trade" in text
+    assert "Alpaca `paper`" in text
+    assert "Kalshi `demo`" in text
+    assert "reduce-only sell" in text

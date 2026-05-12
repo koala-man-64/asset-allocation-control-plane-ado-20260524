@@ -218,3 +218,60 @@ def test_cancel_order_parses_reduced_quantity(client: KalshiTradingClient) -> No
         params={"subaccount": 0},
         authenticated=True,
     )
+
+
+def test_create_event_order_uses_v2_endpoint(client: KalshiTradingClient) -> None:
+    client._transport.post.return_value = {
+        "order_id": "event-order-1",
+        "fill_count": "1.00",
+        "remaining_count": "0.00",
+        "client_order_id": "client-1",
+        "average_fill_price": "0.3900",
+        "average_fee_paid": "0.0000",
+    }
+
+    result = client.create_event_order(
+        {
+            "ticker": "KXTEST-1",
+            "side": "bid",
+            "count": "1.00",
+            "price": "0.3900",
+            "client_order_id": "client-1",
+        }
+    )
+
+    assert result.order_id == "event-order-1"
+    assert format(result.fill_count, "f") == "1.00"
+    assert format(result.remaining_count, "f") == "0.00"
+    assert format(result.average_fill_price or 0, "f") == "0.3900"
+    client._transport.post.assert_called_with(
+        "/portfolio/events/orders",
+        json_data={
+            "ticker": "KXTEST-1",
+            "side": "bid",
+            "count": "1.00",
+            "price": "0.3900",
+            "client_order_id": "client-1",
+        },
+        authenticated=True,
+    )
+
+
+def test_cancel_event_order_uses_v2_endpoint(client: KalshiTradingClient) -> None:
+    client._transport.delete.return_value = {
+        "order_id": "event-order-1",
+        "reduced_by": "1.00",
+        "ts_ms": 1778537000000,
+        "client_order_id": "client-1",
+    }
+
+    result = client.cancel_event_order("event-order-1", subaccount=0)
+
+    assert result.order_id == "event-order-1"
+    assert format(result.reduced_by, "f") == "1.00"
+    assert result.ts_ms == 1778537000000
+    client._transport.delete.assert_called_with(
+        "/portfolio/events/orders/event-order-1",
+        params={"subaccount": 0},
+        authenticated=True,
+    )

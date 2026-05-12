@@ -100,3 +100,39 @@ def test_gateway_exposes_read_only_fills_and_historical_methods(monkeypatch: pyt
         ("historical_fills", {"order_id": "order-1"}),
         ("historical_orders", {"status": "canceled"}),
     ]
+
+
+def test_gateway_logs_event_order_audit_entries(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway = KalshiGateway(_settings_with_live_only())
+
+    class _FakeClient:
+        last_request_id = "req-456"
+
+        def create_event_order(self, order):
+            return {
+                "order_id": "order-2",
+                "fill_count": "1.00",
+                "remaining_count": "0.00",
+                "client_order_id": order["client_order_id"],
+            }
+
+    monkeypatch.setattr(gateway, "_client_for", lambda environment: _FakeClient())
+
+    with caplog.at_level(logging.INFO, logger="asset-allocation.api.kalshi"):
+        payload = gateway.create_event_order(
+            environment="live",
+            order={
+                "ticker": "KXTEST-24JAN01-T1",
+                "side": "bid",
+                "count": "1.00",
+                "price": "0.4500",
+                "client_order_id": "client-1",
+            },
+            subject="user-123",
+        )
+
+    assert payload["order_id"] == "order-2"
+    assert any("Kalshi trade audit" in record.message for record in caplog.records)
