@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import secrets
 import threading
 import uuid
 from dataclasses import dataclass, replace
@@ -71,6 +72,12 @@ class _PendingAuthState:
     callback_confirmed: bool
     created_at: datetime
     expires_at: datetime
+    email_authorization_id_hash: str | None = None
+    email_authorization_expires_at: datetime | None = None
+    email_authorization_used_at: datetime | None = None
+    email_sent_at: datetime | None = None
+    email_to: str | None = None
+    email_sent_count: int = 0
 
 
 @dataclass
@@ -93,6 +100,12 @@ def _pending_from_stored(stored: StoredPendingAuth) -> _PendingAuthState:
         callback_confirmed=stored.callback_confirmed,
         created_at=stored.created_at,
         expires_at=stored.expires_at,
+        email_authorization_id_hash=stored.email_authorization_id_hash,
+        email_authorization_expires_at=stored.email_authorization_expires_at,
+        email_authorization_used_at=stored.email_authorization_used_at,
+        email_sent_at=stored.email_sent_at,
+        email_to=stored.email_to,
+        email_sent_count=stored.email_sent_count,
     )
 
 
@@ -105,6 +118,12 @@ def _stored_from_pending(pending: _PendingAuthState) -> StoredPendingAuth:
         callback_confirmed=pending.callback_confirmed,
         created_at=pending.created_at,
         expires_at=pending.expires_at,
+        email_authorization_id_hash=pending.email_authorization_id_hash,
+        email_authorization_expires_at=pending.email_authorization_expires_at,
+        email_authorization_used_at=pending.email_authorization_used_at,
+        email_sent_at=pending.email_sent_at,
+        email_to=pending.email_to,
+        email_sent_count=pending.email_sent_count,
     )
 
 
@@ -170,6 +189,10 @@ def _next_eastern_midnight(now: datetime) -> datetime:
 
 def _hash_account_key(account_key: str) -> str:
     return hashlib.sha256(account_key.encode("utf-8")).hexdigest()[:12]
+
+
+def _hash_authorization_id(authorization_id: str) -> str:
+    return hashlib.sha256(authorization_id.encode("utf-8")).hexdigest()
 
 
 def _collect_message_codes(payload: Any) -> list[str]:
@@ -342,7 +365,9 @@ class ETradeGateway:
         request_token = str(payload.get("oauth_token") or "").strip()
         request_token_secret = str(payload.get("oauth_token_secret") or "").strip()
         if not request_token or not request_token_secret:
-            raise ETradeApiError("E*TRADE request-token response was incomplete.", code="invalid_request_token_response")
+            raise ETradeApiError(
+                "E*TRADE request-token response was incomplete.", code="invalid_request_token_response"
+            )
 
         pending = _PendingAuthState(
             environment=env,
@@ -378,6 +403,107 @@ class ETradeGateway:
         if self._settings.callback_url:
             response["callback_url"] = self._settings.callback_url
         return response
+
+    def create_email_authorization_request(self, *, environment: str, email_to: str | None) -> dict[str, Any]:
+        email_to_value = str(email_to or "").strip() or None
+        connect_response = self.start_connect(environment=environment)
+        env = _normalize_environment(str(connect_response["environment"]))
+        now = _utc_now()
+        authorization_id = secrets.token_urlsafe(32)
+        authorization_id_hash = _hash_authorization_id(authorization_id)
+
+        updated = self._update_pending_auth(
+            environment=env,
+            now=now,
+            update=lambda pending: replace(
+                pending,
+                email_authorization_id_hash=authorization_id_hash,
+                email_authorization_expires_at=pending.expires_at,
+                email_authorization_used_at=None,
+                email_sent_at=None,
+                email_to=email_to_value,
+            ),
+        )
+        return {
+            "environment": env,
+            "authorization_id": authorization_id,
+            "authorization_link_expires_at": _isoformat_or_none(updated.email_authorization_expires_at),
+            "request_token_expires_at": _isoformat_or_none(updated.expires_at),
+            "callback_confirmed": updated.callback_confirmed,
+        }
+
+    def mark_email_authorization_sent(
+        self,
+        *,
+        environment: str,
+        authorization_id: str,
+        email_to: str | None,
+    ) -> dict[str, Any]:
+        env = _normalize_environment(environment)
+        authorization_id_hash = _hash_authorization_id(str(authorization_id or "").strip())
+        email_to_value = str(email_to or "").strip() or None
+        now = _utc_now()
+
+        def _mark(pending: StoredPendingAuth) -> StoredPendingAuth:
+            if pending.email_authorization_id_hash != authorization_id_hash:
+                raise ETradeValidationError("The E*TRADE email authorization request is no longer active.")
+            return replace(
+                pending,
+                email_sent_at=now,
+                email_to=email_to_value,
+                email_sent_count=int(pending.email_sent_count or 0) + 1,
+            )
+
+        updated = self._update_pending_auth(environment=env, now=now, update=_mark)
+        return {
+            "environment": env,
+            "email_sent_at": _isoformat_or_none(updated.email_sent_at),
+            "email_sent_count": updated.email_sent_count,
+        }
+
+    def consume_email_authorization_request(self, *, authorization_id: str) -> dict[str, Any]:
+        authorization_id_value = str(authorization_id or "").strip()
+        if not authorization_id_value:
+            raise ETradeValidationError("authorization_id is required.")
+        authorization_id_hash = _hash_authorization_id(authorization_id_value)
+        now = _utc_now()
+
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load().without_expired(now)
+                pending_entries = dict(state.pending)
+                matched_environment: ETradeEnvironment | None = None
+                matched_pending: StoredPendingAuth | None = None
+                for env, pending in state.pending.items():
+                    if pending.email_authorization_id_hash == authorization_id_hash:
+                        matched_environment = env
+                        matched_pending = pending
+                        break
+                if matched_environment is None or matched_pending is None:
+                    raise ETradeValidationError("The E*TRADE authorization link is invalid, expired, or already used.")
+                if matched_pending.email_authorization_used_at is not None:
+                    raise ETradeValidationError("The E*TRADE authorization link is invalid, expired, or already used.")
+                if (
+                    matched_pending.email_authorization_expires_at is None
+                    or matched_pending.email_authorization_expires_at <= now
+                ):
+                    raise ETradeValidationError("The E*TRADE authorization link is invalid, expired, or already used.")
+
+                updated = replace(matched_pending, email_authorization_used_at=now)
+                pending_entries[matched_environment] = updated
+                next_state = StoredETradeOAuthState(pending=pending_entries, sessions=dict(state.sessions))
+                locked.save_state(next_state)
+        except ETradeValidationError:
+            raise
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+        return {
+            "environment": matched_environment,
+            "authorize_url": matched_pending.authorize_url,
+            "authorization_link_used_at": _isoformat_or_none(now),
+            "request_token_expires_at": _isoformat_or_none(matched_pending.expires_at),
+        }
 
     def complete_connect(self, *, environment: str, verifier: str) -> dict[str, Any]:
         env = _normalize_environment(environment)
@@ -885,13 +1011,9 @@ class ETradeGateway:
     def _apply_oauth_state(self, state: StoredETradeOAuthState) -> None:
         with self._lock:
             self._pending_auth = {
-                environment: _pending_from_stored(entry)
-                for environment, entry in state.pending.items()
+                environment: _pending_from_stored(entry) for environment, entry in state.pending.items()
             }
-            self._sessions = {
-                environment: _session_from_stored(entry)
-                for environment, entry in state.sessions.items()
-            }
+            self._sessions = {environment: _session_from_stored(entry) for environment, entry in state.sessions.items()}
 
     def _refresh_oauth_cache(self, now: datetime) -> StoredETradeOAuthState:
         try:
@@ -915,6 +1037,31 @@ class ETradeGateway:
         except ETradeTokenStoreError as exc:
             raise self._token_store_error(exc) from exc
         self._apply_oauth_state(next_state)
+
+    def _update_pending_auth(
+        self,
+        *,
+        environment: ETradeEnvironment,
+        now: datetime,
+        update: Callable[[StoredPendingAuth], StoredPendingAuth],
+    ) -> StoredPendingAuth:
+        try:
+            with self._get_token_store().locked() as locked:
+                state = locked.load().without_expired(now)
+                stored = state.pending.get(environment)
+                if stored is None:
+                    raise ETradeValidationError(f"No pending E*TRADE connect flow exists for {environment}.")
+                updated = update(stored)
+                pending_entries = dict(state.pending)
+                pending_entries[environment] = updated
+                next_state = StoredETradeOAuthState(pending=pending_entries, sessions=dict(state.sessions))
+                locked.save_state(next_state)
+        except ETradeValidationError:
+            raise
+        except ETradeTokenStoreError as exc:
+            raise self._token_store_error(exc) from exc
+        self._apply_oauth_state(next_state)
+        return updated
 
     def _pending_state(self, environment: ETradeEnvironment, *, now: datetime) -> _PendingAuthState | None:
         state = self._refresh_oauth_cache(now)
@@ -1041,7 +1188,9 @@ class ETradeGateway:
         for env in expired_pending:
             self._pending_auth.pop(env, None)
 
-        expired_preview_ids = [preview_id for preview_id, entry in self._preview_cache.items() if entry.expires_at <= now]
+        expired_preview_ids = [
+            preview_id for preview_id, entry in self._preview_cache.items() if entry.expires_at <= now
+        ]
         for preview_id in expired_preview_ids:
             self._preview_cache.pop(preview_id, None)
 
@@ -1052,7 +1201,9 @@ class ETradeGateway:
     def _clear_session(self, environment: ETradeEnvironment) -> None:
         self._clear_oauth_state(environment)
         with self._lock:
-            preview_ids = [preview_id for preview_id, entry in self._preview_cache.items() if entry.environment == environment]
+            preview_ids = [
+                preview_id for preview_id, entry in self._preview_cache.items() if entry.environment == environment
+            ]
             for preview_id in preview_ids:
                 self._preview_cache.pop(preview_id, None)
 
@@ -1078,7 +1229,9 @@ class ETradeGateway:
                 )
             except ETradeApiError as exc:
                 self._clear_session(environment)
-                raise ETradeSessionExpiredError("Failed to renew the idle E*TRADE broker session. Reconnect required.") from exc
+                raise ETradeSessionExpiredError(
+                    "Failed to renew the idle E*TRADE broker session. Reconnect required."
+                ) from exc
             renewed_at = _utc_now()
             session = replace(session, last_activity_at=renewed_at, renewed_at=renewed_at)
             self._save_session(session, now=renewed_at)

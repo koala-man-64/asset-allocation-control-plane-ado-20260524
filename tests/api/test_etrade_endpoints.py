@@ -1,9 +1,10 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import pytest
 
 from api.service.app import create_app
 from api.service.auth import AuthContext
+from api.service.notification_delivery import DeliverySendResult, NotificationDeliveryClient
 from tests.api._auth import install_auth_stub
 from tests.api._client import get_test_client
 
@@ -11,6 +12,15 @@ from tests.api._client import get_test_client
 def _configure_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+
+
+class _Delivery(NotificationDeliveryClient):
+    def __init__(self) -> None:
+        self.sent: list[dict[str, str]] = []
+
+    def send_email(self, *, to: str, subject: str, body: str) -> DeliverySendResult:
+        self.sent.append({"to": to, "subject": subject, "body": body})
+        return DeliverySendResult(provider="test-email", providerMessageId="message-1")
 
 
 @pytest.mark.asyncio
@@ -139,6 +149,138 @@ async def test_etrade_callback_url_route_returns_503_when_unresolved(monkeypatch
     assert response.json()["detail"] == (
         "E*TRADE callback URL is not configured. Set ETRADE_CALLBACK_URL or API_PUBLIC_BASE_URL."
     )
+
+
+@pytest.mark.asyncio
+async def test_etrade_email_link_sends_internal_one_time_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    monkeypatch.setenv("ETRADE_AUTH_NOTIFY_TO", "operator@example.com")
+    monkeypatch.setenv("ETRADE_AUTH_LINK_BASE_URL", "https://control.example.com")
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-123",
+            claims={"roles": ["AssetAllocation.Access"], "email": "user@example.com"},
+        ),
+    )
+    app.state.notification_delivery_client = _Delivery()
+    app.state.etrade_gateway.create_email_authorization_request = lambda **kwargs: {  # type: ignore[method-assign]
+        "environment": kwargs["environment"],
+        "authorization_id": "email-auth-id-123456",
+        "authorization_link_expires_at": "2026-04-19T15:05:00Z",
+        "request_token_expires_at": "2026-04-19T15:05:00Z",
+        "callback_confirmed": True,
+    }
+    marked: dict[str, object] = {}
+    app.state.etrade_gateway.mark_email_authorization_sent = lambda **kwargs: marked.update(kwargs) or {  # type: ignore[method-assign]
+        "environment": kwargs["environment"],
+        "email_sent_count": 1,
+    }
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/providers/etrade/connect/email-link",
+            json={"environment": "live"},
+            headers={"Authorization": "Bearer placeholder"},
+        )
+
+    delivery = app.state.notification_delivery_client
+    assert response.status_code == 200
+    assert response.json() == {
+        "environment": "live",
+        "email_sent": True,
+        "email_to": "operator@example.com",
+        "authorization_link_expires_at": "2026-04-19T15:05:00Z",
+        "request_token_expires_at": "2026-04-19T15:05:00Z",
+        "callback_confirmed": True,
+        "delivery_provider": "test-email",
+        "provider_message_id": "message-1",
+    }
+    assert delivery.sent[0]["to"] == "operator@example.com"
+    assert (
+        "https://control.example.com/api/providers/etrade/connect/email-authorize/email-auth-id-123456"
+        in delivery.sent[0]["body"]
+    )
+    assert "us.etrade.com" not in delivery.sent[0]["body"]
+    assert "oauth_verifier" not in delivery.sent[0]["body"]
+    assert marked["authorization_id"] == "email-auth-id-123456"
+
+
+@pytest.mark.asyncio
+async def test_etrade_email_link_falls_back_to_authenticated_email_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-123",
+            claims={"roles": ["AssetAllocation.Access"], "preferred_username": "operator@example.com"},
+        ),
+    )
+    app.state.notification_delivery_client = _Delivery()
+    app.state.etrade_gateway.create_email_authorization_request = lambda **kwargs: {  # type: ignore[method-assign]
+        "environment": kwargs["environment"],
+        "authorization_id": "email-auth-id-123456",
+        "authorization_link_expires_at": None,
+        "request_token_expires_at": None,
+        "callback_confirmed": True,
+    }
+    app.state.etrade_gateway.mark_email_authorization_sent = lambda **kwargs: {}  # type: ignore[method-assign]
+
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/providers/etrade/connect/email-link",
+            json={"environment": "sandbox"},
+            headers={"Authorization": "Bearer placeholder"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["email_to"] == "operator@example.com"
+    assert (
+        "https://api.example.com/api/providers/etrade/connect/email-authorize/email-auth-id-123456"
+        in (app.state.notification_delivery_client.sent[0]["body"])
+    )
+
+
+@pytest.mark.asyncio
+async def test_etrade_email_authorize_redirect_consumes_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-123",
+            claims={"roles": ["AssetAllocation.Access"]},
+        ),
+    )
+    consumed: dict[str, object] = {}
+    app.state.etrade_gateway.consume_email_authorization_request = lambda **kwargs: consumed.update(kwargs) or {  # type: ignore[method-assign]
+        "environment": "live",
+        "authorize_url": "https://us.etrade.com/e/t/etws/authorize?key=consumer&token=request-token",
+    }
+
+    async with get_test_client(app) as client:
+        response = await client.get(
+            "/api/providers/etrade/connect/email-authorize/email-auth-id-123456",
+            headers={"Authorization": "Bearer placeholder"},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "https://us.etrade.com/e/t/etws/authorize?key=consumer&token=request-token"
+    assert response.headers["cache-control"] == "no-store"
+    assert consumed["authorization_id"] == "email-auth-id-123456"
 
 
 @pytest.mark.asyncio

@@ -128,6 +128,38 @@ def test_token_store_round_trip_and_clear(monkeypatch: pytest.MonkeyPatch) -> No
     assert store.load() == StoredETradeOAuthState.empty()
 
 
+def test_token_store_round_trips_pending_email_authorization_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    blob = _Blob()
+    store = _store(blob, monkeypatch)
+    now = datetime(2026, 5, 8, 14, 30, tzinfo=UTC)
+
+    pending = StoredPendingAuth(
+        environment="sandbox",
+        request_token="request-token",
+        request_token_secret="request-secret",
+        authorize_url="https://us.etrade.com/e/t/etws/authorize?token=request-token",
+        callback_confirmed=True,
+        created_at=now,
+        expires_at=now + timedelta(minutes=5),
+        email_authorization_id_hash="hash",
+        email_authorization_expires_at=now + timedelta(minutes=5),
+        email_authorization_used_at=now + timedelta(seconds=30),
+        email_sent_at=now + timedelta(seconds=1),
+        email_to="operator@example.com",
+        email_sent_count=1,
+    )
+
+    store.save_state(StoredETradeOAuthState(pending={"sandbox": pending}, sessions={}))
+
+    loaded = store.load().pending["sandbox"]
+    assert loaded.email_authorization_id_hash == "hash"
+    assert loaded.email_authorization_expires_at == now + timedelta(minutes=5)
+    assert loaded.email_authorization_used_at == now + timedelta(seconds=30)
+    assert loaded.email_sent_at == now + timedelta(seconds=1)
+    assert loaded.email_to == "operator@example.com"
+    assert loaded.email_sent_count == 1
+
+
 def test_token_store_rejects_malformed_json(monkeypatch: pytest.MonkeyPatch) -> None:
     blob = _Blob()
     blob.data = b"not-json"

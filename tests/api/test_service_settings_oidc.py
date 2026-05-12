@@ -151,6 +151,8 @@ def test_quiver_settings_reject_invalid_numeric_values(
 
 def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ETRADE_CALLBACK_URL", "http://localhost:8000/api/providers/etrade/connect/callback")
+    monkeypatch.setenv("ETRADE_AUTH_NOTIFY_TO", "operator@example.com")
+    monkeypatch.setenv("ETRADE_AUTH_LINK_BASE_URL", "https://control.example.com")
     monkeypatch.setenv("ETRADE_TIMEOUT_SECONDS", "20")
     monkeypatch.setenv("ETRADE_READ_RETRY_ATTEMPTS", "3")
     monkeypatch.setenv("ETRADE_READ_RETRY_BASE_DELAY_SECONDS", "1.5")
@@ -168,6 +170,8 @@ def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
     settings = ServiceSettings.from_env()
 
     assert settings.etrade.callback_url == "http://localhost:8000/api/providers/etrade/connect/callback"
+    assert settings.etrade.auth_notify_to == "operator@example.com"
+    assert settings.etrade.auth_link_base_url == "https://control.example.com"
     assert settings.etrade.timeout_seconds == pytest.approx(20.0)
     assert settings.etrade.read_retry_attempts == 3
     assert settings.etrade.read_retry_base_delay_seconds == pytest.approx(1.5)

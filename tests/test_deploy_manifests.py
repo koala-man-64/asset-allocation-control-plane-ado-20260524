@@ -86,6 +86,8 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "KALSHI_LIVE_API_KEY_ID",
         "KALSHI_LIVE_PRIVATE_KEY_PEM",
         "ETRADE_CALLBACK_URL",
+        "ETRADE_AUTH_NOTIFY_TO",
+        "ETRADE_AUTH_LINK_BASE_URL",
         "ETRADE_TOKEN_STORE_CONTAINER",
         "ETRADE_TOKEN_STORE_BLOB_NAME",
         "ETRADE_TIMEOUT_SECONDS",

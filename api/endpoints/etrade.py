@@ -4,8 +4,8 @@ import logging
 from decimal import Decimal
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api.openapi_models import ProviderCallbackUrlResponse
@@ -13,6 +13,7 @@ from api.endpoints.oauth_callback_pages import broker_oauth_callback_page
 from api.service.auth import AuthContext
 from api.service.dependencies import get_settings, require_etrade_access, require_etrade_trade_access, validate_auth
 from api.service.etrade_gateway import ETradeGateway
+from api.service.notification_delivery import NotificationDeliveryClient
 from etrade_provider import (
     ETradeApiError,
     ETradeBrokerAuthError,
@@ -39,6 +40,21 @@ class ETradeConnectStartRequest(BaseModel):
 class ETradeConnectCompleteRequest(BaseModel):
     environment: ETradeEnvironment
     verifier: str = Field(min_length=1, max_length=128)
+
+
+class ETradeConnectEmailLinkRequest(BaseModel):
+    environment: ETradeEnvironment
+
+
+class ETradeConnectEmailLinkResponse(BaseModel):
+    environment: ETradeEnvironment
+    email_sent: bool
+    email_to: str
+    authorization_link_expires_at: Optional[str] = None
+    request_token_expires_at: Optional[str] = None
+    callback_confirmed: bool
+    delivery_provider: str
+    provider_message_id: Optional[str] = None
 
 
 class ETradeDisconnectRequest(BaseModel):
@@ -133,6 +149,13 @@ def _get_gateway(request: Request) -> ETradeGateway:
     raise HTTPException(status_code=500, detail="E*TRADE gateway is not initialized.")
 
 
+def _get_notification_delivery(request: Request) -> NotificationDeliveryClient:
+    delivery = getattr(request.app.state, "notification_delivery_client", None)
+    if isinstance(delivery, NotificationDeliveryClient):
+        return delivery
+    raise HTTPException(status_code=500, detail="Notification delivery client is not initialized.")
+
+
 def _handle_etrade_error(exc: Exception) -> None:
     if isinstance(exc, ETradeNotConfiguredError):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -176,6 +199,52 @@ def _require_provider_callback_url(request: Request) -> str:
     )
 
 
+def _claim_email(auth_context: AuthContext) -> str | None:
+    for key in ("email", "preferred_username", "upn"):
+        value = auth_context.claims.get(key)
+        if isinstance(value, str) and value.strip() and "@" in value:
+            return value.strip()
+    return None
+
+
+def _email_to_hash(value: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(value.strip().lower().encode("utf-8")).hexdigest()[:12]
+
+
+def _email_authorization_base_url(request: Request) -> str:
+    settings = get_settings(request)
+    base_url = settings.etrade.auth_link_base_url or settings.notifications.app_base_url or settings.api_public_base_url
+    if base_url:
+        return base_url.rstrip("/")
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "E*TRADE authorization link base URL is not configured. "
+            "Set ETRADE_AUTH_LINK_BASE_URL, NOTIFICATIONS_APP_BASE_URL, or API_PUBLIC_BASE_URL."
+        ),
+    )
+
+
+def _email_authorization_url(request: Request, authorization_id: str) -> str:
+    settings = get_settings(request)
+    root_prefix = settings.api_root_prefix.rstrip("/")
+    return f"{_email_authorization_base_url(request)}{root_prefix}/api/providers/etrade/connect/email-authorize/{authorization_id}"
+
+
+def _email_body(*, environment: str, authorization_url: str, expires_at: str | None) -> str:
+    expiry = f"\n\nThis one-time link expires at {expires_at}." if expires_at else ""
+    return (
+        f"E*TRADE {environment} authorization is required for Asset Allocation.\n\n"
+        "Open this internal control-plane link and complete the E*TRADE login/authorization flow:\n\n"
+        f"{authorization_url}"
+        f"{expiry}\n\n"
+        "This email does not contain broker credentials, OAuth verifiers, access tokens, account keys, or account numbers. "
+        "If you did not request this, do not open the link and start a new authorization from the control plane."
+    )
+
+
 @router.post("/connect/start")
 def etrade_connect_start(
     payload: ETradeConnectStartRequest,
@@ -190,6 +259,100 @@ def etrade_connect_start(
         _handle_etrade_error(exc)
         raise
     return JSONResponse(response, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/connect/email-link", response_model=ETradeConnectEmailLinkResponse)
+def etrade_connect_email_link(
+    payload: ETradeConnectEmailLinkRequest,
+    request: Request,
+    auth_context: AuthContext = Depends(require_etrade_access),
+    gateway: ETradeGateway = Depends(_get_gateway),
+) -> JSONResponse:
+    settings = get_settings(request)
+    email_to = settings.etrade.auth_notify_to or _claim_email(auth_context)
+    if not email_to:
+        raise HTTPException(
+            status_code=503,
+            detail="E*TRADE auth email recipient is not configured and the authenticated user has no email claim.",
+        )
+
+    try:
+        pending = gateway.create_email_authorization_request(environment=payload.environment, email_to=email_to)
+    except Exception as exc:
+        _handle_etrade_error(exc)
+        raise
+
+    authorization_url = _email_authorization_url(request, str(pending["authorization_id"]))
+    subject = f"E*TRADE {pending['environment']} authorization required"
+    try:
+        delivery_result = _get_notification_delivery(request).send_email(
+            to=email_to,
+            subject=subject,
+            body=_email_body(
+                environment=str(pending["environment"]),
+                authorization_url=authorization_url,
+                expires_at=pending.get("authorization_link_expires_at"),
+            ),
+        )
+    except Exception as exc:
+        logger.warning(
+            "etrade_oauth_email_delivery_failed: environment=%s email_hash=%s error_type=%s",
+            pending["environment"],
+            _email_to_hash(email_to),
+            type(exc).__name__,
+            exc_info=True,
+        )
+        raise HTTPException(status_code=502, detail="Failed to send E*TRADE authorization email.") from exc
+
+    try:
+        gateway.mark_email_authorization_sent(
+            environment=str(pending["environment"]),
+            authorization_id=str(pending["authorization_id"]),
+            email_to=email_to,
+        )
+    except Exception:
+        logger.warning(
+            "etrade_oauth_email_sent_mark_failed: environment=%s email_hash=%s",
+            pending["environment"],
+            _email_to_hash(email_to),
+            exc_info=True,
+        )
+
+    logger.info(
+        "etrade_oauth_email_link_sent: environment=%s email_hash=%s delivery_provider=%s",
+        pending["environment"],
+        _email_to_hash(email_to),
+        delivery_result.provider,
+    )
+    response = ETradeConnectEmailLinkResponse(
+        environment=pending["environment"],
+        email_sent=True,
+        email_to=email_to,
+        authorization_link_expires_at=pending.get("authorization_link_expires_at"),
+        request_token_expires_at=pending.get("request_token_expires_at"),
+        callback_confirmed=bool(pending["callback_confirmed"]),
+        delivery_provider=delivery_result.provider,
+        provider_message_id=delivery_result.providerMessageId,
+    )
+    return JSONResponse(response.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/connect/email-authorize/{authorization_id}", include_in_schema=False)
+def etrade_connect_authorize_from_email(
+    authorization_id: str = Path(..., min_length=16, max_length=256),
+    _auth_context: AuthContext = Depends(validate_auth),
+    gateway: ETradeGateway = Depends(_get_gateway),
+) -> RedirectResponse:
+    try:
+        response = gateway.consume_email_authorization_request(authorization_id=authorization_id)
+    except Exception as exc:
+        _handle_etrade_error(exc)
+        raise
+    return RedirectResponse(
+        url=str(response["authorize_url"]),
+        status_code=302,
+        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"},
+    )
 
 
 @router.post("/connect/complete")

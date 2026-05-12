@@ -26,6 +26,8 @@ Set the following environment variables before using the routes:
 - `ETRADE_LIVE_CONSUMER_KEY`
 - `ETRADE_LIVE_CONSUMER_SECRET`
 - `ETRADE_CALLBACK_URL` if you want browser callback completion instead of manual verifier entry
+- `ETRADE_AUTH_NOTIFY_TO` if scheduled or operator-triggered auth emails should go to a fixed recipient
+- `ETRADE_AUTH_LINK_BASE_URL` if the one-time email link must use a public control-plane origin different from `API_PUBLIC_BASE_URL` or `NOTIFICATIONS_APP_BASE_URL`
 - `ETRADE_TOKEN_STORE_CONTAINER` (default `etrade-oauth`)
 - `ETRADE_TOKEN_STORE_BLOB_NAME` (default `tokens.json`)
 - `AZURE_STORAGE_ACCOUNT_NAME` for managed-identity storage access in cloud, or `AZURE_STORAGE_CONNECTION_STRING` for local break-glass runs
@@ -75,13 +77,25 @@ Browser callback flow:
 4. E*TRADE redirects to `GET /api/providers/etrade/connect/callback?oauth_token=...&oauth_verifier=...`
 5. Verify with `GET /api/providers/etrade/session`
 
-Maintainer email flow:
+Broker connection maintainer email flow:
 
 1. The no-ingress broker connection maintainer detects an expired or missing E*TRADE session for a configured account.
 2. It creates a hashed auth request in `BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER` / `BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME`.
 3. It emails a control-plane landing link: `/api/providers/etrade/connect/authorize/{auth_request_id}`.
 4. The landing page redirects to E*TRADE only after the operator clicks Continue.
 5. The public UI host proxies the callback to the private API, which completes the verifier callback and stores the resulting access-token session in the E*TRADE token blob.
+
+Email-link operator flow:
+
+1. Configure notification delivery with `NOTIFICATIONS_DELIVERY_PROVIDER=acs` for real email delivery, or leave `log` for dry-run evidence.
+2. Set `ETRADE_AUTH_NOTIFY_TO` for a fixed operator recipient, or rely on the authenticated user's `email`, `preferred_username`, or `upn` claim.
+3. Set `ETRADE_AUTH_LINK_BASE_URL` to the public authenticated control-plane origin when `API_PUBLIC_BASE_URL` is not the operator-facing URL.
+4. `POST /api/providers/etrade/connect/email-link` with `{"environment":"sandbox"}` or `{"environment":"live"}`.
+5. Open the emailed internal one-time control-plane link. The link requires normal control-plane auth and then redirects to E*TRADE.
+6. Log in to E*TRADE and approve the app.
+7. E*TRADE redirects to the configured callback URL, the gateway exchanges the verifier for access-token material, and the token store persists the session.
+
+The email body must contain only the internal control-plane link and redacted timing/context. Do not email E*TRADE passwords, OAuth verifiers, access tokens, token secrets, account keys, or account numbers.
 
 Manual verifier fallback:
 

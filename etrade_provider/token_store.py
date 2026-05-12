@@ -72,6 +72,13 @@ def _required_str(payload: Mapping[str, Any], field_name: str) -> str:
     return value
 
 
+def _optional_str(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value or "").strip()
+    return text or None
+
+
 def _parse_bool(value: object, *, field_name: str) -> bool:
     if isinstance(value, bool):
         return value
@@ -99,9 +106,19 @@ class StoredPendingAuth:
     callback_confirmed: bool
     created_at: datetime
     expires_at: datetime
+    email_authorization_id_hash: str | None = None
+    email_authorization_expires_at: datetime | None = None
+    email_authorization_used_at: datetime | None = None
+    email_sent_at: datetime | None = None
+    email_to: str | None = None
+    email_sent_count: int = 0
 
     @staticmethod
     def from_json(payload: Mapping[str, Any]) -> "StoredPendingAuth":
+        try:
+            email_sent_count = int(payload.get("email_sent_count") or 0)
+        except (TypeError, ValueError) as exc:
+            raise ETradeTokenStoreError("E*TRADE token store field 'email_sent_count' must be an integer.") from exc
         return StoredPendingAuth(
             environment=_environment(payload.get("environment")),
             request_token=_required_str(payload, "request_token"),
@@ -110,10 +127,22 @@ class StoredPendingAuth:
             callback_confirmed=_parse_bool(payload.get("callback_confirmed"), field_name="callback_confirmed"),
             created_at=_parse_datetime(payload.get("created_at"), field_name="created_at"),
             expires_at=_parse_datetime(payload.get("expires_at"), field_name="expires_at"),
+            email_authorization_id_hash=_optional_str(payload.get("email_authorization_id_hash")),
+            email_authorization_expires_at=_parse_optional_datetime(
+                payload.get("email_authorization_expires_at"),
+                field_name="email_authorization_expires_at",
+            ),
+            email_authorization_used_at=_parse_optional_datetime(
+                payload.get("email_authorization_used_at"),
+                field_name="email_authorization_used_at",
+            ),
+            email_sent_at=_parse_optional_datetime(payload.get("email_sent_at"), field_name="email_sent_at"),
+            email_to=_optional_str(payload.get("email_to")),
+            email_sent_count=email_sent_count,
         )
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        payload = {
             "environment": self.environment,
             "request_token": self.request_token,
             "request_token_secret": self.request_token_secret,
@@ -122,6 +151,19 @@ class StoredPendingAuth:
             "created_at": _format_datetime(self.created_at),
             "expires_at": _format_datetime(self.expires_at),
         }
+        if self.email_authorization_id_hash:
+            payload["email_authorization_id_hash"] = self.email_authorization_id_hash
+        if self.email_authorization_expires_at is not None:
+            payload["email_authorization_expires_at"] = _format_datetime(self.email_authorization_expires_at)
+        if self.email_authorization_used_at is not None:
+            payload["email_authorization_used_at"] = _format_datetime(self.email_authorization_used_at)
+        if self.email_sent_at is not None:
+            payload["email_sent_at"] = _format_datetime(self.email_sent_at)
+        if self.email_to:
+            payload["email_to"] = self.email_to
+        if self.email_sent_count:
+            payload["email_sent_count"] = self.email_sent_count
+        return payload
 
 
 @dataclass(frozen=True)

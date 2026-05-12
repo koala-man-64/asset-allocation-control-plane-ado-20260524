@@ -95,6 +95,8 @@ QUIVER_MAX_RETRIES,deploy_var,variable,deploy_config,true,Maximum retry attempts
 QUIVER_BACKOFF_BASE_SECONDS,deploy_var,variable,deploy_config,true,Base backoff in seconds between retryable Quiver GET requests.
 QUIVER_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for Quiver read access.
 ETRADE_CALLBACK_URL,deploy_var,variable,deploy_config,true,Explicit E*TRADE callback URL. In cloud this should be https://<ui-host>/api/providers/etrade/connect/callback.
+ETRADE_AUTH_NOTIFY_TO,deploy_var,variable,deploy_config,true,Optional operator email recipient for E*TRADE OAuth authorization links. Falls back to authenticated email claims when unset.
+ETRADE_AUTH_LINK_BASE_URL,deploy_var,variable,deploy_config,true,Optional public control-plane origin used to build one-time E*TRADE email authorization links.
 ETRADE_TOKEN_STORE_CONTAINER,deploy_var,variable,deploy_config,true,ADLS-backed container used for the shared E*TRADE OAuth token store.
 ETRADE_TOKEN_STORE_BLOB_NAME,deploy_var,variable,deploy_config,true,Blob name used for the shared E*TRADE OAuth token JSON document.
 ETRADE_TIMEOUT_SECONDS,deploy_var,variable,deploy_config,true,Timeout in seconds for outbound E*TRADE API and OAuth requests.

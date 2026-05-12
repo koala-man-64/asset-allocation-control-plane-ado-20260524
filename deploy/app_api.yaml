@@ -162,6 +162,10 @@ properties:
         value: "${API_PUBLIC_BASE_URL}"
       - name: ETRADE_CALLBACK_URL
         value: "${ETRADE_CALLBACK_URL}"
+      - name: ETRADE_AUTH_NOTIFY_TO
+        value: "${ETRADE_AUTH_NOTIFY_TO}"
+      - name: ETRADE_AUTH_LINK_BASE_URL
+        value: "${ETRADE_AUTH_LINK_BASE_URL}"
       - name: ETRADE_TOKEN_STORE_CONTAINER
         value: "${ETRADE_TOKEN_STORE_CONTAINER}"
       - name: ETRADE_TOKEN_STORE_BLOB_NAME

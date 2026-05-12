@@ -7226,6 +7226,93 @@
         "title": "ETradeConnectCompleteRequest",
         "type": "object"
       },
+      "ETradeConnectEmailLinkRequest": {
+        "properties": {
+          "environment": {
+            "enum": [
+              "sandbox",
+              "live"
+            ],
+            "title": "Environment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment"
+        ],
+        "title": "ETradeConnectEmailLinkRequest",
+        "type": "object"
+      },
+      "ETradeConnectEmailLinkResponse": {
+        "properties": {
+          "authorization_link_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorization Link Expires At"
+          },
+          "callback_confirmed": {
+            "title": "Callback Confirmed",
+            "type": "boolean"
+          },
+          "delivery_provider": {
+            "title": "Delivery Provider",
+            "type": "string"
+          },
+          "email_sent": {
+            "title": "Email Sent",
+            "type": "boolean"
+          },
+          "email_to": {
+            "title": "Email To",
+            "type": "string"
+          },
+          "environment": {
+            "enum": [
+              "sandbox",
+              "live"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "provider_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Message Id"
+          },
+          "request_token_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Token Expires At"
+          }
+        },
+        "required": [
+          "environment",
+          "email_sent",
+          "email_to",
+          "callback_confirmed",
+          "delivery_provider"
+        ],
+        "title": "ETradeConnectEmailLinkResponse",
+        "type": "object"
+      },
       "ETradeConnectStartRequest": {
         "properties": {
           "environment": {
@@ -40452,6 +40539,47 @@
           }
         },
         "summary": "Etrade Connect Complete",
+        "tags": [
+          "ETrade"
+        ]
+      }
+    },
+    "/api/providers/etrade/connect/email-link": {
+      "post": {
+        "operationId": "etrade_connect_email_link_api_providers_etrade_connect_email_link_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ETradeConnectEmailLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ETradeConnectEmailLinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Etrade Connect Email Link",
         "tags": [
           "ETrade"
         ]

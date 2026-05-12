@@ -474,6 +474,8 @@ class ResultsReconcileSettings:
 @dataclass(frozen=True)
 class ETradeSettings:
     callback_url: Optional[str] = None
+    auth_notify_to: Optional[str] = None
+    auth_link_base_url: Optional[str] = None
     timeout_seconds: float = 15.0
     read_retry_attempts: int = 2
     read_retry_base_delay_seconds: float = 1.0
@@ -501,9 +503,17 @@ class ETradeSettings:
             override_url=_get_optional_str("ETRADE_CALLBACK_URL"),
             override_env_name="ETRADE_CALLBACK_URL",
         )
+        auth_link_base_url = _get_optional_str("ETRADE_AUTH_LINK_BASE_URL")
+        if auth_link_base_url:
+            auth_link_base_url = _validate_absolute_http_origin(
+                auth_link_base_url,
+                env_name="ETRADE_AUTH_LINK_BASE_URL",
+            )
 
         settings = ETradeSettings(
             callback_url=callback_url,
+            auth_notify_to=_get_optional_str("ETRADE_AUTH_NOTIFY_TO"),
+            auth_link_base_url=auth_link_base_url,
             timeout_seconds=_get_optional_float(
                 "ETRADE_TIMEOUT_SECONDS",
                 default=15.0,

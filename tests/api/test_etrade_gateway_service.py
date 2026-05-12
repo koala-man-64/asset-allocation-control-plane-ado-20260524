@@ -157,7 +157,6 @@ class _FakeClient:
 
 def _settings(**overrides) -> ETradeSettings:
     values = {
-        "trading_enabled": True,
         "callback_url": "http://localhost:8000/api/providers/etrade/connect/callback",
         "sandbox_consumer_key": "sandbox-key",
         "sandbox_consumer_secret": "sandbox-secret",
@@ -248,7 +247,10 @@ def test_gateway_connect_flow_sets_request_ttl_and_eastern_midnight_expiry(monke
     assert pending["callback_confirmed"] is True
     assert start["callback_confirmed"] is True
     assert start["callback_url"] == "http://localhost:8000/api/providers/etrade/connect/callback"
-    assert gateway._clients["sandbox"].request_token_callback_uri == "http://localhost:8000/api/providers/etrade/connect/callback"
+    assert (
+        gateway._clients["sandbox"].request_token_callback_uri
+        == "http://localhost:8000/api/providers/etrade/connect/callback"
+    )
     assert complete["expires_at"] == "2026-04-20T04:00:00Z"
     assert session["connected"] is True
     assert session["token_expires_at"] == "2026-04-20T04:00:00Z"
@@ -277,6 +279,39 @@ def test_gateway_callback_completion_matches_pending_request_token(monkeypatch: 
 
     assert response["environment"] == "sandbox"
     assert response["connected"] is True
+
+
+def test_gateway_email_authorization_request_hashes_and_consumes_one_time_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 4, 19, 15, 0, tzinfo=UTC)
+    token_store = _FakeTokenStore()
+    monkeypatch.setattr(etrade_gateway_module, "_utc_now", lambda: fixed_now)
+    monkeypatch.setattr(etrade_gateway_module.secrets, "token_urlsafe", lambda length: "email-auth-id")
+
+    gateway, _client = _gateway(token_store=token_store)
+
+    pending = gateway.create_email_authorization_request(
+        environment="sandbox",
+        email_to="operator@example.com",
+    )
+    gateway.mark_email_authorization_sent(
+        environment="sandbox",
+        authorization_id=str(pending["authorization_id"]),
+        email_to="operator@example.com",
+    )
+    redirect = gateway.consume_email_authorization_request(authorization_id="email-auth-id")
+
+    stored = token_store.state.pending["sandbox"]
+    assert pending["authorization_id"] == "email-auth-id"
+    assert stored.email_authorization_id_hash != "email-auth-id"
+    assert stored.email_sent_at == fixed_now
+    assert stored.email_sent_count == 1
+    assert stored.email_authorization_used_at == fixed_now
+    assert redirect["authorize_url"] == "https://us.etrade.com/e/t/etws/authorize?key=test-key&token=request-token"
+
+    with pytest.raises(ETradeValidationError, match="invalid, expired, or already used"):
+        gateway.consume_email_authorization_request(authorization_id="email-auth-id")
 
 
 def test_gateway_callback_completion_survives_gateway_restart(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -653,9 +688,10 @@ def test_gateway_preview_and_place_reuse_cached_request(monkeypatch: pytest.Monk
 
     assert preview["preview_id"] == "2785277279"
     assert placed["order_id"] == "485"
-    assert client.preview_payload["PreviewOrderRequest"]["clientOrderId"] == client.place_payload["PlaceOrderRequest"][
-        "clientOrderId"
-    ]
+    assert (
+        client.preview_payload["PreviewOrderRequest"]["clientOrderId"]
+        == client.place_payload["PlaceOrderRequest"]["clientOrderId"]
+    )
     assert client.place_payload["PlaceOrderRequest"]["PreviewIds"] == [{"previewId": "2785277279"}]
     with pytest.raises(ETradeValidationError, match="missing, expired, or belongs to a different environment"):
         gateway.place_order(environment="sandbox", preview_id="2785277279", subject="user-123")

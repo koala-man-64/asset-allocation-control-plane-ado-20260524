@@ -94,6 +94,8 @@ API Root
     |   |   `-- /historical/orders [GET] (kalshi.kalshi_historical_orders) - Returns historical Kalshi orders before the orders cutoff :: api/endpoints/kalshi.py
     |   |-- /etrade
     |   |   |-- /connect/start [POST] (etrade.etrade_connect_start) - Starts E*TRADE OAuth and returns the authorize URL plus callback metadata when configured :: api/endpoints/etrade.py
+    |   |   |-- /connect/email-link [POST] (etrade.etrade_connect_email_link) - Starts E*TRADE OAuth and sends the operator a redacted one-time internal authorization link :: api/endpoints/etrade.py
+    |   |   |-- /connect/authorize/{authorization_id} [GET] (etrade.etrade_connect_authorize_from_email) - Consumes an authenticated one-time email authorization link and redirects to E*TRADE :: api/endpoints/etrade.py
     |   |   |-- /connect/complete [POST] (etrade.etrade_connect_complete) - Completes manual E*TRADE OAuth verifier exchange :: api/endpoints/etrade.py
     |   |   |-- /connect/callback [GET] (etrade.etrade_connect_callback) - Unauthenticated browser callback for E*TRADE OAuth completion :: api/endpoints/etrade.py
     |   |   |-- /connect/callback-url [GET] (etrade.etrade_connect_callback_url) - Authenticated discovery route that returns the canonical E*TRADE callback URL to register with the provider :: api/endpoints/etrade.py
