@@ -38390,29 +38390,47 @@
           {
             "in": "query",
             "name": "oauth_token",
-            "required": true,
+            "required": false,
             "schema": {
-              "minLength": 1,
-              "title": "Oauth Token",
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Oauth Token"
             }
           },
           {
             "in": "query",
             "name": "oauth_verifier",
-            "required": true,
+            "required": false,
             "schema": {
-              "minLength": 1,
-              "title": "Oauth Verifier",
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Oauth Verifier"
             }
           }
         ],
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -43046,11 +43064,19 @@
           {
             "in": "query",
             "name": "code",
-            "required": true,
+            "required": false,
             "schema": {
-              "minLength": 1,
-              "title": "Code",
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
             }
           },
           {
@@ -43060,6 +43086,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maxLength": 256,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -43090,9 +43117,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
+              "text/html": {
                 "schema": {
-                  "title": "Response Schwab Connect Callback Api Providers Schwab Connect Callback Get"
+                  "type": "string"
                 }
               }
             },
@@ -43357,6 +43384,104 @@
         "summary": "Schwab User Preference",
         "tags": [
           "Schwab"
+        ]
+      }
+    },
+    "/api/providers/{provider}/connect/authorize/{auth_request_id}": {
+      "get": {
+        "operationId": "broker_authorize_landing_api_providers__provider__connect_authorize__auth_request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "auth_request_id",
+            "required": true,
+            "schema": {
+              "title": "Auth Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Broker Authorize Landing",
+        "tags": [
+          "Broker Auth Landing"
+        ]
+      }
+    },
+    "/api/providers/{provider}/connect/authorize/{auth_request_id}/continue": {
+      "post": {
+        "operationId": "broker_authorize_continue_api_providers__provider__connect_authorize__auth_request_id__continue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "auth_request_id",
+            "required": true,
+            "schema": {
+              "title": "Auth Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Broker Authorize Continue",
+        "tags": [
+          "Broker Auth Landing"
         ]
       }
     },
