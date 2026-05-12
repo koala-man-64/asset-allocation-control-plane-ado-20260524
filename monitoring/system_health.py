@@ -15,9 +15,12 @@ from monitoring.backtest_health import (
     collect_backtest_operational_summary,
 )
 from monitoring.control_plane import (
+    CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
     ResourceHealthItem,
     collect_container_apps,
     collect_jobs_and_executions,
+    describe_arm_exception,
+    merge_container_app_job_names,
     resolve_container_app_job_names,
 )
 from monitoring.log_analytics import (
@@ -141,9 +144,12 @@ _LEGACY_EXPORTS = (
     AzureArmClient,
     collect_backtest_operational_summary,
     build_backtest_operational_alerts,
+    CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
     ResourceHealthItem,
     collect_container_apps,
     collect_jobs_and_executions,
+    describe_arm_exception,
+    merge_container_app_job_names,
     resolve_container_app_job_names,
     AzureLogAnalyticsClient,
     collect_log_analytics_signals,

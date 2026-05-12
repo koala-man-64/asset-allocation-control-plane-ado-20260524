@@ -17,7 +17,12 @@ from pydantic import BaseModel, Field
 
 from api.service.dependencies import get_settings, get_system_health_cache
 from monitoring.arm_client import ArmConfig, AzureArmClient
-from monitoring.control_plane import collect_jobs_and_executions
+from monitoring.control_plane import (
+    CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
+    collect_jobs_and_executions,
+    describe_arm_exception,
+    merge_container_app_job_names,
+)
 from monitoring.system_health import collect_system_health_snapshot
 from monitoring.ttl_cache import TtlCache
 
@@ -221,9 +226,23 @@ def _normalize_job_name_key(value: Any) -> str:
     return str(value or "").strip().lower()
 
 
-def _status_view_domain_job_names(system_health_payload: Dict[str, Any]) -> List[str]:
+def _status_view_domain_job_names(
+    system_health_payload: Dict[str, Any],
+    *,
+    additional_job_names: Sequence[str] = (),
+) -> List[str]:
     names: List[str] = []
     seen: set[str] = set()
+
+    def add_job_name(raw: Any) -> None:
+        job_name = str(raw or "").strip()
+        if not job_name:
+            return
+        key = _normalize_job_name_key(job_name)
+        if not key or key in seen:
+            return
+        seen.add(key)
+        names.append(job_name)
 
     for layer in system_health_payload.get("dataLayers") or []:
         if not isinstance(layer, dict):
@@ -231,14 +250,10 @@ def _status_view_domain_job_names(system_health_payload: Dict[str, Any]) -> List
         for domain in layer.get("domains") or []:
             if not isinstance(domain, dict):
                 continue
-            job_name = str(domain.get("jobName") or "").strip()
-            if not job_name:
-                continue
-            key = _normalize_job_name_key(job_name)
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            names.append(job_name)
+            add_job_name(domain.get("jobName"))
+
+    for job_name in additional_job_names:
+        add_job_name(job_name)
 
     return names
 
@@ -314,9 +329,18 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     arm_config_cls = _system_attr("ArmConfig", ArmConfig)
     azure_arm_client = _system_attr("AzureArmClient", AzureArmClient)
     collect_jobs_and_executions_fn = _system_attr("collect_jobs_and_executions", collect_jobs_and_executions)
+    catalog_job_names = _system_attr(
+        "CATALOG_BACKED_STATUS_VIEW_JOB_NAMES",
+        CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
+    )
+    merge_job_names = _system_attr("merge_container_app_job_names", merge_container_app_job_names)
+    describe_arm_exception_fn = _system_attr("describe_arm_exception", describe_arm_exception)
     module_logger = _system_attr("logger", logger)
 
-    job_names = _status_view_domain_job_names(system_health_payload)
+    job_names = _status_view_domain_job_names(
+        system_health_payload,
+        additional_job_names=catalog_job_names,
+    )
     if not job_names:
         return system_health_payload
 
@@ -329,24 +353,10 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     if not (subscription_id and resource_group):
         return system_health_payload
 
-    requested_job_names: List[str] = []
-    seen: set[str] = set()
     if allowlist and "*" not in allowlist:
-        allowlist_index = {_normalize_job_name_key(name): name for name in allowlist}
-        for job_name in job_names:
-            key = _normalize_job_name_key(job_name)
-            resolved = allowlist_index.get(key)
-            if not resolved or key in seen:
-                continue
-            seen.add(key)
-            requested_job_names.append(resolved)
+        requested_job_names = merge_job_names(allowlist, job_names)
     else:
-        for job_name in job_names:
-            key = _normalize_job_name_key(job_name)
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            requested_job_names.append(job_name)
+        requested_job_names = merge_job_names(job_names)
 
     if not requested_job_names:
         return system_health_payload
@@ -384,7 +394,7 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
         module_logger.warning(
             "Status-view live domain job runtime overlay failed for jobs=%s error=%s",
             requested_job_names,
-            exc,
+            describe_arm_exception_fn(exc),
             exc_info=True,
         )
         return system_health_payload

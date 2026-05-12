@@ -463,6 +463,9 @@ def collect_system_health_snapshot(
     resource_group = rg
     app_names = _runtime_attr(runtime, "_split_csv")(os.environ.get("SYSTEM_HEALTH_ARM_CONTAINERAPPS", ""))
     job_names = _runtime_attr(runtime, "_split_csv")(os.environ.get("SYSTEM_HEALTH_ARM_JOBS", ""))
+    catalog_job_names = _runtime_attr(runtime, "CATALOG_BACKED_STATUS_VIEW_JOB_NAMES")
+    merge_job_names = _runtime_attr(runtime, "merge_container_app_job_names")
+    fallback_job_names = merge_job_names(layer_job_names, catalog_job_names)
     logger_runtime.info(
         "System health ARM probe config: subscription_set=%s resource_group_set=%s apps=%s jobs_configured=%s "
         "arm_api_version_set=%s arm_timeout_set=%s resource_health_api_version_set=%s monitor_metrics_api_version_set=%s "
@@ -487,6 +490,7 @@ def collect_system_health_snapshot(
             resource_group=resource_group,
             app_names=app_names,
             job_names=job_names,
+            fallback_job_names=fallback_job_names,
             statuses=statuses,
             alerts=alerts,
             resources=resources,
@@ -549,6 +553,7 @@ def _collect_control_plane_snapshot(
     resource_group: str,
     app_names,
     job_names,
+    fallback_job_names,
     statuses: List[str],
     alerts: List[Dict[str, Any]],
     resources: List[Dict[str, Any]],
@@ -576,6 +581,7 @@ def _collect_control_plane_snapshot(
     collect_container_apps = _runtime_attr(runtime, "collect_container_apps")
     collect_jobs_and_executions = _runtime_attr(runtime, "collect_jobs_and_executions")
     resolve_container_app_job_names = _runtime_attr(runtime, "resolve_container_app_job_names")
+    describe_arm_exception = _runtime_attr(runtime, "describe_arm_exception")
     collect_monitor_metrics = _runtime_attr(runtime, "collect_monitor_metrics")
     collect_log_analytics_signals = _runtime_attr(runtime, "collect_log_analytics_signals")
     parse_metric_thresholds_json = _runtime_attr(runtime, "parse_metric_thresholds_json")
@@ -703,8 +709,13 @@ def _collect_control_plane_snapshot(
                 else:
                     logger_runtime.info("Discovered Azure Container App Jobs: count=%s", len(job_names))
             except Exception as exc:
-                job_names = configured_job_names
-                logger_runtime.warning("Azure Container App Job discovery failed: %s", exc, exc_info=True)
+                job_names = list(fallback_job_names or configured_job_names)
+                logger_runtime.warning(
+                    "Azure Container App Job discovery failed; using fallback jobs count=%s: %s",
+                    len(job_names),
+                    describe_arm_exception(exc),
+                    exc_info=True,
+                )
 
             log_client: Optional[Any] = None
             if log_analytics_enabled:

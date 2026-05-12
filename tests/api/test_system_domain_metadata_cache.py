@@ -408,6 +408,124 @@ async def test_system_status_view_overlays_live_domain_job_runtime(
 
 
 @pytest.mark.asyncio
+async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
+    monkeypatch.setattr(system, "_utc_timestamp", lambda: "2026-05-12T05:00:00+00:00")
+    monkeypatch.setattr(
+        system,
+        "_resolve_system_health_payload",
+        lambda request, refresh=False: (
+            {
+                "overall": "warning",
+                "dataLayers": [
+                    {
+                        "name": "Bronze",
+                        "domains": [
+                            {
+                                "name": "market",
+                                "jobName": "bronze-market-job",
+                            }
+                        ],
+                    }
+                ],
+                "recentJobs": [],
+                "alerts": [],
+                "resources": [],
+            },
+            True,
+            False,
+        ),
+    )
+    monkeypatch.setattr(
+        system,
+        "_build_domain_metadata_snapshot_payload",
+        lambda **kwargs: {"version": 1, "updatedAt": None, "entries": {}, "warnings": []},
+    )
+
+    class _FakeArmClient:
+        def __init__(self, _cfg) -> None:
+            return None
+
+        def __enter__(self) -> "_FakeArmClient":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:
+            return None
+
+    captured: dict[str, object] = {}
+
+    def _collect_jobs_and_executions(arm, **kwargs):
+        captured["job_names"] = kwargs["job_names"]
+        return (
+            [
+                ResourceHealthItem(
+                    name="bronze-economic-catalyst-job",
+                    resource_type="Microsoft.App/jobs",
+                    status="healthy",
+                    last_checked="2026-05-12T05:00:00+00:00",
+                    details="provisioningState=Succeeded, runningState=Ready",
+                    running_state="Ready",
+                    last_modified_at="2026-05-12T04:59:00+00:00",
+                ),
+                ResourceHealthItem(
+                    name="bronze-quiver-job",
+                    resource_type="Microsoft.App/jobs",
+                    status="healthy",
+                    last_checked="2026-05-12T05:00:00+00:00",
+                    details="provisioningState=Succeeded, runningState=Ready",
+                    running_state="Ready",
+                    last_modified_at="2026-05-12T04:59:00+00:00",
+                ),
+            ],
+            [
+                {
+                    "jobName": "bronze-economic-catalyst-job",
+                    "jobType": "data-ingest",
+                    "status": "success",
+                    "statusCode": "Succeeded",
+                    "executionName": "bronze-economic-catalyst-job-58oh0u9",
+                    "startTime": "2026-05-12T04:59:52+00:00",
+                    "duration": 44,
+                    "triggeredBy": "azure",
+                },
+                {
+                    "jobName": "bronze-quiver-job",
+                    "jobType": "data-ingest",
+                    "status": "failed",
+                    "statusCode": "Failed",
+                    "executionName": "bronze-quiver-job-z6bbas6",
+                    "startTime": "2026-05-12T05:00:00+00:00",
+                    "duration": 72,
+                    "triggeredBy": "azure",
+                },
+            ],
+        )
+
+    monkeypatch.setattr(system, "AzureArmClient", _FakeArmClient)
+    monkeypatch.setattr(system, "collect_jobs_and_executions", _collect_jobs_and_executions)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/system/status-view")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "bronze-economic-catalyst-job" in captured["job_names"]
+    assert "bronze-quiver-job" in captured["job_names"]
+    assert {resource["name"] for resource in payload["systemHealth"]["resources"]} >= {
+        "bronze-economic-catalyst-job",
+        "bronze-quiver-job",
+    }
+    run_statuses = {run["jobName"]: run["status"] for run in payload["systemHealth"]["recentJobs"]}
+    assert run_statuses["bronze-economic-catalyst-job"] == "success"
+    assert run_statuses["bronze-quiver-job"] == "failed"
+
+
+@pytest.mark.asyncio
 async def test_domain_metadata_snapshot_miss_returns_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system, "_read_cached_domain_metadata_snapshot", lambda layer, domain, force_refresh=False: None)
 

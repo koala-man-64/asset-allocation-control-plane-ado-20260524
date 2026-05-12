@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import httpx
 import pytest
 
 from api.service.app import create_app
@@ -501,6 +502,116 @@ def test_system_health_discovers_arm_jobs_when_not_configured(monkeypatch: pytes
     assert payload["overall"] == "healthy"
     assert payload["resources"][0]["name"] == "bronze-market-job"
     assert payload["recentJobs"][0]["jobName"] == "bronze-market-job"
+
+
+def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("SYSTEM_HEALTH_RUN_IN_TEST", "true")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.delenv("SYSTEM_HEALTH_ARM_CONTAINERAPPS", raising=False)
+    monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
+
+    monkeypatch.setattr(system_health, "_default_layer_specs", lambda: [])
+    monkeypatch.setattr(system_health, "collect_backtest_operational_summary", lambda _dsn: None)
+
+    now = datetime(2026, 5, 12, 5, 0, tzinfo=timezone.utc)
+    jobs_url = "https://management.azure.com/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs"
+    economic_job_id = (
+        "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/"
+        "bronze-economic-catalyst-job"
+    )
+    quiver_job_id = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/bronze-quiver-job"
+    economic_job_url = f"https://management.azure.com{economic_job_id}"
+    quiver_job_url = f"https://management.azure.com{quiver_job_id}"
+    responses: Dict[str, Dict[str, Any]] = {
+        economic_job_url: {
+            "id": economic_job_id,
+            "properties": {"provisioningState": "Succeeded", "runningState": "Ready"},
+        },
+        f"{economic_job_url}/executions": {
+            "value": [
+                {
+                    "name": "bronze-economic-catalyst-job-58oh0u9",
+                    "id": f"{economic_job_id}/executions/bronze-economic-catalyst-job-58oh0u9",
+                    "properties": {
+                        "status": "Succeeded",
+                        "startTime": "2026-05-12T04:59:52Z",
+                        "endTime": "2026-05-12T05:00:36Z",
+                    },
+                }
+            ]
+        },
+        quiver_job_url: {
+            "id": quiver_job_id,
+            "properties": {"provisioningState": "Succeeded", "runningState": "Ready"},
+        },
+        f"{quiver_job_url}/executions": {
+            "value": [
+                {
+                    "name": "bronze-quiver-job-z6bbas6",
+                    "id": f"{quiver_job_id}/executions/bronze-quiver-job-z6bbas6",
+                    "properties": {
+                        "status": "Failed",
+                        "startTime": "2026-05-12T05:00:00Z",
+                        "endTime": "2026-05-12T05:01:12Z",
+                    },
+                }
+            ]
+        },
+    }
+
+    class FakeAzureArmClient:
+        def __init__(self, cfg: Any) -> None:
+            self._cfg = cfg
+
+        def __enter__(self) -> "FakeAzureArmClient":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:  # type: ignore[override]
+            return None
+
+        def resource_collection_url(self, *, provider: str, resource_type: str) -> str:
+            return jobs_url
+
+        def resource_url(self, *, provider: str, resource_type: str, name: str) -> str:
+            return (
+                f"https://management.azure.com/subscriptions/{self._cfg.subscription_id}"
+                f"/resourceGroups/{self._cfg.resource_group}"
+                f"/providers/{provider}/{resource_type}/{name}"
+            )
+
+        def get_json(self, url: str, *, params: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+            if url == jobs_url:
+                request = httpx.Request("GET", jobs_url)
+                response = httpx.Response(
+                    400,
+                    request=request,
+                    text='{"error":{"code":"BadRequest","message":"invalid job collection"}}',
+                )
+                raise httpx.HTTPStatusError("Bad Request", request=request, response=response)
+            return responses[url]
+
+    monkeypatch.setattr(system_health, "AzureArmClient", FakeAzureArmClient)
+
+    with caplog.at_level("WARNING", logger="asset_allocation.monitoring.system_health"):
+        payload = system_health.collect_system_health_snapshot(now=now, include_resource_ids=False)
+
+    job_names = {run["jobName"] for run in payload["recentJobs"]}
+    assert "bronze-economic-catalyst-job" in job_names
+    assert "bronze-quiver-job" in job_names
+    assert {resource["name"] for resource in payload["resources"]} >= {
+        "bronze-economic-catalyst-job",
+        "bronze-quiver-job",
+    }
+    assert any(
+        "Azure Container App Job discovery failed" in record.message
+        and "status=400" in record.message
+        and "body=" in record.message
+        for record in caplog.records
+    )
 
 
 def test_system_health_includes_intraday_monitor_summary(monkeypatch: pytest.MonkeyPatch) -> None:

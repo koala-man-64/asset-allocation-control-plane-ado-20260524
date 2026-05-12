@@ -11,6 +11,11 @@ from monitoring.resource_health import DEFAULT_RESOURCE_HEALTH_API_VERSION, get_
 
 logger = logging.getLogger("asset_allocation.monitoring.control_plane")
 
+CATALOG_BACKED_STATUS_VIEW_JOB_NAMES = (
+    "bronze-economic-catalyst-job",
+    "bronze-quiver-job",
+)
+
 _ACTIVE_EXECUTION_STATUS_TOKENS = frozenset(
     {"running", "processing", "inprogress", "starting", "queued", "waiting", "scheduling"}
 )
@@ -82,6 +87,40 @@ def _dedupe_resource_names(names: Sequence[str]) -> List[str]:
         seen.add(key)
         out.append(name)
     return out
+
+
+def merge_container_app_job_names(*groups: Sequence[str]) -> List[str]:
+    names: List[str] = []
+    for group in groups:
+        names.extend(group)
+    return _dedupe_resource_names(names)
+
+
+def describe_arm_exception(exc: Exception, *, max_body_chars: int = 2000) -> str:
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    url = str(getattr(response, "url", "") or "").strip()
+    body = ""
+
+    if response is not None:
+        try:
+            body = str(getattr(response, "text", "") or "").strip()
+        except Exception:
+            body = ""
+
+    if body:
+        body = re.sub(r"\s+", " ", body)
+        if len(body) > max_body_chars:
+            body = f"{body[:max_body_chars]}...<truncated>"
+
+    parts = [f"{type(exc).__name__}: {exc}"]
+    if status_code is not None:
+        parts.append(f"status={status_code}")
+    if url:
+        parts.append(f"url={url}")
+    if body:
+        parts.append(f"body={body}")
+    return "; ".join(parts)
 
 
 def discover_container_app_job_names(arm: AzureArmClient) -> List[str]:
