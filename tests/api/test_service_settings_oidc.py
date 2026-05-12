@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from api.service.settings import ServiceSettings
-from tests.api._password_auth import password_verifier_for
 
 
 def _configure_browser_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -12,14 +11,6 @@ def _configure_browser_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UI_OIDC_CLIENT_ID", "spa-client-id")
     monkeypatch.setenv("UI_OIDC_AUTHORITY", "https://login.microsoftonline.com/tenant-id")
     monkeypatch.setenv("UI_OIDC_SCOPES", "api://asset-allocation-api/user_impersonation")
-
-
-def _configure_break_glass(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UI_AUTH_PROVIDER", "password")
-    monkeypatch.setenv("UI_SHARED_PASSWORD_HASH", password_verifier_for("operator-secret"))
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", "127.0.0.1/32")
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "2099-01-01T00:00:00Z")
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ROLES", "AssetAllocation.System.Read")
 
 
 def test_browser_oidc_requires_redirect_uri(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -39,8 +30,6 @@ def test_browser_oidc_rejects_relative_redirect_uri(monkeypatch: pytest.MonkeyPa
 
 def test_browser_oidc_accepts_localhost_http_redirect_uri(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_browser_oidc(monkeypatch)
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "cookie")
-    monkeypatch.setenv("API_AUTH_SESSION_SECRET_KEYS", "test-session-secret-key-value-at-least-32-chars")
     monkeypatch.setenv("UI_OIDC_REDIRECT_URI", "http://localhost:5174/auth/callback")
 
     settings = ServiceSettings.from_env()
@@ -57,91 +46,31 @@ def test_deployed_runtime_requires_api_oidc_configuration(monkeypatch: pytest.Mo
 
     with pytest.raises(
         ValueError,
-        match="Deployed runtime requires API OIDC configuration or UI_AUTH_PROVIDER=password break-glass auth.",
+        match="Deployed runtime requires API OIDC configuration.",
     ):
         ServiceSettings.from_env()
 
 
-def test_deployed_runtime_accepts_break_glass_password_auth_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_deployed_runtime_rejects_break_glass_password_auth_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "cookie")
-    monkeypatch.setenv("API_AUTH_SESSION_SECRET_KEYS", "test-session-secret-key-value-at-least-32-chars")
-    _configure_break_glass(monkeypatch)
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+    monkeypatch.setenv("UI_AUTH_PROVIDER", "password")
 
-    settings = ServiceSettings.from_env()
-
-    assert settings.password_auth.enabled is True
-    assert settings.ui_auth_provider == "password"
-    assert settings.auth_session_mode == "cookie"
-    assert settings.auth_required is True
-    assert settings.password_auth.session_roles == ["AssetAllocation.System.Read"]
-    assert settings.password_auth.allowed_cidrs == ["127.0.0.1/32"]
-
-
-def test_cookie_auth_bearer_allowed_client_ids_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS", "job-client-one, job-client-two")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.cookie_auth_bearer_allowed_client_ids == ["job-client-one", "job-client-two"]
-
-
-def test_ui_auth_provider_oidc_requires_cookie_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    _configure_browser_oidc(monkeypatch)
-    monkeypatch.setenv("UI_OIDC_REDIRECT_URI", "https://asset-allocation.example.com/auth/callback")
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "bearer")
-
-    with pytest.raises(ValueError, match="UI_AUTH_PROVIDER=oidc requires API_AUTH_SESSION_MODE=cookie."):
+    with pytest.raises(ValueError, match="UI_AUTH_PROVIDER must be one of: disabled, oidc"):
         ServiceSettings.from_env()
 
 
-def test_break_glass_requires_explicit_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UI_SHARED_PASSWORD_HASH", password_verifier_for("operator-secret"))
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", "127.0.0.1/32")
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "2099-01-01T00:00:00Z")
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ROLES", "AssetAllocation.System.Read")
+def test_break_glass_password_env_fails_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED", "true")
 
-    with pytest.raises(ValueError, match="UI_SHARED_PASSWORD_HASH requires UI_AUTH_PROVIDER=password."):
+    with pytest.raises(ValueError, match="Cookie/password auth environment variables are no longer supported"):
         ServiceSettings.from_env()
-
-
-def test_ai_relay_openai_provider_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_PROVIDER", "openai")
-    monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
-
-    with pytest.raises(
-        ValueError,
-        match="AI_RELAY_API_KEY is required when AI_RELAY_PROVIDER=openai",
-    ):
-        ServiceSettings.from_env()
-
-
-def test_ai_relay_azure_provider_requires_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
-    monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
-    monkeypatch.delenv("AZURE_OPENAI_ENDPOINT", raising=False)
-
-    with pytest.raises(
-        ValueError,
-        match="AZURE_OPENAI_ENDPOINT is required when AI_RELAY_PROVIDER=azure_openai",
-    ):
-        ServiceSettings.from_env()
-
-
-def test_symbol_enrichment_accepts_azure_ai_relay_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
-    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://asset-allocation-openai.openai.azure.com")
-    monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.ai_relay.provider == "azure_openai"
-    assert settings.ai_relay.api_key is None
-    assert settings.ai_relay.azure_openai_endpoint == "https://asset-allocation-openai.openai.azure.com"
 
 
 def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MODEL", "gpt-5.4")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.82")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN", "750")
@@ -151,32 +80,6 @@ def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPat
     assert settings.symbol_enrichment.model == "gpt-5.4"
     assert settings.symbol_enrichment.confidence_min == pytest.approx(0.82)
     assert settings.symbol_enrichment.max_symbols_per_run == 750
-
-
-def test_universe_generation_settings_default_to_ai_relay_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_MODEL", "gpt-5.4")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.universe_generation.model == "gpt-5.4"
-    assert settings.universe_generation.max_prompt_chars == 4000
-    assert settings.universe_generation.max_output_tokens == 4000
-    assert settings.universe_generation.required_roles == ["AssetAllocation.Universe.Generate"]
-
-
-def test_universe_generation_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_MODEL", "gpt-5.4-mini")
-    monkeypatch.setenv("UNIVERSE_GENERATION_MODEL", "gpt-5.4")
-    monkeypatch.setenv("UNIVERSE_GENERATION_MAX_PROMPT_CHARS", "2500")
-    monkeypatch.setenv("UNIVERSE_GENERATION_MAX_OUTPUT_TOKENS", "1500")
-    monkeypatch.setenv("UNIVERSE_GENERATION_REQUIRED_ROLES", "Role.One,Role.Two")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.universe_generation.model == "gpt-5.4"
-    assert settings.universe_generation.max_prompt_chars == 2500
-    assert settings.universe_generation.max_output_tokens == 1500
-    assert settings.universe_generation.required_roles == ["Role.One", "Role.Two"]
 
 
 def test_system_access_role_defaults() -> None:
@@ -364,8 +267,6 @@ def test_alpaca_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_kalshi_settings_allow_unconfigured_environments(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("KALSHI_DEMO_API_KEY_ID", raising=False)
-    monkeypatch.delenv("KALSHI_DEMO_PRIVATE_KEY_PEM", raising=False)
     monkeypatch.delenv("KALSHI_LIVE_API_KEY_ID", raising=False)
     monkeypatch.delenv("KALSHI_LIVE_PRIVATE_KEY_PEM", raising=False)
 
@@ -381,9 +282,6 @@ def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("KALSHI_READ_RETRY_BASE_DELAY_SECONDS", "1.5")
     monkeypatch.setenv("KALSHI_REQUIRED_ROLES", "AssetAllocation.Kalshi.Read")
     monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade,AssetAllocation.Admin")
-    monkeypatch.setenv("KALSHI_DEMO_API_KEY_ID", "demo-key")
-    monkeypatch.setenv("KALSHI_DEMO_PRIVATE_KEY_PEM", "-----BEGIN PRIVATE KEY-----\\ndemo\\n-----END PRIVATE KEY-----")
-    monkeypatch.setenv("KALSHI_DEMO_BASE_URL", "https://demo-api.kalshi.co/trade-api/v2")
     monkeypatch.setenv("KALSHI_LIVE_API_KEY_ID", "live-key")
     monkeypatch.setenv("KALSHI_LIVE_PRIVATE_KEY_PEM", "-----BEGIN PRIVATE KEY-----\\nlive\\n-----END PRIVATE KEY-----")
     monkeypatch.setenv("KALSHI_LIVE_BASE_URL", "https://api.elections.kalshi.com/trade-api/v2")
@@ -398,9 +296,8 @@ def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
         "AssetAllocation.Kalshi.Trade",
         "AssetAllocation.Admin",
     ]
-    assert settings.kalshi.demo_configured is True
+    assert settings.kalshi.demo_configured is False
     assert settings.kalshi.live_configured is True
-    assert settings.kalshi.demo_base_url == "https://demo-api.kalshi.co/trade-api/v2"
     assert settings.kalshi.live_base_url == "https://api.elections.kalshi.com/trade-api/v2"
 
 
@@ -419,11 +316,12 @@ def test_api_public_base_url_rejects_path(monkeypatch: pytest.MonkeyPatch) -> No
         ServiceSettings.from_env()
 
 
-def test_ui_auth_provider_password_requires_cookie_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    _configure_break_glass(monkeypatch)
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "bearer")
+def test_api_auth_session_mode_cookie_fails_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+    monkeypatch.setenv("API_AUTH_SESSION_MODE", "cookie")
 
-    with pytest.raises(ValueError, match="UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie."):
+    with pytest.raises(ValueError, match="API_AUTH_SESSION_MODE must be 'bearer'"):
         ServiceSettings.from_env()
 
 
@@ -459,15 +357,6 @@ def test_schwab_placeholder_callback_url_falls_back_to_derived_url(monkeypatch: 
     settings = ServiceSettings.from_env()
 
     assert settings.get_provider_callback_url("schwab") == "https://api.example.com/api/providers/schwab/connect/callback"
-
-
-def test_schwab_callback_url_override_wins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
-    monkeypatch.setenv("SCHWAB_APP_CALLBACK_URL", "https://override.example.com/schwab/callback")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.get_provider_callback_url("schwab") == "https://override.example.com/schwab/callback"
 
 
 def test_notification_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

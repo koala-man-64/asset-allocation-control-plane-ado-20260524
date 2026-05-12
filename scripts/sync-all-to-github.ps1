@@ -211,7 +211,6 @@ foreach ($requiredKey in @(
     "AZURE_STORAGE_ACCOUNT_NAME",
     "API_OIDC_ISSUER",
     "API_OIDC_AUDIENCE",
-    "API_AUTH_SESSION_SECRET_KEYS",
     "UI_OIDC_CLIENT_ID",
     "UI_OIDC_AUTHORITY",
     "UI_OIDC_SCOPES",
@@ -229,15 +228,6 @@ foreach ($requiredKey in @(
 
 function Get-RequirementLevel {
     param([Parameter(Mandatory = $true)][string]$Name)
-    if ($Name -in @(
-        "UI_SHARED_PASSWORD_HASH",
-        "UI_BREAK_GLASS_PASSWORD_ROLES",
-        "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
-        "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
-    )) {
-        if ($script:UiAuthProvider -eq "password") { return "required" }
-        return "optional"
-    }
     if ($Name -eq "AI_RELAY_REQUIRED_ROLES") {
         return "required"
     }
@@ -255,37 +245,43 @@ function Get-RequirementLevel {
 
 function Test-SecretAllowsRemoteFallback {
     param([Parameter(Mandatory = $true)][string]$Name)
-    if ($Name -eq "API_AUTH_SESSION_SECRET_KEYS") { return $false }
-    if ($Name -eq "UI_SHARED_PASSWORD_HASH" -and $script:UiAuthProvider -eq "password") { return $false }
     return $true
 }
 
-function Assert-UiPasswordAuthConfiguration {
+function Assert-OidcOnlyAuthConfiguration {
     param([Parameter(Mandatory = $true)][hashtable]$EnvMap)
 
     $uiAuthProvider = if ($EnvMap.ContainsKey("UI_AUTH_PROVIDER")) { Normalize-EnvValue -Value $EnvMap["UI_AUTH_PROVIDER"] } else { "" }
     $uiAuthProvider = $uiAuthProvider.Trim().ToLowerInvariant()
-    if ($uiAuthProvider -ne "password") { return }
-
-    $passwordHash = if ($EnvMap.ContainsKey("UI_SHARED_PASSWORD_HASH")) { Normalize-EnvValue -Value $EnvMap["UI_SHARED_PASSWORD_HASH"] } else { "" }
-    if ([string]::IsNullOrWhiteSpace($passwordHash)) {
-        throw ".env.web UI_AUTH_PROVIDER=password requires UI_SHARED_PASSWORD_HASH. Run scripts/setup-env.ps1 and provide the shared password hash before syncing."
+    if ($uiAuthProvider -eq "password") {
+        throw ".env.web UI_AUTH_PROVIDER=password is no longer supported. Use UI_AUTH_PROVIDER=oidc."
     }
 
     $sessionMode = if ($EnvMap.ContainsKey("API_AUTH_SESSION_MODE")) { Normalize-EnvValue -Value $EnvMap["API_AUTH_SESSION_MODE"] } else { "" }
-    if ($sessionMode.Trim().ToLowerInvariant() -ne "cookie") {
-        throw ".env.web UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie before syncing."
+    $sessionMode = $sessionMode.Trim().ToLowerInvariant()
+    if ($sessionMode -and $sessionMode -ne "bearer") {
+        throw ".env.web API_AUTH_SESSION_MODE must be bearer. Cookie auth sessions are no longer supported."
     }
 
     foreach ($key in @(
+        "API_AUTH_SESSION_SECRET_KEYS",
+        "API_AUTH_SESSION_IDLE_TTL_SECONDS",
+        "API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS",
+        "API_AUTH_SESSION_VERSION",
+        "API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS",
+        "UI_SHARED_PASSWORD_HASH",
         "UI_BREAK_GLASS_PASSWORD_ROLES",
         "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
-        "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
+        "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT",
+        "UI_PASSWORD_RATE_LIMIT_WINDOW_SECONDS",
+        "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_PER_IP",
+        "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_GLOBAL"
     )) {
         $value = if ($EnvMap.ContainsKey($key)) { Normalize-EnvValue -Value $EnvMap[$key] } else { "" }
         if ([string]::IsNullOrWhiteSpace($value)) {
-            throw ".env.web UI_AUTH_PROVIDER=password requires $key before syncing."
+            continue
         }
+        throw ".env.web $key is no longer supported. Use OIDC bearer authentication only."
     }
 }
 
@@ -388,7 +384,7 @@ if ($missingRequired.Count -gt 0) {
     throw ".env.web is missing required values: $($missingRequired -join ', '). Run scripts/setup-env.ps1 and provide the missing values before syncing."
 }
 
-Assert-UiPasswordAuthConfiguration -EnvMap $envMap
+Assert-OidcOnlyAuthConfiguration -EnvMap $envMap
 Assert-DeployAzureClientIdIsNotAcrPullIdentity -EnvMap $envMap
 
 $expectedVars = New-Object System.Collections.Generic.List[string]

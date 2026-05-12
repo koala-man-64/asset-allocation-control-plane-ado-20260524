@@ -127,7 +127,6 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
         "QUIVER_API_KEY",
         "AZURE_OPENAI_ENDPOINT",
         "AZURE_OPENAI_TOKEN_SCOPE",
-        "UI_SHARED_PASSWORD_HASH",
         "SYMBOL_ENRICHMENT_MODEL",
         "SYMBOL_ENRICHMENT_CONFIDENCE_MIN",
         "SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN",
@@ -172,8 +171,8 @@ def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
     assert "ai-relay-api-key" in _secret_names(private_doc)
     assert "quiver-api-key" in _secret_names(public_doc)
     assert "quiver-api-key" in _secret_names(private_doc)
-    assert "ui-shared-password-hash" in _secret_names(public_doc)
-    assert "ui-shared-password-hash" in _secret_names(private_doc)
+    assert "ui-shared-password-hash" not in _secret_names(public_doc)
+    assert "ui-shared-password-hash" not in _secret_names(private_doc)
     assert "SCHWAB_ACCESS_TOKEN" not in _env_names(public_doc)
     assert "SCHWAB_REFRESH_TOKEN" not in _env_names(public_doc)
     assert "SCHWAB_ACCESS_TOKEN" not in _env_names(private_doc)

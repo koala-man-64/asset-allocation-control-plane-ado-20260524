@@ -61,10 +61,6 @@ properties:
       value: "${GMAIL_APP_PASSWORD}"
     - name: ai-relay-api-key
       value: "${AI_RELAY_API_KEY}"
-    - name: api-auth-session-secret-keys
-      value: "${API_AUTH_SESSION_SECRET_KEYS}"
-    - name: ui-shared-password-hash
-      value: "${UI_SHARED_PASSWORD_HASH}"
   template:
     serviceAccountName: ${SERVICE_ACCOUNT_NAME}
     containers:
@@ -232,22 +228,6 @@ properties:
         value: "${API_OIDC_REQUIRED_ROLES}"
       - name: API_AUTH_SESSION_MODE
         value: "${API_AUTH_SESSION_MODE}"
-      - name: API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS
-        value: "${API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS}"
-      - name: API_AUTH_SESSION_IDLE_TTL_SECONDS
-        value: "${API_AUTH_SESSION_IDLE_TTL_SECONDS}"
-      - name: API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS
-        value: "${API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS}"
-      - name: API_AUTH_SESSION_SECRET_KEYS
-        secretRef: api-auth-session-secret-keys
-      - name: UI_SHARED_PASSWORD_HASH
-        secretRef: ui-shared-password-hash
-      - name: UI_BREAK_GLASS_PASSWORD_ROLES
-        value: "${UI_BREAK_GLASS_PASSWORD_ROLES}"
-      - name: UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS
-        value: "${UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS}"
-      - name: UI_BREAK_GLASS_PASSWORD_EXPIRES_AT
-        value: "${UI_BREAK_GLASS_PASSWORD_EXPIRES_AT}"
       - name: AI_RELAY_PROVIDER
         value: "${AI_RELAY_PROVIDER}"
       - name: AI_RELAY_MODEL

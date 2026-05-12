@@ -25,11 +25,11 @@ def issue_realtime_ticket(request: Request) -> JSONResponse:
     store = get_websocket_ticket_store(request)
     ticket = store.issue(subject=auth_context.subject, auth_mode=auth_context.mode)
     logger.info(
-        "realtime_ticket_issued: request_id=%s subject=%s mode=%s session_id=%s expires_at=%s",
+        "realtime_ticket_issued: request_id=%s subject=%s mode=%s source=%s expires_at=%s",
         str(getattr(request.state, "request_id", "") or request.headers.get("x-request-id", "") or "-"),
         auth_context.subject or "-",
         auth_context.mode,
-        auth_context.session_id or "-",
+        auth_context.source,
         to_utc_timestamp(ticket.expires_at),
     )
     return JSONResponse(

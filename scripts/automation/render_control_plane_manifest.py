@@ -29,14 +29,6 @@ _AI_RELAY_ENV_BLOCK = (
     "      - name: AI_RELAY_API_KEY",
     "        secretRef: ai-relay-api-key",
 )
-_UI_PASSWORD_HASH_SECRET_BLOCK = (
-    "    - name: ui-shared-password-hash",
-    '      value: "${UI_SHARED_PASSWORD_HASH}"',
-)
-_UI_PASSWORD_HASH_ENV_BLOCK = (
-    "      - name: UI_SHARED_PASSWORD_HASH",
-    "        secretRef: ui-shared-password-hash",
-)
 _OPTIONAL_SECRET_ENV_BINDINGS = {
     "kalshi-demo-api-key-id": "KALSHI_DEMO_API_KEY_ID",
     "kalshi-demo-private-key-pem": "KALSHI_DEMO_PRIVATE_KEY_PEM",
@@ -65,7 +57,6 @@ _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "schwab-client-id": "SCHWAB_CLIENT_ID_KEY_VAULT_URL",
     "schwab-client-secret": "SCHWAB_CLIENT_SECRET_KEY_VAULT_URL",
     "ai-relay-api-key": "AI_RELAY_API_KEY_KEY_VAULT_URL",
-    "api-auth-session-secret-keys": "API_AUTH_SESSION_SECRET_KEYS_KEY_VAULT_URL",
     "notifications-acs-connection-string": "NOTIFICATIONS_ACS_CONNECTION_STRING_KEY_VAULT_URL",
 }
 
@@ -277,12 +268,6 @@ def render_control_plane_manifest(template: str, env: dict[str, str]) -> str:
     ai_relay_key_vault_url = env.get("AI_RELAY_API_KEY_KEY_VAULT_URL", "").strip()
     azure_openai_endpoint = env.get("AZURE_OPENAI_ENDPOINT", "").strip()
     ui_auth_provider = env.get("UI_AUTH_PROVIDER", "").strip().lower()
-    ui_shared_password_hash = env.get("UI_SHARED_PASSWORD_HASH", "").strip()
-    break_glass_roles = env.get("UI_BREAK_GLASS_PASSWORD_ROLES", "").strip()
-    break_glass_allowed_cidrs = env.get(
-        "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", ""
-    ).strip()
-    break_glass_expires_at = env.get("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "").strip()
     session_mode = env.get("API_AUTH_SESSION_MODE", "").strip().lower()
 
     if ai_relay_provider not in {"openai", "azure_openai"}:
@@ -295,35 +280,15 @@ def render_control_plane_manifest(template: str, env: dict[str, str]) -> str:
         raise ValueError(
             "AI_RELAY_PROVIDER=azure_openai but AZURE_OPENAI_ENDPOINT is missing or empty."
         )
+    if session_mode and session_mode != "bearer":
+        raise ValueError("API_AUTH_SESSION_MODE must be bearer.")
     if ui_auth_provider == "password":
-        if session_mode != "cookie":
-            raise ValueError(
-                "UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie."
-            )
-        if not ui_shared_password_hash:
-            raise ValueError(
-                "UI_AUTH_PROVIDER=password but secret UI_SHARED_PASSWORD_HASH is missing or empty."
-            )
-        if not break_glass_roles:
-            raise ValueError(
-                "UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_ROLES."
-            )
-        if not break_glass_allowed_cidrs:
-            raise ValueError(
-                "UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS."
-            )
-        if not break_glass_expires_at:
-            raise ValueError(
-                "UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_EXPIRES_AT."
-            )
+        raise ValueError("UI_AUTH_PROVIDER=password is no longer supported.")
 
     lines = template.splitlines()
     if not (ai_relay_api_key or ai_relay_key_vault_url):
         lines = _remove_exact_block(lines, _AI_RELAY_SECRET_BLOCK)
         lines = _remove_exact_block(lines, _AI_RELAY_ENV_BLOCK)
-    if not ui_shared_password_hash:
-        lines = _remove_exact_block(lines, _UI_PASSWORD_HASH_SECRET_BLOCK)
-        lines = _remove_exact_block(lines, _UI_PASSWORD_HASH_ENV_BLOCK)
 
     rendered = _render_placeholders("\n".join(lines), env)
     if template.endswith("\n"):

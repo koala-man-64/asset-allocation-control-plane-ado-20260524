@@ -102,9 +102,9 @@ stages:
                       export API_RUNTIME_IDENTITY_CLIENT_ID="${api_runtime_identity_client_id}"
                       export CONTAINER_APPS_ENVIRONMENT_ID="${container_apps_environment_id}"
                       export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"
+                      export API_AUTH_SESSION_MODE="${API_AUTH_SESSION_MODE:-bearer}"
                       export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"
                       export API_OIDC_REQUIRED_SCOPES="${API_OIDC_REQUIRED_SCOPES:-}"
-                      export API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS="${API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS:-${job_control_identity_client_id}}"
                       export ALPACA_REQUIRED_ROLES="${ALPACA_REQUIRED_ROLES:-}"
                       export ETRADE_TOKEN_STORE_CONTAINER="${ETRADE_TOKEN_STORE_CONTAINER:-etrade-oauth}"
                       export ETRADE_TOKEN_STORE_BLOB_NAME="${ETRADE_TOKEN_STORE_BLOB_NAME:-tokens.json}"
@@ -144,22 +144,16 @@ stages:
                       export SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS:-}"
                       echo "Control-plane UI auth pre-render: UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}" >&2
                       case "${UI_AUTH_PROVIDER}" in
-                        oidc|password)
+                        oidc)
                           ;;
                         *)
-                          echo "Unsupported UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}. Expected oidc for standard deploys or password for complete break-glass deploys." >&2
+                          echo "Unsupported UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}. Expected oidc." >&2
                           exit 1
                           ;;
                       esac
-                      if [ "${UI_AUTH_PROVIDER}" = "password" ] && [ -z "${UI_SHARED_PASSWORD_HASH:-}" ]; then
-                        echo "ADO auth drift: UI_AUTH_PROVIDER=password but UI_SHARED_PASSWORD_HASH is not selected in vg-aa-prod-secrets-runtime. Use OIDC for standard deploys or configure the complete break-glass password package." >&2
+                      if [ "${API_AUTH_SESSION_MODE}" != "bearer" ]; then
+                        echo "Unsupported API_AUTH_SESSION_MODE=${API_AUTH_SESSION_MODE}. Expected bearer." >&2
                         exit 1
-                      fi
-                      if [ "${UI_AUTH_PROVIDER}" != "password" ]; then
-                        export UI_SHARED_PASSWORD_HASH=""
-                        export UI_BREAK_GLASS_PASSWORD_ROLES=""
-                        export UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS=""
-                        export UI_BREAK_GLASS_PASSWORD_EXPIRES_AT=""
                       fi
                       rendered_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/app_api.rendered.yaml"
                       mkdir -p "$(dirname "${rendered_manifest_path}")"
@@ -285,7 +279,6 @@ stages:
                     ALPACA_PAPER_API_KEY_ID: $(ALPACA-PAPER-API-KEY-ID)
                     ALPACA_PAPER_SECRET_KEY: $(ALPACA-PAPER-SECRET-KEY)
                     ALPHA_VANTAGE_API_KEY: $(ALPHA-VANTAGE-API-KEY)
-                    API_AUTH_SESSION_SECRET_KEYS: $(API-AUTH-SESSION-SECRET-KEYS)
                     ASSET_ALLOCATION_API_SCOPE: $(ASSET-ALLOCATION-API-SCOPE)
                     AZURE_STORAGE_CONNECTION_STRING: $(AZURE-STORAGE-CONNECTION-STRING)
                     ETRADE_LIVE_CONSUMER_KEY: $(ETRADE-LIVE-CONSUMER-KEY)

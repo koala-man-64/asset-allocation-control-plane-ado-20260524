@@ -16,8 +16,7 @@ Rules:
 - Git and GitHub metadata are used for repo slug defaults where possible.
 - Secrets are never fetched from Azure. Existing `.env.web` secrets are reused, and matching GitHub secret names suppress prompts so already-populated repo secrets can be preserved without re-entry.
 - Protected deploy smoke tokens are minted during `deploy-prod.yml` from the Azure login identity using `API_OIDC_AUDIENCE`; rerun `scripts/ops/provision/provision_entra_oidc.ps1` after setting `AZURE_CLIENT_ID` so the deploy principal receives `AssetAllocation.Access`.
-- `API_AUTH_SESSION_MODE=cookie` is the standard browser mode and enables backend-issued session cookies. `API_AUTH_SESSION_SECRET_KEYS` must be populated with at least one high-entropy secret before rollout; comma-separated older keys may remain temporarily for rotation.
-- `API_AUTH_SESSION_IDLE_TTL_SECONDS` defaults to 1800 seconds and `API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS` defaults to 28800 seconds for the browser session path.
+- `API_AUTH_SESSION_MODE=bearer` is the only supported API auth session mode. Backend-issued auth cookies and password break-glass sessions are no longer supported.
 - `API_DEPLOY_MANIFEST` defaults to the internal-only VNet manifest (`deploy/app_api.yaml`). `deploy/app_api_public.yaml` is break-glass only and `deploy-prod.yml` refuses it unless `ALLOW_PUBLIC_API_INGRESS=true`.
 - Broker OAuth browser redirects should use the public UI host with explicit provider callback URLs: `ETRADE_CALLBACK_URL=https://<ui-host>/api/providers/etrade/connect/callback` and `SCHWAB_APP_CALLBACK_URL=https://<ui-host>/api/providers/schwab/connect/callback`. For custom-domain cutover, set `UI_PUBLIC_HOSTNAME` to the bare UI hostname and `BROKER_CONNECTION_AUTH_LINK_BASE_URL=https://<ui-host>`. Keep the full `asset-allocation-api` app on `deploy/app_api.yaml` with private ingress.
 - `API_PRIVATE_CUSTOM_HOSTNAME` is documentation/control-plane setup metadata for an optional private API custom hostname used by the UI proxy. It is not a public API base URL and must not be registered with Schwab or E*TRADE. Keep `API_PUBLIC_BASE_URL` blank unless a break-glass public API deployment is explicitly approved.
@@ -37,7 +36,7 @@ Rules:
 - Broker connection maintainer state is not provider token material. It may contain status, failure codes, email throttle timestamps, and hashed auth request identifiers only.
 - Broker write routes are active when the corresponding credentials, auth sessions, and broker trade roles are configured. Missing required broker configuration fails validation instead of silently disabling write paths.
 - `API_CORS_ALLOW_ORIGINS` should not stay blank in deployed environments. `scripts/setup-env.ps1` derives it from `UI_PUBLIC_HOSTNAME` when present, otherwise from the effective UI redirect origin and finally the live UI Container App ingress FQDN.
-- `UI_AUTH_PROVIDER=oidc` is the standard deployed browser mode. `UI_AUTH_PROVIDER=password` is break-glass only and requires `UI_SHARED_PASSWORD_HASH`, `UI_BREAK_GLASS_PASSWORD_ROLES`, `UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS`, and `UI_BREAK_GLASS_PASSWORD_EXPIRES_AT`.
+- `UI_AUTH_PROVIDER=oidc` is the standard deployed browser mode. `UI_AUTH_PROVIDER=password` is no longer supported.
 - The parallel private runtime is controlled through the `ACA_*`, `PRIVATE_ENDPOINT_*`, `NAT_*`, `*_VNET_NAME`, and `UI_PUBLIC_HOSTNAME` vars in the env contract so the VNet-backed substrate and stable UI hostname stay explicit in source control.
 - `scripts/sync-all-to-azure-devops.ps1` reads only `.env.web` and this repo-local env contract, and fails fast when the selected AI relay provider is missing required credentials or role surface.
 

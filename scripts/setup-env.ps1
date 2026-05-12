@@ -219,58 +219,9 @@ function New-RandomHexSecret {
     return (($bytes | ForEach-Object { $_.ToString("x2") }) -join "")
 }
 
-function New-RandomBytes {
-    param([int]$ByteLength = 32)
-    $bytes = New-Object byte[] $ByteLength
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try {
-        $rng.GetBytes($bytes)
-    } finally {
-        if ($null -ne $rng) { $rng.Dispose() }
-    }
-    return $bytes
-}
-
-function ConvertTo-Base64Url {
-    param([Parameter(Mandatory = $true)][byte[]]$Bytes)
-    $encoded = [Convert]::ToBase64String($Bytes).TrimEnd("=")
-    return $encoded.Replace("+", "-").Replace("/", "_")
-}
-
-function New-UiSharedPasswordHash {
-    param(
-        [Parameter(Mandatory = $true)][string]$Password,
-        [int]$Iterations = 600000,
-        [int]$SaltByteLength = 16,
-        [int]$DigestByteLength = 32
-    )
-    if ([string]::IsNullOrWhiteSpace($Password)) {
-        throw "UI shared password must not be blank."
-    }
-
-    $saltText = ConvertTo-Base64Url -Bytes (New-RandomBytes -ByteLength $SaltByteLength)
-    $saltBytes = [System.Text.Encoding]::UTF8.GetBytes($saltText)
-    $derive = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
-        $Password,
-        $saltBytes,
-        $Iterations,
-        [System.Security.Cryptography.HashAlgorithmName]::SHA256
-    )
-    try {
-        $digestBytes = $derive.GetBytes($DigestByteLength)
-    } finally {
-        $derive.Dispose()
-    }
-    $digestText = ConvertTo-Base64Url -Bytes $digestBytes
-    return ("pbkdf2_sha256" + '$' + $Iterations + '$' + $saltText + '$' + $digestText)
-}
-
 function Resolve-GeneratedSecretValue {
     param([Parameter(Mandatory = $true)][string]$Name)
     switch ($Name) {
-        "API_AUTH_SESSION_SECRET_KEYS" {
-            return (New-RandomHexSecret -ByteLength 32)
-        }
         default {
             return ""
         }
@@ -328,6 +279,9 @@ foreach ($entry in $Set) {
         $overrideMap[$matches[1].Trim()] = $matches[2]
     }
 }
+if ($overrideMap.ContainsKey("UI_SHARED_PASSWORD")) {
+    throw "UI_SHARED_PASSWORD is no longer supported. Use OIDC bearer authentication only."
+}
 
 $secretFileOverrideMap = @{}
 if (-not [string]::IsNullOrWhiteSpace($DispatchAppPrivateKeyFilePath)) {
@@ -375,7 +329,6 @@ foreach ($requiredKey in @(
     "AZURE_STORAGE_ACCOUNT_NAME",
     "API_OIDC_ISSUER",
     "API_OIDC_AUDIENCE",
-    "API_AUTH_SESSION_SECRET_KEYS",
     "UI_OIDC_CLIENT_ID",
     "UI_OIDC_AUTHORITY",
     "UI_OIDC_SCOPES",
@@ -441,15 +394,6 @@ function Get-ResolvedUiAuthProvider {
 
 function Get-RequirementLevel {
     param([Parameter(Mandatory = $true)][string]$Name)
-    if ($Name -in @(
-        "UI_SHARED_PASSWORD_HASH",
-        "UI_BREAK_GLASS_PASSWORD_ROLES",
-        "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
-        "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
-    )) {
-        if ((Get-ResolvedUiAuthProvider) -eq "password") { return "required" }
-        return "optional"
-    }
     if ($Name -eq "AI_RELAY_REQUIRED_ROLES") {
         return "required"
     }
@@ -491,7 +435,7 @@ function Test-ResolvedValuePresent {
     return (-not [string]::IsNullOrWhiteSpace((Normalize-EnvValue -Value $Value)))
 }
 
-function Assert-UiPasswordAuthConfiguration {
+function Assert-OidcOnlyAuthConfiguration {
     param([Parameter(Mandatory = $true)][object[]]$Results)
 
     $values = @{}
@@ -500,28 +444,35 @@ function Assert-UiPasswordAuthConfiguration {
     }
 
     $uiAuthProvider = if ($values.ContainsKey("UI_AUTH_PROVIDER")) { $values["UI_AUTH_PROVIDER"].Trim().ToLowerInvariant() } else { "" }
-    if ($uiAuthProvider -ne "password") { return }
-
-    $passwordHash = if ($values.ContainsKey("UI_SHARED_PASSWORD_HASH")) { $values["UI_SHARED_PASSWORD_HASH"] } else { "" }
-    if ([string]::IsNullOrWhiteSpace($passwordHash)) {
-        throw "UI_AUTH_PROVIDER=password requires UI_SHARED_PASSWORD_HASH. Re-run scripts/setup-env.ps1 and provide the shared password or a precomputed verifier."
+    if ($uiAuthProvider -eq "password") {
+        throw "UI_AUTH_PROVIDER=password is no longer supported. Use UI_AUTH_PROVIDER=oidc."
     }
 
     $sessionMode = if ($values.ContainsKey("API_AUTH_SESSION_MODE")) { $values["API_AUTH_SESSION_MODE"].Trim().ToLowerInvariant() } else { "" }
-    if ($sessionMode -ne "cookie") {
-        throw "UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie. Update that value before continuing."
+    if ($sessionMode -and $sessionMode -ne "bearer") {
+        throw "API_AUTH_SESSION_MODE must be bearer. Cookie auth sessions are no longer supported."
     }
 
-    $requiredBreakGlassKeys = @(
+    $legacyKeys = @(
+        "API_AUTH_SESSION_SECRET_KEYS",
+        "API_AUTH_SESSION_IDLE_TTL_SECONDS",
+        "API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS",
+        "API_AUTH_SESSION_VERSION",
+        "API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS",
+        "UI_SHARED_PASSWORD_HASH",
         "UI_BREAK_GLASS_PASSWORD_ROLES",
         "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
-        "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
+        "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT",
+        "UI_PASSWORD_RATE_LIMIT_WINDOW_SECONDS",
+        "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_PER_IP",
+        "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_GLOBAL"
     )
-    foreach ($key in $requiredBreakGlassKeys) {
+    foreach ($key in $legacyKeys) {
         $value = if ($values.ContainsKey($key)) { $values[$key] } else { "" }
         if ([string]::IsNullOrWhiteSpace($value)) {
-            throw "UI_AUTH_PROVIDER=password requires $key. Update that value before continuing."
+            continue
         }
+        throw "$key is no longer supported. Use OIDC bearer authentication only."
     }
 }
 
@@ -1409,36 +1360,6 @@ function Prompt-SecretValue {
     }
 }
 
-function Prompt-UiSharedPasswordValue {
-    param(
-        [Parameter(Mandatory = $true)][string]$Name,
-        [string]$Description = "",
-        [Parameter(Mandatory = $true)][string]$Requirement
-    )
-    if ($Description) { Write-Host "# $Description" -ForegroundColor DarkGray }
-    Write-Host ("# Requirement: {0}" -f $Requirement) -ForegroundColor DarkGray
-    Write-Host "# Enter the plaintext shared password. setup-env will hash it before writing .env.web." -ForegroundColor DarkGray
-    Write-Host ("# Suggested default: {0}" -f (Format-SuggestedDisplayValue -Value "" -Requirement $Requirement -IsSecret $true)) -ForegroundColor DarkGray
-    while ($true) {
-        $secure = Read-Host "UI_SHARED_PASSWORD [secret plaintext; hash stored]" -AsSecureString
-        $value = ConvertFrom-SecureStringPlain -Secure $secure
-        if ([string]::IsNullOrWhiteSpace($value)) {
-            if ($Requirement -ne "required") { return "" }
-            Write-Host ("# {0} is required and cannot be blank." -f $Name) -ForegroundColor Yellow
-            continue
-        }
-
-        $confirmSecure = Read-Host "Confirm UI_SHARED_PASSWORD" -AsSecureString
-        $confirmValue = ConvertFrom-SecureStringPlain -Secure $confirmSecure
-        if ($value -cne $confirmValue) {
-            Write-Host "# UI shared password entries did not match. Try again." -ForegroundColor Yellow
-            continue
-        }
-
-        return (New-UiSharedPasswordHash -Password $value)
-    }
-}
-
 function Prompt-SecretFileValue {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
@@ -1481,15 +1402,6 @@ foreach ($row in $contractRows) {
         $results.Add([pscustomobject]@{ Name = $name; Value = $value; SuggestedValue = $value; Requirement = $requirement; Source = "prompted"; IsSecret = $isSecret; PromptRequired = $false })
         continue
     }
-    if ($name -eq "UI_SHARED_PASSWORD_HASH" -and $overrideMap.ContainsKey("UI_SHARED_PASSWORD")) {
-        $plaintextPassword = Normalize-EnvValue -Value $overrideMap["UI_SHARED_PASSWORD"]
-        if (-not [string]::IsNullOrWhiteSpace($plaintextPassword)) {
-            $value = New-UiSharedPasswordHash -Password $plaintextPassword
-            $results.Add([pscustomobject]@{ Name = $name; Value = $value; SuggestedValue = ""; Requirement = $requirement; Source = "derived"; IsSecret = $true; PromptRequired = $false })
-            continue
-        }
-    }
-
     if ($isSecret -and (Test-GitHubSecretExists -Name $name)) {
         $generatedSecretValue = Resolve-GeneratedSecretValue -Name $name
         if ([string]::IsNullOrWhiteSpace($generatedSecretValue)) {
@@ -1532,8 +1444,6 @@ foreach ($row in $contractRows) {
     }
     $secretValue = if ($name -eq "DISPATCH_APP_PRIVATE_KEY") {
         Prompt-SecretFileValue -Name $name -Description $description -Requirement $requirement
-    } elseif ($name -eq "UI_SHARED_PASSWORD_HASH") {
-        Prompt-UiSharedPasswordValue -Name $name -Description $description -Requirement $requirement
     } else {
         Prompt-SecretValue -Name $name -Description $description -Requirement $requirement
     }
@@ -1541,8 +1451,6 @@ foreach ($row in $contractRows) {
         "default"
     } elseif ($name -eq "DISPATCH_APP_PRIVATE_KEY") {
         "file"
-    } elseif ($name -eq "UI_SHARED_PASSWORD_HASH") {
-        "derived"
     } else {
         "prompted"
     }
@@ -1550,7 +1458,7 @@ foreach ($row in $contractRows) {
 }
 
 if (-not $DryRun) {
-    Assert-UiPasswordAuthConfiguration -Results $results.ToArray()
+    Assert-OidcOnlyAuthConfiguration -Results $results.ToArray()
 }
 Assert-DeployAzureClientIdIsNotAcrPullIdentity -Results $results.ToArray()
 

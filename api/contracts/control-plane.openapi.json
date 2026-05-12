@@ -28405,18 +28405,6 @@
       }
     },
     "/api/auth/session": {
-      "delete": {
-        "operationId": "delete_auth_session_api_auth_session_delete",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Clear auth session",
-        "tags": [
-          "Auth"
-        ]
-      },
       "get": {
         "operationId": "get_auth_session_api_auth_session_get",
         "responses": {
@@ -28432,25 +28420,6 @@
           }
         },
         "summary": "Get auth session",
-        "tags": [
-          "Auth"
-        ]
-      },
-      "post": {
-        "operationId": "create_auth_session_api_auth_session_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthSessionStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Create auth session",
         "tags": [
           "Auth"
         ]

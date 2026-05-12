@@ -7,7 +7,6 @@ from asset_allocation_contracts.ui_config import UiRuntimeConfig
 
 from api.service.app import create_app
 from tests.api._client import get_test_client
-from tests.api._password_auth import password_verifier_for
 
 
 def _parse_window_assignment(body: str, window_key: str) -> dict:
@@ -67,8 +66,6 @@ async def test_config_js_ignores_ui_api_base_url_override(monkeypatch: pytest.Mo
 async def test_config_js_is_public_when_runtime_auth_is_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "cookie")
-    monkeypatch.setenv("API_AUTH_SESSION_SECRET_KEYS", "test-session-secret-key-value-at-least-32-chars")
     monkeypatch.setenv("UI_OIDC_CLIENT_ID", "spa-client-id")
     monkeypatch.setenv("UI_OIDC_AUTHORITY", "https://login.microsoftonline.com/tenant-id")
     monkeypatch.setenv("UI_OIDC_SCOPES", "api://asset-allocation-api/user_impersonation")
@@ -84,15 +81,13 @@ async def test_config_js_is_public_when_runtime_auth_is_enabled(monkeypatch: pyt
     assert validated.authProvider == "oidc"
     assert validated.authRequired is True
     assert validated.oidcEnabled is True
-    assert validated.authSessionMode == "cookie"
+    assert validated.authSessionMode == "bearer"
 
 
 @pytest.mark.asyncio
 async def test_config_js_preserves_explicit_oidc_redirect_uri(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "cookie")
-    monkeypatch.setenv("API_AUTH_SESSION_SECRET_KEYS", "test-session-secret-key-value-at-least-32-chars")
     monkeypatch.setenv("UI_OIDC_CLIENT_ID", "spa-client-id")
     monkeypatch.setenv("UI_OIDC_AUTHORITY", "https://login.microsoftonline.com/tenant-id")
     monkeypatch.setenv("UI_OIDC_SCOPES", "api://asset-allocation-api/user_impersonation")
@@ -122,29 +117,4 @@ async def test_config_js_preserves_explicit_oidc_redirect_uri(monkeypatch: pytes
     assert validated.oidcRedirectUri == "https://asset-allocation.example.com/auth/callback"
     assert validated.oidcPostLogoutRedirectUri == "https://asset-allocation.example.com/auth/logout-complete"
 
-
-@pytest.mark.asyncio
-async def test_config_js_emits_password_auth_runtime_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("API_AUTH_SESSION_MODE", "cookie")
-    monkeypatch.setenv("API_AUTH_SESSION_SECRET_KEYS", "test-session-secret-key-value-at-least-32-chars")
-    monkeypatch.setenv("UI_AUTH_PROVIDER", "password")
-    monkeypatch.setenv("UI_SHARED_PASSWORD_HASH", password_verifier_for("operator-secret"))
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", "127.0.0.1/32")
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "2099-01-01T00:00:00Z")
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ROLES", "AssetAllocation.System.Read")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        resp = await client.get("/config.js")
-
-    assert resp.status_code == 200
-    cfg = _parse_window_assignment(resp.text, "__API_UI_CONFIG__")
-    validated = UiRuntimeConfig.model_validate(cfg)
-    assert validated.authProvider == "password"
-    assert validated.authSessionMode == "cookie"
-    assert validated.oidcEnabled is False
-    assert validated.oidcAuthority is None
-    assert validated.oidcClientId is None
-    assert validated.oidcScopes == []
-    assert validated.oidcAudience == []
 

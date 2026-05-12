@@ -327,7 +327,6 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
         "SCHWAB_APP_CALLBACK_URL",
         "SCHWAB_PENDING_AUTH_TTL_SECONDS",
         "UI_AUTH_PROVIDER",
-        "UI_SHARED_PASSWORD_HASH",
         "SYMBOL_ENRICHMENT_MODEL",
         "SYMBOL_ENRICHMENT_CONFIDENCE_MIN",
         "SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN",

@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import ipaddress
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, List, Literal, Optional
 from urllib.parse import urlparse, urlunparse
 
-from api.service.password_auth import validate_password_hash_format
-
-AuthMode = Literal["anonymous", "oidc", "password"]
-AuthSessionMode = Literal["bearer", "cookie"]
+AuthMode = Literal["anonymous", "oidc"]
+AuthSessionMode = Literal["bearer"]
 AiRelayProvider = Literal["openai", "azure_openai"]
-UiAuthProvider = Literal["disabled", "oidc", "password"]
+UiAuthProvider = Literal["disabled", "oidc"]
 ProviderName = Literal["etrade", "schwab"]
 _FIXED_UI_API_BASE_URL = "/api"
 _LOCAL_RUNTIME_MARKER_ENV_VARS = (
@@ -28,6 +24,24 @@ _PROVIDER_CALLBACK_BASE_PATHS: dict[ProviderName, str] = {
     "etrade": "/api/providers/etrade/connect/callback",
     "schwab": "/api/providers/schwab/connect/callback",
 }
+_UNSUPPORTED_COOKIE_PASSWORD_ENV_VARS = (
+    "API_AUTH_SESSION_SECRET_KEYS",
+    "API_AUTH_SESSION_IDLE_TTL_SECONDS",
+    "API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS",
+    "API_AUTH_SESSION_VERSION",
+    "API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS",
+    "UI_SHARED_PASSWORD_HASH",
+    "UI_SHARED_PASSWORD_SUBJECT",
+    "UI_SHARED_PASSWORD_DISPLAY_NAME",
+    "UI_SHARED_PASSWORD_USERNAME",
+    "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED",
+    "UI_BREAK_GLASS_PASSWORD_ROLES",
+    "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
+    "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT",
+    "UI_PASSWORD_RATE_LIMIT_WINDOW_SECONDS",
+    "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_PER_IP",
+    "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_GLOBAL",
+)
 
 
 def _split_csv(value: Optional[str]) -> List[str]:
@@ -38,6 +52,16 @@ def _get_optional_str(name: str) -> Optional[str]:
     raw = os.environ.get(name)
     value = raw.strip() if raw else ""
     return value or None
+
+
+def _reject_unsupported_cookie_password_env() -> None:
+    configured = [name for name in _UNSUPPORTED_COOKIE_PASSWORD_ENV_VARS if _get_optional_str(name) is not None]
+    if configured:
+        raise ValueError(
+            "Cookie/password auth environment variables are no longer supported: "
+            + ", ".join(sorted(configured))
+            + ". Use OIDC bearer auth."
+        )
 
 
 def _get_optional_bool(name: str, *, default: bool = False) -> bool:
@@ -73,8 +97,8 @@ def _get_optional_int(
 
 def _get_auth_session_mode() -> AuthSessionMode:
     raw = (_get_optional_str("API_AUTH_SESSION_MODE") or "bearer").lower()
-    if raw not in {"bearer", "cookie"}:
-        raise ValueError("API_AUTH_SESSION_MODE must be either 'bearer' or 'cookie'.")
+    if raw != "bearer":
+        raise ValueError("API_AUTH_SESSION_MODE must be 'bearer'. Cookie auth sessions are no longer supported.")
     return raw  # type: ignore[return-value]
 
 
@@ -83,8 +107,8 @@ def _get_ui_auth_provider() -> UiAuthProvider | None:
     if raw is None:
         return None
     normalized = raw.lower()
-    if normalized not in {"disabled", "oidc", "password"}:
-        raise ValueError("UI_AUTH_PROVIDER must be one of: disabled, oidc, password.")
+    if normalized not in {"disabled", "oidc"}:
+        raise ValueError("UI_AUTH_PROVIDER must be one of: disabled, oidc. Password auth is no longer supported.")
     return normalized  # type: ignore[return-value]
 
 
@@ -217,32 +241,6 @@ def _derive_ui_post_logout_redirect_uri(redirect_uri: str | None) -> str | None:
         return None
 
     return urlunparse(parsed._replace(path="/auth/logout-complete", params="", query="", fragment=""))
-
-
-def _validate_cidr_list(values: list[str], *, env_name: str) -> list[str]:
-    normalized: list[str] = []
-    for item in values:
-        try:
-            network = ipaddress.ip_network(item, strict=False)
-        except ValueError as exc:
-            raise ValueError(f"{env_name} contains an invalid CIDR: {item}.") from exc
-        normalized.append(str(network))
-    return normalized
-
-
-def _parse_iso8601_timestamp(value: str, *, env_name: str) -> int:
-    normalized = str(value or "").strip()
-    if not normalized:
-        raise ValueError(f"{env_name} must be an ISO-8601 timestamp.")
-    if normalized.endswith("Z"):
-        normalized = f"{normalized[:-1]}+00:00"
-    try:
-        parsed = datetime.fromisoformat(normalized)
-    except ValueError as exc:
-        raise ValueError(f"{env_name} must be an ISO-8601 timestamp.") from exc
-    if parsed.tzinfo is None:
-        raise ValueError(f"{env_name} must include a timezone offset.")
-    return int(parsed.astimezone(timezone.utc).timestamp())
 
 
 @dataclass(frozen=True)
@@ -606,75 +604,6 @@ class SchwabSettings:
         )
         if bool(settings.client_id) != bool(settings.client_secret):
             raise ValueError("SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET are required together.")
-        return settings
-
-
-@dataclass(frozen=True)
-class PasswordAuthSettings:
-    enabled: bool = False
-    verifier: Optional[str] = None
-    session_subject: str = "break-glass-operator"
-    session_display_name: str = "Break Glass Operator"
-    session_username: str = "break-glass"
-    session_roles: list[str] = field(default_factory=list)
-    allowed_cidrs: list[str] = field(default_factory=list)
-    expires_at_epoch: int | None = None
-    rate_limit_window_seconds: int = 300
-    rate_limit_max_attempts_per_ip: int = 10
-    rate_limit_max_attempts_global: int = 200
-
-    @staticmethod
-    def from_env() -> "PasswordAuthSettings":
-        verifier = _get_optional_str("UI_SHARED_PASSWORD_HASH")
-        session_roles = _split_csv(_get_optional_str("UI_BREAK_GLASS_PASSWORD_ROLES"))
-        allowed_cidrs = _validate_cidr_list(
-            _split_csv(_get_optional_str("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS")),
-            env_name="UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
-        )
-        expires_at_raw = _get_optional_str("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT")
-        expires_at_epoch = (
-            _parse_iso8601_timestamp(expires_at_raw, env_name="UI_BREAK_GLASS_PASSWORD_EXPIRES_AT")
-            if expires_at_raw
-            else None
-        )
-        settings = PasswordAuthSettings(
-            enabled=bool(verifier),
-            verifier=verifier,
-            session_subject=_get_optional_str("UI_SHARED_PASSWORD_SUBJECT") or "break-glass-operator",
-            session_display_name=_get_optional_str("UI_SHARED_PASSWORD_DISPLAY_NAME") or "Break Glass Operator",
-            session_username=_get_optional_str("UI_SHARED_PASSWORD_USERNAME") or "break-glass",
-            session_roles=session_roles,
-            allowed_cidrs=allowed_cidrs,
-            expires_at_epoch=expires_at_epoch,
-            rate_limit_window_seconds=_get_optional_int(
-                "UI_PASSWORD_RATE_LIMIT_WINDOW_SECONDS",
-                default=300,
-                minimum=1,
-                maximum=86_400,
-            ),
-            rate_limit_max_attempts_per_ip=_get_optional_int(
-                "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_PER_IP",
-                default=10,
-                minimum=1,
-                maximum=1_000,
-            ),
-            rate_limit_max_attempts_global=_get_optional_int(
-                "UI_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS_GLOBAL",
-                default=200,
-                minimum=1,
-                maximum=10_000,
-            ),
-        )
-        if verifier:
-            validate_password_hash_format(settings.verifier)
-        if verifier and not settings.session_roles:
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_ROLES is required when UI_SHARED_PASSWORD_HASH is configured.")
-        if verifier and not settings.allowed_cidrs:
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS is required when UI_SHARED_PASSWORD_HASH is configured.")
-        if verifier and settings.expires_at_epoch is None:
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT is required when UI_SHARED_PASSWORD_HASH is configured.")
-        if settings.expires_at_epoch is not None and settings.expires_at_epoch <= int(datetime.now(timezone.utc).timestamp()):
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT must be in the future.")
         return settings
 
 
@@ -1077,19 +1006,10 @@ class ServiceSettings:
     oidc_required_scopes: List[str]
     oidc_required_roles: List[str]
     postgres_dsn: Optional[str]
-    cookie_auth_bearer_allowed_client_ids: List[str] = field(default_factory=list)
     browser_oidc_enabled: bool = False
     ui_oidc_config: dict[str, Any] = field(default_factory=dict)
     ui_auth_provider: UiAuthProvider = "disabled"
     auth_session_mode: AuthSessionMode = "bearer"
-    auth_session_idle_ttl_seconds: int = 1_800
-    auth_session_absolute_ttl_seconds: int = 28_800
-    auth_session_version: str = "1"
-    auth_session_secret_keys: list[str] = field(default_factory=list)
-    auth_session_cookie_secure: bool = True
-    auth_session_cookie_name: str = "__Host-aa_session"
-    auth_session_csrf_cookie_name: str = "__Host-aa_csrf"
-    password_auth: PasswordAuthSettings = field(default_factory=PasswordAuthSettings)
     ai_relay: AiRelaySettings = field(default_factory=AiRelaySettings)
     quiver: QuiverSettings = field(default_factory=QuiverSettings)
     etrade: ETradeSettings = field(default_factory=ETradeSettings)
@@ -1119,15 +1039,9 @@ class ServiceSettings:
         modes: list[str] = []
         if self.oidc_auth_enabled:
             modes.append("oidc")
-        if self.password_auth.enabled:
-            modes.append("password")
         if self.anonymous_local_auth_enabled:
             modes.append("anonymous-local")
         return "+".join(modes) if modes else "disabled"
-
-    @property
-    def cookie_auth_sessions_enabled(self) -> bool:
-        return self.auth_session_mode == "cookie"
 
     def get_provider_callback_path(self, provider: ProviderName) -> str:
         return _build_provider_callback_path(provider, api_root_prefix=self.api_root_prefix)
@@ -1139,6 +1053,8 @@ class ServiceSettings:
 
     @staticmethod
     def from_env() -> "ServiceSettings":
+        _reject_unsupported_cookie_password_env()
+
         api_root_prefix = _normalize_root_prefix(_get_optional_str("API_ROOT_PREFIX"))
         api_public_base_url = _get_optional_str("API_PUBLIC_BASE_URL")
         if api_public_base_url:
@@ -1152,29 +1068,7 @@ class ServiceSettings:
         oidc_jwks_url = _get_optional_str("API_OIDC_JWKS_URL")
         oidc_required_scopes = _split_csv(_get_optional_str("API_OIDC_REQUIRED_SCOPES"))
         oidc_required_roles = _split_csv(_get_optional_str("API_OIDC_REQUIRED_ROLES"))
-        cookie_auth_bearer_allowed_client_ids = _split_csv(
-            _get_optional_str("API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS")
-        )
         auth_session_mode = _get_auth_session_mode()
-        auth_session_idle_ttl_seconds = _get_optional_int(
-            "API_AUTH_SESSION_IDLE_TTL_SECONDS",
-            default=1_800,
-            minimum=60,
-            maximum=31_536_000,
-        )
-        auth_session_absolute_ttl_seconds = _get_optional_int(
-            "API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS",
-            default=28_800,
-            minimum=60,
-            maximum=31_536_000,
-        )
-        if auth_session_absolute_ttl_seconds < auth_session_idle_ttl_seconds:
-            raise ValueError(
-                "API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS must be greater than or equal to "
-                "API_AUTH_SESSION_IDLE_TTL_SECONDS."
-            )
-        auth_session_secret_keys = _split_csv(_get_optional_str("API_AUTH_SESSION_SECRET_KEYS"))
-        auth_session_version = _get_optional_str("API_AUTH_SESSION_VERSION") or "1"
 
         oidc_inputs_present = bool(
             oidc_issuer
@@ -1188,9 +1082,6 @@ class ServiceSettings:
         if oidc_inputs_present and not oidc_audience:
             raise ValueError("API_OIDC_AUDIENCE is required when API OIDC auth is configured.")
         oidc_auth_enabled = bool(oidc_issuer and oidc_audience)
-        password_auth = PasswordAuthSettings.from_env()
-        if auth_session_mode == "cookie" and not auth_session_secret_keys:
-            raise ValueError("API_AUTH_SESSION_SECRET_KEYS is required when API_AUTH_SESSION_MODE=cookie.")
 
         configured_ui_authority = _get_optional_str("UI_OIDC_AUTHORITY")
         ui_authority = configured_ui_authority or oidc_issuer
@@ -1223,25 +1114,13 @@ class ServiceSettings:
 
         if ui_auth_provider == "oidc" and not browser_oidc_enabled:
             raise ValueError("UI_AUTH_PROVIDER=oidc requires browser OIDC configuration.")
-        if ui_auth_provider == "oidc" and auth_session_mode != "cookie":
-            raise ValueError("UI_AUTH_PROVIDER=oidc requires API_AUTH_SESSION_MODE=cookie.")
-        if ui_auth_provider == "password" and not password_auth.enabled:
-            raise ValueError("UI_AUTH_PROVIDER=password requires UI_SHARED_PASSWORD_HASH.")
-        if ui_auth_provider == "password" and auth_session_mode != "cookie":
-            raise ValueError("UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie.")
-        if password_auth.enabled and ui_auth_provider != "password":
-            raise ValueError("UI_SHARED_PASSWORD_HASH requires UI_AUTH_PROVIDER=password.")
 
         anonymous_local_auth_enabled = False
-        if not oidc_auth_enabled and not password_auth.enabled:
+        if not oidc_auth_enabled:
             if _is_local_runtime():
                 anonymous_local_auth_enabled = True
             else:
-                raise ValueError(
-                    "Deployed runtime requires API OIDC configuration or UI_AUTH_PROVIDER=password break-glass auth."
-                )
-        if auth_session_mode == "cookie" and not (oidc_auth_enabled or password_auth.enabled):
-            raise ValueError("Cookie auth sessions require API OIDC auth or UI_AUTH_PROVIDER=password break-glass auth.")
+                raise ValueError("Deployed runtime requires API OIDC configuration.")
 
         postgres_dsn = _get_optional_str("POSTGRES_DSN")
         ai_relay = AiRelaySettings.from_env()
@@ -1276,8 +1155,6 @@ class ServiceSettings:
             "authSessionMode": auth_session_mode,
             "authProvider": ui_auth_provider,
         }
-        local_runtime = _is_local_runtime()
-
         return ServiceSettings(
             api_root_prefix=api_root_prefix,
             api_public_base_url=api_public_base_url,
@@ -1288,20 +1165,11 @@ class ServiceSettings:
             oidc_jwks_url=oidc_jwks_url,
             oidc_required_scopes=oidc_required_scopes,
             oidc_required_roles=oidc_required_roles,
-            cookie_auth_bearer_allowed_client_ids=cookie_auth_bearer_allowed_client_ids,
             postgres_dsn=postgres_dsn,
             ui_auth_provider=ui_auth_provider,
             browser_oidc_enabled=browser_oidc_enabled,
             ui_oidc_config=ui_oidc_config,
             auth_session_mode=auth_session_mode,
-            auth_session_idle_ttl_seconds=auth_session_idle_ttl_seconds,
-            auth_session_absolute_ttl_seconds=auth_session_absolute_ttl_seconds,
-            auth_session_version=auth_session_version,
-            auth_session_secret_keys=auth_session_secret_keys,
-            auth_session_cookie_secure=not local_runtime,
-            auth_session_cookie_name="aa_session_dev" if local_runtime else "__Host-aa_session",
-            auth_session_csrf_cookie_name="aa_csrf_dev" if local_runtime else "__Host-aa_csrf",
-            password_auth=password_auth,
             ai_relay=ai_relay,
             quiver=quiver,
             etrade=etrade,

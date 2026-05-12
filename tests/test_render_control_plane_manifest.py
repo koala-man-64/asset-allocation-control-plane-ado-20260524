@@ -41,6 +41,10 @@ def _template_env(template: Path, *, overrides: dict[str, str] | None = None, dr
     env = {name: "test-value" for name in names}
     if "AI_RELAY_PROVIDER" in env:
         env["AI_RELAY_PROVIDER"] = "openai"
+    if "API_AUTH_SESSION_MODE" in env:
+        env["API_AUTH_SESSION_MODE"] = "bearer"
+    if "UI_AUTH_PROVIDER" in env:
+        env["UI_AUTH_PROVIDER"] = "oidc"
     for name in drop or set():
         env.pop(name, None)
     env.update(overrides or {})
@@ -140,7 +144,7 @@ def test_renderer_keeps_ai_relay_secret_and_env_binding_when_key_present(tmp_pat
         extra_env=_template_env(
             template,
             overrides={
-            "AI_RELAY_API_KEY": "test-key",
+                "AI_RELAY_API_KEY": "test-key",
             },
         ),
     )
@@ -151,7 +155,7 @@ def test_renderer_keeps_ai_relay_secret_and_env_binding_when_key_present(tmp_pat
     assert "\n      - name: AI_RELAY_API_KEY\n        secretRef: ai-relay-api-key\n" in rendered
 
 
-def test_renderer_omits_ui_password_hash_secret_and_env_binding_when_key_missing(tmp_path: Path) -> None:
+def test_renderer_has_no_ui_password_hash_secret_or_env_binding(tmp_path: Path) -> None:
     template = _repo_root() / "deploy" / "app_api_public.yaml"
     output = tmp_path / "rendered.yaml"
 
@@ -162,8 +166,6 @@ def test_renderer_omits_ui_password_hash_secret_and_env_binding_when_key_missing
             template,
             overrides={
                 "AI_RELAY_API_KEY": "test-key",
-                "UI_AUTH_PROVIDER": "",
-                "UI_SHARED_PASSWORD_HASH": "",
             },
         ),
     )
@@ -174,7 +176,7 @@ def test_renderer_omits_ui_password_hash_secret_and_env_binding_when_key_missing
     assert "\n      - name: UI_SHARED_PASSWORD_HASH\n" not in rendered
 
 
-def test_renderer_fails_fast_when_ui_password_auth_enabled_without_hash(tmp_path: Path) -> None:
+def test_renderer_fails_fast_when_ui_password_auth_enabled(tmp_path: Path) -> None:
     template = _repo_root() / "deploy" / "app_api_public.yaml"
     output = tmp_path / "rendered.yaml"
 
@@ -186,21 +188,16 @@ def test_renderer_fails_fast_when_ui_password_auth_enabled_without_hash(tmp_path
             overrides={
                 "AI_RELAY_API_KEY": "test-key",
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
-                "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
-                "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT": "2099-01-01T00:00:00Z",
-                "API_AUTH_SESSION_MODE": "cookie",
-                "UI_SHARED_PASSWORD_HASH": "",
             },
         ),
     )
 
     assert result.returncode == 1
-    assert "UI_AUTH_PROVIDER=password but secret UI_SHARED_PASSWORD_HASH is missing or empty." in result.stderr
+    assert "UI_AUTH_PROVIDER=password is no longer supported." in result.stderr
     assert not output.exists()
 
 
-def test_renderer_keeps_ui_password_hash_secret_and_env_binding_when_hash_present(tmp_path: Path) -> None:
+def test_renderer_fails_fast_when_cookie_session_mode_is_enabled(tmp_path: Path) -> None:
     template = _repo_root() / "deploy" / "app_api_public.yaml"
     output = tmp_path / "rendered.yaml"
 
@@ -211,20 +208,14 @@ def test_renderer_keeps_ui_password_hash_secret_and_env_binding_when_hash_presen
             template,
             overrides={
                 "AI_RELAY_API_KEY": "test-key",
-                "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
-                "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
-                "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT": "2099-01-01T00:00:00Z",
                 "API_AUTH_SESSION_MODE": "cookie",
-                "UI_SHARED_PASSWORD_HASH": "test-password-hash",
             },
         ),
     )
 
-    assert result.returncode == 0, result.stderr
-    rendered = output.read_text(encoding="utf-8")
-    assert 'value: "test-password-hash"' in rendered
-    assert "\n      - name: UI_SHARED_PASSWORD_HASH\n        secretRef: ui-shared-password-hash\n" in rendered
+    assert result.returncode == 1
+    assert "API_AUTH_SESSION_MODE must be bearer." in result.stderr
+    assert not output.exists()
 
 
 def test_renderer_omits_empty_kalshi_secret_bindings(tmp_path: Path) -> None:
@@ -278,9 +269,9 @@ def test_renderer_serializes_env_values_as_yaml_safe_strings(tmp_path: Path) -> 
         extra_env=_template_env(
             template,
             overrides={
-            "AI_RELAY_API_KEY": "test-key",
-            "API_OIDC_ISSUER": issuer,
-            "SYSTEM_HEALTH_FRESHNESS_OVERRIDES_JSON": freshness_json,
+                "AI_RELAY_API_KEY": "test-key",
+                "API_OIDC_ISSUER": issuer,
+                "SYSTEM_HEALTH_FRESHNESS_OVERRIDES_JSON": freshness_json,
             },
         ),
     )
@@ -289,31 +280,6 @@ def test_renderer_serializes_env_values_as_yaml_safe_strings(tmp_path: Path) -> 
     rendered = output.read_text(encoding="utf-8")
     assert _manifest_env_value(rendered, "API_OIDC_ISSUER") == "https://login.microsoftonline.com/example-tenant/v2.0"
     assert _manifest_env_value(rendered, "SYSTEM_HEALTH_FRESHNESS_OVERRIDES_JSON") == freshness_json
-
-
-def test_renderer_sets_cookie_mode_bearer_allowlist_from_deploy_env(tmp_path: Path) -> None:
-    for template_name in ("app_api.yaml", "app_api_public.yaml"):
-        template = _repo_root() / "deploy" / template_name
-        output = tmp_path / f"{Path(template_name).stem}.yaml"
-
-        result = _run_renderer(
-            template=template,
-            output=output,
-            extra_env=_template_env(
-                template,
-                overrides={
-                    "API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS": "job-managed-identity-client-id",
-                    "AI_RELAY_API_KEY": "test-key",
-                },
-            ),
-        )
-
-        assert result.returncode == 0, result.stderr
-        rendered = output.read_text(encoding="utf-8")
-        assert (
-            _manifest_env_value(rendered, "API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS")
-            == "job-managed-identity-client-id"
-        )
 
 
 def test_renderer_treats_optional_self_placeholders_as_blank(tmp_path: Path) -> None:

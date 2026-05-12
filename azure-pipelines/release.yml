@@ -104,10 +104,6 @@ stages:
                     unset UI_OIDC_SCOPES
                     unset UI_OIDC_REDIRECT_URI
                     unset UI_OIDC_POST_LOGOUT_REDIRECT_URI
-                    unset UI_SHARED_PASSWORD_HASH
-                    unset UI_BREAK_GLASS_PASSWORD_ROLES
-                    unset UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS
-                    unset UI_BREAK_GLASS_PASSWORD_EXPIRES_AT
                     REPO_PATH="$(Build.SourcesDirectory)" \
                     INSTALL_DEV_LOCKFILE=true \
                     RUN_PIP_CHECK=true \
@@ -146,10 +142,6 @@ stages:
                     UI_OIDC_SCOPES: ""
                     UI_OIDC_REDIRECT_URI: ""
                     UI_OIDC_POST_LOGOUT_REDIRECT_URI: ""
-                    UI_SHARED_PASSWORD_HASH: ""
-                    UI_BREAK_GLASS_PASSWORD_ROLES: ""
-                    UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS: ""
-                    UI_BREAK_GLASS_PASSWORD_EXPIRES_AT: ""
 
                 - task: AzureCLI@2
                   displayName: Build and push immutable API image

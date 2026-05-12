@@ -40,11 +40,9 @@ def test_azure_ci_and_release_run_tests_in_local_test_mode() -> None:
     assert "unset UI_AUTH_PROVIDER" in release
     assert "unset API_OIDC_ISSUER" in release
     assert "unset UI_OIDC_CLIENT_ID" in release
-    assert "unset UI_SHARED_PASSWORD_HASH" in release
     assert 'API_OIDC_ISSUER: ""' in release
     assert 'UI_AUTH_PROVIDER: ""' in release
     assert 'UI_OIDC_CLIENT_ID: ""' in release
-    assert 'UI_SHARED_PASSWORD_HASH: ""' in release
 
 
 def test_azure_ci_and_release_use_bounded_control_plane_validation() -> None:
@@ -104,9 +102,10 @@ def test_azure_deploy_reports_ui_auth_drift_before_manifest_rendering() -> None:
     deploy = read("azure-pipelines/deploy-prod.yml")
 
     assert 'export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"' in deploy
+    assert 'export API_AUTH_SESSION_MODE="${API_AUTH_SESSION_MODE:-bearer}"' in deploy
     assert "Control-plane UI auth pre-render:" in deploy
-    assert "ADO auth drift: UI_AUTH_PROVIDER=password but UI_SHARED_PASSWORD_HASH is not selected" in deploy
-    assert 'export UI_SHARED_PASSWORD_HASH=""' in deploy
+    assert "Unsupported UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}. Expected oidc." in deploy
+    assert "Unsupported API_AUTH_SESSION_MODE=${API_AUTH_SESSION_MODE}. Expected bearer." in deploy
 
 
 def test_azure_deploy_resolves_manifest_resource_ids_before_rendering() -> None:
@@ -136,7 +135,6 @@ def test_azure_deploy_maps_runtime_secret_variables_for_manifest_rendering() -> 
         "ALPHA_VANTAGE_API_KEY: $(ALPHA-VANTAGE-API-KEY)",
         "MASSIVE_API_KEY: $(MASSIVE-API-KEY)",
         "QUIVER_API_KEY: $(QUIVER-API-KEY)",
-        "API_AUTH_SESSION_SECRET_KEYS: $(API-AUTH-SESSION-SECRET-KEYS)",
         "ALPACA_PAPER_API_KEY_ID: $(ALPACA-PAPER-API-KEY-ID)",
         "ALPACA_LIVE_SECRET_KEY: $(ALPACA-LIVE-SECRET-KEY)",
         "ETRADE_SANDBOX_CONSUMER_KEY: $(ETRADE-SANDBOX-CONSUMER-KEY)",
@@ -155,7 +153,6 @@ def test_azure_deploy_sets_optional_manifest_defaults() -> None:
     for expected in (
         'export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"',
         'export API_OIDC_REQUIRED_SCOPES="${API_OIDC_REQUIRED_SCOPES:-}"',
-        'export API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS="${API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS:-${job_control_identity_client_id}}"',
         'export ALPACA_REQUIRED_ROLES="${ALPACA_REQUIRED_ROLES:-}"',
         'export ETRADE_TOKEN_STORE_CONTAINER="${ETRADE_TOKEN_STORE_CONTAINER:-etrade-oauth}"',
         'export ETRADE_TOKEN_STORE_BLOB_NAME="${ETRADE_TOKEN_STORE_BLOB_NAME:-tokens.json}"',

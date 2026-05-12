@@ -52,14 +52,6 @@ API_OIDC_JWKS_URL,deploy_var,variable,deploy_config,true,Explicit JWKS url when 
 API_OIDC_REQUIRED_SCOPES,deploy_var,variable,deploy_config,true,Optional required scopes for API access.
 API_OIDC_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional required roles for API access.
 API_AUTH_SESSION_MODE,deploy_var,variable,deploy_config,true,Auth session transport mode. Standard browser deployments use cookie.
-API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS,deploy_var,variable,deploy_config,true,Comma-separated OIDC client ids allowed to use direct bearer auth while API_AUTH_SESSION_MODE=cookie. Prod deploy defaults this to the jobs managed identity client id unless an explicit variable is configured.
-API_AUTH_SESSION_IDLE_TTL_SECONDS,deploy_var,variable,deploy_config,true,Sliding idle lifetime in seconds for API auth session cookies. Standard browser default is 1800.
-API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS,deploy_var,variable,deploy_config,true,Absolute maximum lifetime in seconds for API auth session cookies. Standard browser default is 28800.
-API_AUTH_SESSION_SECRET_KEYS,secret,keyvault,secret_store,true,Comma-separated auth session signing/encryption secrets; first key signs new cookies and later keys support rotation.
-UI_SHARED_PASSWORD_HASH,secret,keyvault,secret_store,true,Password verifier used only for explicit break-glass password auth. Generate a pbkdf2_sha256 or scrypt hash instead of storing the plaintext password.
-UI_BREAK_GLASS_PASSWORD_ROLES,deploy_var,variable,deploy_config,true,Comma-separated roles granted to the explicit break-glass password session.
-UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS,deploy_var,variable,deploy_config,true,Comma-separated CIDR allowlist enforced before break-glass password auth is accepted.
-UI_BREAK_GLASS_PASSWORD_EXPIRES_AT,deploy_var,variable,deploy_config,true,UTC ISO-8601 timestamp after which break-glass password auth is rejected.
 DATA_DISCOVERY_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for data discovery catalog and raw Postgres read access.
 DATA_DISCOVERY_WRITE_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for raw Postgres update and purge access.
 DATA_DISCOVERY_VISIBLE_SCHEMAS,deploy_var,variable,deploy_config,true,Comma-separated schema allowlist exposed by the data discovery surface and raw Postgres explorer.
@@ -144,7 +136,7 @@ SYMBOL_ENRICHMENT_MODEL,deploy_var,variable,deploy_config,true,Deploy-time fixed
 SYMBOL_ENRICHMENT_CONFIDENCE_MIN,deploy_var,variable,deploy_config,true,Minimum AI confidence accepted by internal symbol enrichment resolve.
 SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN,deploy_var,variable,deploy_config,true,Upper bound for symbols enqueued in a single symbol enrichment run.
 UI_API_BASE_URL,deploy_var,variable,deploy_config,true,Public UI base url used by control-plane runtime config and auth.
-UI_AUTH_PROVIDER,deploy_var,variable,deploy_config,true,UI auth provider surfaced by config.js and auth/session routes. Standard deployments use oidc; password is break-glass only.
+UI_AUTH_PROVIDER,deploy_var,variable,deploy_config,true,UI auth provider surfaced by config.js and auth/session routes. Standard deployments use oidc; password is no longer supported.
 UI_PUBLIC_HOSTNAME,deploy_var,variable,deploy_config,true,Stable public UI hostname used for Entra redirect registration and the external UI edge after custom-domain cutover.
 UI_OIDC_CLIENT_ID,deploy_var,variable,deploy_config,true,UI Entra app client id.
 UI_OIDC_AUTHORITY,deploy_var,variable,deploy_config,true,UI OIDC authority.
@@ -226,7 +218,6 @@ ETRADE_LIVE_CONSUMER_SECRET_KEY_VAULT_URL,deploy_var,variable,deploy_config,true
 SCHWAB_CLIENT_ID_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Schwab client id Container App secret.
 SCHWAB_CLIENT_SECRET_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Schwab client secret Container App secret.
 AI_RELAY_API_KEY_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the AI relay API key Container App secret.
-API_AUTH_SESSION_SECRET_KEYS_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for API auth session secret keys.
 DISPATCH_APP_PRIVATE_KEY,secret,keyvault,secret_store,true,GitHub App private key with literal newline escapes or base64 encoding.
 RUN_LIVE_MASSIVE_TESTS,deploy_var,variable,deploy_config,true,Optional local opt-in for live Massive integration tests. Keep false unless intentionally exercising live Massive APIs.
 RUN_LIVE_QUIVER_TESTS,deploy_var,variable,deploy_config,true,Optional local opt-in for live Quiver integration tests. Keep false unless intentionally exercising live Quiver APIs.

@@ -135,8 +135,29 @@ def _render_artifact_texts() -> dict[Path, str]:
 
     return {
         OUTPUT_DIR / "control-plane.openapi.json": openapi_text,
-        OUTPUT_DIR / "ui-runtime-config.schema.json": _serialize_json(UiRuntimeConfig.model_json_schema()),
+        OUTPUT_DIR / "ui-runtime-config.schema.json": _serialize_json(_ui_runtime_config_schema(UiRuntimeConfig)),
     }
+
+
+def _ui_runtime_config_schema(ui_runtime_config_type: object) -> dict[str, object]:
+    schema = ui_runtime_config_type.model_json_schema()
+    if not isinstance(schema, dict):
+        return schema
+
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return schema
+
+    auth_provider = properties.get("authProvider")
+    if isinstance(auth_provider, dict):
+        auth_provider["enum"] = ["disabled", "oidc"]
+
+    auth_session_mode = properties.get("authSessionMode")
+    if isinstance(auth_session_mode, dict):
+        auth_session_mode.pop("enum", None)
+        auth_session_mode["const"] = "bearer"
+
+    return schema
 
 
 def _write_artifact_texts(artifacts: dict[Path, str]) -> None:

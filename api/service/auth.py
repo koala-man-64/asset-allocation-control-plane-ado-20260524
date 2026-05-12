@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import hashlib
-import ipaddress
 import threading
 import time
 from dataclasses import dataclass
@@ -16,8 +15,6 @@ from jwt.algorithms import RSAAlgorithm
 import requests
 
 from api.service.settings import AuthMode, ServiceSettings
-from api.service.password_auth import PasswordAttemptRateLimiter, PasswordRateLimitError, verify_password_hash
-from api.service.session_cookies import SessionCookieBundle, SessionCookieError, SessionCookieManager
 
 
 logger = logging.getLogger("api.service.auth")
@@ -29,9 +26,6 @@ class AuthContext:
     subject: Optional[str]
     claims: Dict[str, Any]
     source: str = "bearer"
-    csrf_token: Optional[str] = None
-    session_renewal: Optional[SessionCookieBundle] = None
-    session_id: Optional[str] = None
 
 
 class AuthError(Exception):
@@ -80,19 +74,6 @@ def _claim_text_list(claims: Dict[str, Any], name: str) -> list[str]:
     return []
 
 
-def _normalized_client_ids(values: list[str]) -> set[str]:
-    return {str(value or "").strip().lower() for value in values if str(value or "").strip()}
-
-
-def _claim_client_ids(claims: Dict[str, Any]) -> set[str]:
-    out: set[str] = set()
-    for name in ("azp", "appid", "client_id"):
-        value = claims.get(name)
-        if isinstance(value, str) and value.strip():
-            out.add(value.strip().lower())
-    return out
-
-
 def _expected_tenant_id_from_issuer(issuer: str) -> str | None:
     parsed = urlparse(str(issuer or "").strip())
     host = (parsed.hostname or "").strip().lower()
@@ -105,21 +86,6 @@ def _expected_tenant_id_from_issuer(issuer: str) -> str | None:
     if tenant_id.lower() in {"common", "organizations", "consumers"}:
         return None
     return tenant_id
-
-
-def _sanitize_reason_for_logs(value: str | None) -> str:
-    reason = " ".join(str(value or "").split())
-    if not reason:
-        return "-"
-    return reason[:200]
-
-
-def _client_ip_allowed(client_ip: str, allowed_cidrs: list[str]) -> bool:
-    try:
-        resolved_ip = ipaddress.ip_address(str(client_ip or "").strip())
-    except ValueError:
-        return False
-    return any(resolved_ip in ipaddress.ip_network(cidr, strict=False) for cidr in allowed_cidrs)
 
 
 def summarize_auth_claims_for_logs(claims: Dict[str, Any] | None) -> Dict[str, Any]:
@@ -165,21 +131,6 @@ def _summarize_unverified_token_for_logs(token: str) -> Dict[str, Any]:
 class AuthManager:
     def __init__(self, settings: ServiceSettings):
         self._settings = settings
-        self._session_cookies = SessionCookieManager(
-            enabled=settings.cookie_auth_sessions_enabled,
-            secret_keys=settings.auth_session_secret_keys,
-            idle_ttl_seconds=settings.auth_session_idle_ttl_seconds,
-            absolute_ttl_seconds=settings.auth_session_absolute_ttl_seconds,
-            session_version=settings.auth_session_version,
-            cookie_name=settings.auth_session_cookie_name,
-            csrf_cookie_name=settings.auth_session_csrf_cookie_name,
-            secure=settings.auth_session_cookie_secure,
-        )
-        self._password_attempt_limiter = PasswordAttemptRateLimiter(
-            window_seconds=settings.password_auth.rate_limit_window_seconds,
-            max_attempts_per_ip=settings.password_auth.rate_limit_max_attempts_per_ip,
-            max_attempts_global=settings.password_auth.rate_limit_max_attempts_global,
-        )
         self._jwks_client_lock = threading.RLock()
         self._jwks_url: Optional[str] = None
         self._jwks_cache: Optional[Dict[str, Any]] = None
@@ -375,118 +326,6 @@ class AuthManager:
             raise AuthError(status_code=401, detail="Missing bearer token.", www_authenticate="Bearer")
         return self._verify_bearer_token(_extract_bearer_token(authorization), request_context=request_context)
 
-    def issue_session_cookie(self, auth_context: AuthContext) -> SessionCookieBundle:
-        return self._session_cookies.issue(
-            mode=auth_context.mode,
-            subject=auth_context.subject,
-            claims=auth_context.claims,
-        )
-
-    def set_session_cookies(self, response: Any, bundle: SessionCookieBundle) -> None:
-        self._session_cookies.set_cookies(response, bundle)
-
-    def clear_session_cookies(self, response: Any) -> None:
-        self._session_cookies.clear_cookies(response)
-
-    def authenticate_password(
-        self,
-        password: str,
-        *,
-        client_ip: str,
-        break_glass_reason: str | None = None,
-        request_context: Optional[Dict[str, Any]] = None,
-    ) -> AuthContext:
-        context = dict(request_context or {})
-        reason_for_logs = _sanitize_reason_for_logs(break_glass_reason)
-        logger.info(
-            "break_glass_attempted: request_id=%s client_ip=%s path=%s reason=%s",
-            context.get("request_id", "-"),
-            client_ip or "unknown",
-            context.get("path", "-"),
-            reason_for_logs,
-        )
-        if not self._settings.password_auth.enabled or not self._settings.password_auth.verifier:
-            logger.warning(
-                "break_glass_blocked: request_id=%s client_ip=%s path=%s policy=disabled",
-                context.get("request_id", "-"),
-                client_ip or "unknown",
-                context.get("path", "-"),
-            )
-            raise AuthError(status_code=503, detail="Password authentication is not configured.")
-        if not str(break_glass_reason or "").strip():
-            logger.warning(
-                "break_glass_blocked: request_id=%s client_ip=%s path=%s policy=missing_reason",
-                context.get("request_id", "-"),
-                client_ip or "unknown",
-                context.get("path", "-"),
-            )
-            raise AuthError(status_code=403, detail="Break-glass reason is required.")
-        if not _client_ip_allowed(client_ip, self._settings.password_auth.allowed_cidrs):
-            logger.warning(
-                "break_glass_blocked: request_id=%s client_ip=%s path=%s policy=cidr_denied allowed_cidrs=%s",
-                context.get("request_id", "-"),
-                client_ip or "unknown",
-                context.get("path", "-"),
-                self._settings.password_auth.allowed_cidrs,
-            )
-            raise AuthError(status_code=403, detail="Break-glass access is not allowed from this network.")
-        expires_at_epoch = self._settings.password_auth.expires_at_epoch or 0
-        if expires_at_epoch <= int(time.time()):
-            logger.warning(
-                "break_glass_blocked: request_id=%s client_ip=%s path=%s policy=expired expires_at_epoch=%s",
-                context.get("request_id", "-"),
-                client_ip or "unknown",
-                context.get("path", "-"),
-                expires_at_epoch,
-            )
-            raise AuthError(status_code=403, detail="Break-glass access has expired.")
-
-        try:
-            self._password_attempt_limiter.check(client_ip)
-        except PasswordRateLimitError as exc:
-            logger.warning(
-                "Password auth rate limited: request_id=%s client_ip=%s path=%s retry_after=%s",
-                context.get("request_id", "-"),
-                client_ip or "unknown",
-                context.get("path", "-"),
-                exc.retry_after_seconds,
-            )
-            raise AuthError(status_code=429, detail=str(exc)) from exc
-
-        verified = verify_password_hash(self._settings.password_auth.verifier, password)
-        if not verified:
-            self._password_attempt_limiter.record_failure(client_ip)
-            logger.warning(
-                "Password auth rejected: request_id=%s client_ip=%s path=%s",
-                context.get("request_id", "-"),
-                client_ip or "unknown",
-                context.get("path", "-"),
-            )
-            raise AuthError(status_code=401, detail="Invalid credentials.")
-
-        self._password_attempt_limiter.record_success(client_ip)
-        claims = {
-            "sub": self._settings.password_auth.session_subject,
-            "name": self._settings.password_auth.session_display_name,
-            "preferred_username": self._settings.password_auth.session_username,
-            "roles": list(self._settings.password_auth.session_roles),
-        }
-        logger.info(
-            "break_glass_granted: request_id=%s client_ip=%s path=%s subject=%s roles=%s reason=%s",
-            context.get("request_id", "-"),
-            client_ip or "unknown",
-            context.get("path", "-"),
-            self._settings.password_auth.session_subject,
-            list(self._settings.password_auth.session_roles),
-            reason_for_logs,
-        )
-        return AuthContext(
-            mode="password",
-            subject=self._settings.password_auth.session_subject,
-            claims=claims,
-            source="password",
-        )
-
     def authenticate_headers(
         self,
         headers: Dict[str, str],
@@ -505,58 +344,7 @@ class AuthManager:
         normalized = {str(k).lower(): str(v) for k, v in headers.items()}
         context = dict(request_context or {})
         authorization = (normalized.get("authorization") or "").strip()
-        if self._session_cookies.enabled and authorization and _is_bearer_auth(authorization):
-            allowed_client_ids = _normalized_client_ids(self._settings.cookie_auth_bearer_allowed_client_ids)
-            if allowed_client_ids:
-                token = _extract_bearer_token(authorization)
-                ctx = self._verify_bearer_token(token, request_context=context)
-                token_scopes = _claim_text_list(ctx.claims, "scp")
-                if token_scopes:
-                    logger.warning(
-                        "POLICY_BLOCKED delegated bearer auth rejected in cookie mode: request_id=%s method=%s path=%s scp=%s",
-                        context.get("request_id", "-"),
-                        context.get("method", "-"),
-                        context.get("path", "-"),
-                        " ".join(token_scopes),
-                    )
-                    raise AuthError(
-                        status_code=401,
-                        detail="Bearer auth is only accepted on POST /api/auth/session.",
-                        www_authenticate="Bearer",
-                    )
-                token_client_ids = _claim_client_ids(ctx.claims)
-                matched_client_ids = sorted(token_client_ids & allowed_client_ids)
-                if matched_client_ids:
-                    logger.info(
-                        "Auth success via cookie-mode bearer allowlist: request_id=%s path=%s subject=%s client_id=%s roles=%s scp=%s",
-                        context.get("request_id", "-"),
-                        context.get("path", "-"),
-                        ctx.subject or "-",
-                        matched_client_ids[0],
-                        summarize_auth_claims_for_logs(ctx.claims).get("roles"),
-                        summarize_auth_claims_for_logs(ctx.claims).get("scp"),
-                    )
-                    return ctx
-                logger.warning(
-                    "POLICY_BLOCKED bearer auth client not allowed in cookie mode: request_id=%s method=%s path=%s token_client_ids=%s",
-                    context.get("request_id", "-"),
-                    context.get("method", "-"),
-                    context.get("path", "-"),
-                    sorted(token_client_ids),
-                )
-            else:
-                logger.warning(
-                    "POLICY_BLOCKED bearer auth rejected on non-bootstrap endpoint: request_id=%s method=%s path=%s",
-                    context.get("request_id", "-"),
-                    context.get("method", "-"),
-                    context.get("path", "-"),
-                )
-            raise AuthError(
-                status_code=401,
-                detail="Bearer auth is only accepted on POST /api/auth/session.",
-                www_authenticate="Bearer",
-            )
-        if not self._session_cookies.enabled and self._settings.oidc_auth_enabled and authorization and _is_bearer_auth(authorization):
+        if self._settings.oidc_auth_enabled and authorization and _is_bearer_auth(authorization):
             token = _extract_bearer_token(authorization)
             ctx = self._verify_bearer_token(token, request_context=context)
             logger.info(
@@ -571,44 +359,6 @@ class AuthManager:
                 summarize_auth_claims_for_logs(ctx.claims).get("scp"),
             )
             return ctx
-        if self._session_cookies.enabled:
-            try:
-                verified = self._session_cookies.verify(cookies)
-            except SessionCookieError as exc:
-                if exc.cookie_present:
-                    logger.warning(
-                        "Auth session cookie rejected: request_id=%s path=%s detail=%s",
-                        context.get("request_id", "-"),
-                        context.get("path", "-"),
-                        exc.detail,
-                    )
-                    raise AuthError(status_code=401, detail=exc.detail, www_authenticate="Bearer") from exc
-            else:
-                if verified.mode == "oidc":
-                    self._enforce_claim_requirements(verified.claims, context)
-                ctx = AuthContext(
-                    mode=verified.mode,  # type: ignore[arg-type]
-                    subject=verified.subject,
-                    claims=verified.claims,
-                    source="session-cookie",
-                    csrf_token=verified.csrf_token,
-                    session_renewal=verified.renewal,
-                    session_id=verified.session_id,
-                )
-                logger.info(
-                    "Auth success via session cookie: request_id=%s path=%s subject=%s mode=%s session_id=%s oid=%s tid=%s roles=%s scp=%s renewed=%s",
-                    context.get("request_id", "-"),
-                    context.get("path", "-"),
-                    ctx.subject or "-",
-                    ctx.mode,
-                    ctx.session_id or "-",
-                    _claim_text(ctx.claims, "oid"),
-                    _claim_text(ctx.claims, "tid"),
-                    summarize_auth_claims_for_logs(ctx.claims).get("roles"),
-                    summarize_auth_claims_for_logs(ctx.claims).get("scp"),
-                    bool(verified.renewal),
-                )
-                return ctx
 
         if self._settings.anonymous_local_auth_enabled:
             logger.info(
