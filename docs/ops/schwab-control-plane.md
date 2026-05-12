@@ -51,11 +51,11 @@ Do not expose the full control-plane API just to complete Schwab OAuth. The main
 - Docs/OpenAPI: disabled
 - Account Operations, broker read/write, and system routes: not mounted
 
-Deploy the callback app once with `ENABLE_PUBLIC_OAUTH_CALLBACK=true`, read its generated FQDN, and register this exact Schwab app callback URL:
+Deploy the callback app, read its generated FQDN, and register this exact Schwab app callback URL:
 
 - `https://{asset-allocation-oauth-callback-fqdn}/api/providers/schwab/connect/callback`
 
-Set `SCHWAB_APP_CALLBACK_URL` to that exact value in GitHub variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, or the internal API URL for cloud operation.
+Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Azure DevOps variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, the internal API URL, or the break-glass public API URL for cloud operation.
 
 Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 

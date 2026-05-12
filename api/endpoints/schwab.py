@@ -5,10 +5,11 @@ from typing import Any, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.openapi_models import ProviderCallbackUrlResponse
+from api.endpoints.oauth_callback_pages import broker_oauth_callback_page
 from api.service.auth import AuthContext
 from api.service.dependencies import get_settings, require_schwab_access, require_schwab_trade_access, validate_auth
 from api.service.schwab_gateway import (
@@ -133,21 +134,46 @@ def schwab_connect_complete(
         raise
 
 
-@router.get("/connect/callback")
+@router.get("/connect/callback", response_class=HTMLResponse)
 def schwab_connect_callback(
-    response: Response,
-    code: str = Query(..., min_length=1),
-    state: str | None = Query(default=None, min_length=1),
+    code: str | None = Query(default=None, min_length=1, max_length=4096),
+    state: str | None = Query(default=None, min_length=1, max_length=256),
     session: str | None = Query(default=None),
     gateway: SchwabGateway = Depends(_get_gateway),
-) -> Any:
+) -> HTMLResponse:
     del session
-    _set_no_store(response)
+    if not code:
+        logger.warning("schwab_oauth_callback_failed: error_type=MissingCode has_state=%s", bool(state))
+        return broker_oauth_callback_page(
+            title="Schwab Connection Failed",
+            message="The Schwab authorization could not be completed. Return to Account Operations and start a new connection.",
+            status_code=400,
+        )
     try:
-        return _encode(gateway.complete_connect_from_callback(code=code, state=state))
+        result = gateway.complete_connect_from_callback(code=code, state=state)
     except Exception as exc:
-        _handle_schwab_error(exc)
-        raise
+        logger.warning(
+            "schwab_oauth_callback_failed: error_type=%s has_state=%s",
+            type(exc).__name__,
+            bool(state),
+            exc_info=True,
+        )
+        return broker_oauth_callback_page(
+            title="Schwab Connection Failed",
+            message="The Schwab authorization could not be completed. Return to Account Operations and start a new connection.",
+            status_code=400,
+        )
+
+    logger.info(
+        "schwab_oauth_callback_completed: has_state=%s connected=%s",
+        bool(state),
+        bool(isinstance(result, dict) and result.get("connected")),
+    )
+    return broker_oauth_callback_page(
+        title="Schwab Connected",
+        message="The Schwab connection is complete. You can close this browser tab and return to Account Operations.",
+        status_code=200,
+    )
 
 
 @router.get("/connect/callback-url", response_model=ProviderCallbackUrlResponse)

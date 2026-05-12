@@ -860,6 +860,11 @@ function Get-UiContainerAppName {
     return $script:UiContainerAppName
 }
 
+function Get-OAuthCallbackContainerAppName {
+    $configuredName = Get-ConfiguredValue -Keys @("OAUTH_CALLBACK_APP_NAME") -Fallback "asset-allocation-oauth-callback"
+    return $configuredName
+}
+
 function Get-ContainerApp {
     param([Parameter(Mandatory = $true)][string]$AppName)
     if ([string]::IsNullOrWhiteSpace($AppName)) { return $null }
@@ -988,6 +993,35 @@ function Get-ApiPublicBaseUrl {
     $app = Get-ContainerApp -AppName (Get-ApiContainerAppName)
     if ($null -eq $app) { return "" }
     return (Get-ContainerAppIngressOrigin -App $app)
+}
+
+function Get-UiPublicBaseUrl {
+    $configuredHostname = Get-ConfiguredValue -Keys @("UI_PUBLIC_HOSTNAME")
+    $configuredOrigin = Convert-ToAbsoluteOrigin -Value $configuredHostname -AssumeHttpsHostname
+    if (-not [string]::IsNullOrWhiteSpace($configuredOrigin)) { return $configuredOrigin }
+
+    $redirectOrigin = Convert-ToAbsoluteOrigin -Value (Get-ConfiguredValue -Keys @("UI_OIDC_REDIRECT_URI"))
+    if (-not [string]::IsNullOrWhiteSpace($redirectOrigin)) { return $redirectOrigin }
+
+    $app = Get-ContainerApp -AppName (Get-UiContainerAppName)
+    if ($null -eq $app) { return "" }
+    return (Get-ContainerAppIngressOrigin -App $app)
+}
+
+function Get-OAuthCallbackPublicBaseUrl {
+    $configuredOrigin = Convert-ToAbsoluteOrigin -Value (Get-ConfiguredValue -Keys @("BROKER_CONNECTION_AUTH_LINK_BASE_URL"))
+    if (-not [string]::IsNullOrWhiteSpace($configuredOrigin)) { return $configuredOrigin }
+
+    $app = Get-ContainerApp -AppName (Get-OAuthCallbackContainerAppName)
+    if ($null -eq $app) { return "" }
+    return (Get-ContainerAppIngressOrigin -App $app)
+}
+
+function Get-ProviderCallbackUrl {
+    param([Parameter(Mandatory = $true)][ValidateSet("etrade", "schwab")][string]$Provider)
+    $origin = Get-OAuthCallbackPublicBaseUrl
+    if ([string]::IsNullOrWhiteSpace($origin)) { return "" }
+    return "$($origin.TrimEnd("/"))/api/providers/$Provider/connect/callback"
 }
 
 function Join-DistinctCsvValues {
@@ -1329,6 +1363,24 @@ function Resolve-DiscoveredValue {
             $app = Get-ContainerApp -AppName (Get-UiContainerAppName)
             $redirectUri = Get-ContainerAppRedirectUri -App $app
             if (-not [string]::IsNullOrWhiteSpace($redirectUri)) { return (New-Resolution -Key $Key -Value $redirectUri -Source "azure") }
+        }
+        "BROKER_CONNECTION_AUTH_LINK_BASE_URL" {
+            $origin = Get-OAuthCallbackPublicBaseUrl
+            if (-not [string]::IsNullOrWhiteSpace($origin)) {
+                return (New-Resolution -Key $Key -Value $origin -Source "azure")
+            }
+        }
+        "ETRADE_CALLBACK_URL" {
+            $callbackUrl = Get-ProviderCallbackUrl -Provider "etrade"
+            if (-not [string]::IsNullOrWhiteSpace($callbackUrl)) {
+                return (New-Resolution -Key $Key -Value $callbackUrl -Source "azure")
+            }
+        }
+        "SCHWAB_APP_CALLBACK_URL" {
+            $callbackUrl = Get-ProviderCallbackUrl -Provider "schwab"
+            if (-not [string]::IsNullOrWhiteSpace($callbackUrl)) {
+                return (New-Resolution -Key $Key -Value $callbackUrl -Source "azure")
+            }
         }
         "API_CORS_ALLOW_ORIGINS" {
             $origins = Get-ApiCorsAllowOrigins

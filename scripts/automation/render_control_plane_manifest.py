@@ -15,7 +15,9 @@ _PLACEHOLDER_PATTERN = re.compile(r"\$\{([A-Z0-9_]+)\}")
 _QUOTED_PLACEHOLDER_PATTERN = re.compile(r'(["\'])\$\{([A-Z0-9_]+)\}\1')
 _OPTIONAL_EMPTY_PLACEHOLDER_NAMES = {
     "API_PUBLIC_BASE_URL",
+    "BROKER_CONNECTION_AUTH_LINK_BASE_URL",
     "ETRADE_CALLBACK_URL",
+    "NOTIFICATIONS_APP_BASE_URL",
     "SCHWAB_APP_CALLBACK_URL",
     "AZURE_OPENAI_ENDPOINT",
 }
@@ -40,6 +42,7 @@ _OPTIONAL_SECRET_ENV_BINDINGS = {
     "kalshi-demo-private-key-pem": "KALSHI_DEMO_PRIVATE_KEY_PEM",
     "kalshi-live-api-key-id": "KALSHI_LIVE_API_KEY_ID",
     "kalshi-live-private-key-pem": "KALSHI_LIVE_PRIVATE_KEY_PEM",
+    "notifications-acs-connection-string": "NOTIFICATIONS_ACS_CONNECTION_STRING",
 }
 _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "azure-storage-connection-string": "AZURE_STORAGE_CONNECTION_STRING_KEY_VAULT_URL",
@@ -63,6 +66,7 @@ _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "schwab-client-secret": "SCHWAB_CLIENT_SECRET_KEY_VAULT_URL",
     "ai-relay-api-key": "AI_RELAY_API_KEY_KEY_VAULT_URL",
     "api-auth-session-secret-keys": "API_AUTH_SESSION_SECRET_KEYS_KEY_VAULT_URL",
+    "notifications-acs-connection-string": "NOTIFICATIONS_ACS_CONNECTION_STRING_KEY_VAULT_URL",
 }
 
 

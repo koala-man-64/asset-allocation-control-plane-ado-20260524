@@ -21,6 +21,14 @@ properties:
     secrets:
     - name: backtest-pg-dsn
       value: "${POSTGRES_DSN}"
+    - name: etrade-sandbox-consumer-key
+      value: "${ETRADE_SANDBOX_CONSUMER_KEY}"
+    - name: etrade-sandbox-consumer-secret
+      value: "${ETRADE_SANDBOX_CONSUMER_SECRET}"
+    - name: etrade-live-consumer-key
+      value: "${ETRADE_LIVE_CONSUMER_KEY}"
+    - name: etrade-live-consumer-secret
+      value: "${ETRADE_LIVE_CONSUMER_SECRET}"
     - name: schwab-client-id
       value: "${SCHWAB_CLIENT_ID}"
     - name: schwab-client-secret
@@ -48,6 +56,40 @@ properties:
         secretRef: backtest-pg-dsn
       - name: API_ROOT_PREFIX
         value: "${API_ROOT_PREFIX}"
+      - name: API_PUBLIC_BASE_URL
+        value: "${API_PUBLIC_BASE_URL}"
+      - name: BROKER_CONNECTION_AUTH_LINK_BASE_URL
+        value: "${BROKER_CONNECTION_AUTH_LINK_BASE_URL}"
+      - name: BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER
+        value: "${BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER}"
+      - name: BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME
+        value: "${BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME}"
+      - name: ETRADE_CALLBACK_URL
+        value: "${ETRADE_CALLBACK_URL}"
+      - name: ETRADE_TOKEN_STORE_CONTAINER
+        value: "${ETRADE_TOKEN_STORE_CONTAINER}"
+      - name: ETRADE_TOKEN_STORE_BLOB_NAME
+        value: "${ETRADE_TOKEN_STORE_BLOB_NAME}"
+      - name: ETRADE_TIMEOUT_SECONDS
+        value: "${ETRADE_TIMEOUT_SECONDS}"
+      - name: ETRADE_READ_RETRY_ATTEMPTS
+        value: "${ETRADE_READ_RETRY_ATTEMPTS}"
+      - name: ETRADE_READ_RETRY_BASE_DELAY_SECONDS
+        value: "${ETRADE_READ_RETRY_BASE_DELAY_SECONDS}"
+      - name: ETRADE_PENDING_AUTH_TTL_SECONDS
+        value: "${ETRADE_PENDING_AUTH_TTL_SECONDS}"
+      - name: ETRADE_IDLE_RENEW_SECONDS
+        value: "${ETRADE_IDLE_RENEW_SECONDS}"
+      - name: ETRADE_SESSION_EXPIRY_GUARD_SECONDS
+        value: "${ETRADE_SESSION_EXPIRY_GUARD_SECONDS}"
+      - name: ETRADE_SANDBOX_CONSUMER_KEY
+        secretRef: etrade-sandbox-consumer-key
+      - name: ETRADE_SANDBOX_CONSUMER_SECRET
+        secretRef: etrade-sandbox-consumer-secret
+      - name: ETRADE_LIVE_CONSUMER_KEY
+        secretRef: etrade-live-consumer-key
+      - name: ETRADE_LIVE_CONSUMER_SECRET
+        secretRef: etrade-live-consumer-secret
       - name: SCHWAB_APP_CALLBACK_URL
         value: "${SCHWAB_APP_CALLBACK_URL}"
       - name: SCHWAB_TIMEOUT_SECONDS

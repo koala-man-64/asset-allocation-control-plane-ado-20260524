@@ -364,6 +364,21 @@ class ETradeGateway:
             response["callback_url"] = self._settings.callback_url
         return response
 
+    def get_pending_connect(self, *, environment: str) -> dict[str, Any] | None:
+        env = _normalize_environment(environment)
+        pending = self._pending_state(env, now=_utc_now())
+        if pending is None:
+            return None
+        response = {
+            "environment": env,
+            "authorize_url": pending.authorize_url,
+            "callback_confirmed": pending.callback_confirmed,
+            "request_token_expires_at": _isoformat_or_none(pending.expires_at),
+        }
+        if self._settings.callback_url:
+            response["callback_url"] = self._settings.callback_url
+        return response
+
     def complete_connect(self, *, environment: str, verifier: str) -> dict[str, Any]:
         env = _normalize_environment(environment)
         verifier_value = str(verifier or "").strip()

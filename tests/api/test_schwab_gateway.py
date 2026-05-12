@@ -130,6 +130,12 @@ class _FakeTokenStore:
         return _LockedStore(self)
 
 
+class _ConsumeMissRepository(InMemorySchwabPendingAuthorizationRepository):
+    def consume(self, *, state: str, now: datetime):
+        del state, now
+        return None
+
+
 def _stored_tokens(
     access: str = "access-token",
     refresh: str = "refresh-token",
@@ -173,8 +179,12 @@ def test_start_and_complete_connect_validates_pending_state() -> None:
     )
 
     start = gateway.start_connect(subject="user-123")
+    pending = gateway.get_pending_connect()
 
     assert start["authorize_url"] == "https://schwab.example/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fcallback.example"
+    assert pending is not None
+    assert pending["authorize_url"] == start["authorize_url"]
+    assert pending["state"] == start["state"]
     complete = gateway.complete_connect(code="auth-code", state=start["state"], subject="user-123")
     assert complete["connected"] is True
     assert complete["has_refresh_token"] is True
@@ -224,6 +234,25 @@ def test_complete_connect_rejects_missing_pending_state() -> None:
 
     with pytest.raises(SchwabGatewayValidationError, match="active Schwab authorization request"):
         gateway.complete_connect(code="auth-code", state="missing-state", subject="user-123")
+
+
+def test_complete_connect_does_not_exchange_code_when_pending_consume_loses_race() -> None:
+    client = _FakeSchwabClient()
+    token_store = _FakeTokenStore()
+    pending_authorizations = _ConsumeMissRepository()
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=token_store,
+        pending_authorizations=pending_authorizations,
+    )
+    start = gateway.start_connect(subject="user-123")
+
+    with pytest.raises(SchwabGatewayValidationError, match="active Schwab authorization request"):
+        gateway.complete_connect(code="auth-code", state=start["state"], subject="user-123")
+
+    assert ("exchange_authorization_code", "auth-code") not in client.calls
+    assert token_store.stored is None
 
 
 def test_read_retries_once_after_auth_failure_when_refresh_token_exists() -> None:

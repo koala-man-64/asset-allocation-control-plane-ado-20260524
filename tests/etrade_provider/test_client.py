@@ -79,7 +79,7 @@ def test_fetch_request_token_denied_maps_to_broker_auth_error(monkeypatch: pytes
     assert exc_info.value.status_code == 401
 
 
-def test_fetch_request_token_always_uses_oob_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fetch_request_token_uses_configured_callback(monkeypatch: pytest.MonkeyPatch) -> None:
     client = ETradeClient(_config(), timeout_seconds=1.0, read_retry_attempts=2, read_retry_base_delay_seconds=0.0)
     captured: dict[str, Any] = {}
 
@@ -99,6 +99,31 @@ def test_fetch_request_token_always_uses_oob_callback(monkeypatch: pytest.Monkey
     monkeypatch.setattr(client, "_oauth_session", _oauth_session)
 
     payload = client.fetch_request_token(callback_uri="https://example.com/callback")
+
+    assert payload["oauth_token"] == "request-token"
+    assert captured["callback_uri"] == "https://example.com/callback"
+
+
+def test_fetch_request_token_defaults_to_oob_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = ETradeClient(_config(), timeout_seconds=1.0, read_retry_attempts=2, read_retry_base_delay_seconds=0.0)
+    captured: dict[str, Any] = {}
+
+    class _FakeSession:
+        def fetch_request_token(self, *args, **kwargs):
+            del args, kwargs
+            return {
+                "oauth_token": "request-token",
+                "oauth_token_secret": "request-secret",
+                "oauth_callback_confirmed": "true",
+            }
+
+    def _oauth_session(**kwargs):
+        captured.update(kwargs)
+        return _FakeSession()
+
+    monkeypatch.setattr(client, "_oauth_session", _oauth_session)
+
+    payload = client.fetch_request_token()
 
     assert payload["oauth_token"] == "request-token"
     assert captured["callback_uri"] == "oob"

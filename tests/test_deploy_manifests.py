@@ -41,7 +41,12 @@ def test_api_manifests_pin_single_always_on_replica() -> None:
 def test_deploy_root_contains_only_api_yaml_manifests() -> None:
     repo_root = _repo_root()
     manifest_names = {path.name for path in (repo_root / "deploy").glob("*.yaml")}
-    assert manifest_names == {"app_api.yaml", "app_api_public.yaml", "app_oauth_callback.yaml"}
+    assert manifest_names == {
+        "app_api.yaml",
+        "app_api_public.yaml",
+        "app_broker_connection_maintainer.yaml",
+        "app_oauth_callback.yaml",
+    }
 
 
 def test_api_manifests_include_ai_relay_secret_and_env_surface() -> None:
@@ -237,6 +242,17 @@ def test_oauth_callback_manifest_is_the_only_intentional_external_callback_surfa
     env_names = {entry["name"] for entry in container["env"]}
     assert {
         "POSTGRES_DSN",
+        "API_PUBLIC_BASE_URL",
+        "BROKER_CONNECTION_AUTH_LINK_BASE_URL",
+        "BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER",
+        "BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME",
+        "ETRADE_CALLBACK_URL",
+        "ETRADE_TOKEN_STORE_CONTAINER",
+        "ETRADE_TOKEN_STORE_BLOB_NAME",
+        "ETRADE_SANDBOX_CONSUMER_KEY",
+        "ETRADE_SANDBOX_CONSUMER_SECRET",
+        "ETRADE_LIVE_CONSUMER_KEY",
+        "ETRADE_LIVE_CONSUMER_SECRET",
         "SCHWAB_APP_CALLBACK_URL",
         "SCHWAB_PENDING_AUTH_TTL_SECONDS",
         "SCHWAB_TOKEN_STORE_CONTAINER",
@@ -248,4 +264,58 @@ def test_oauth_callback_manifest_is_the_only_intentional_external_callback_surfa
     } <= env_names
     assert "API_OIDC_ISSUER" not in env_names
     assert "GMAIL_APP_PASSWORD" not in env_names
+    assert "ETRADE_ENABLED" not in env_names
     assert "SCHWAB_ENABLED" not in env_names
+
+
+def test_broker_connection_maintainer_manifest_has_no_ingress_and_uses_worker_command() -> None:
+    repo_root = _repo_root()
+    doc = _load_yaml(repo_root / "deploy" / "app_broker_connection_maintainer.yaml")
+
+    assert doc["name"] == "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"
+    assert "ingress" not in doc["properties"]["configuration"]
+    assert doc["properties"]["template"]["scale"] == {"minReplicas": 1, "maxReplicas": 1}
+
+    container = doc["properties"]["template"]["containers"][0]
+    assert container["name"] == "asset-allocation-broker-connection-maintainer"
+    assert container["command"] == ["python", "-m", "scripts.ops.broker_connection_maintainer"]
+    env_names = {entry["name"] for entry in container["env"]}
+    assert {
+        "POSTGRES_DSN",
+        "AZURE_STORAGE_ACCOUNT_NAME",
+        "AZURE_CLIENT_ID",
+        "API_PUBLIC_BASE_URL",
+        "BROKER_CONNECTION_AUTH_LINK_BASE_URL",
+        "BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS",
+        "BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS",
+        "BROKER_CONNECTION_MAINTAINER_BATCH_SIZE",
+        "BROKER_CONNECTION_NOTIFY_TO",
+        "BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER",
+        "BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME",
+        "ETRADE_CALLBACK_URL",
+        "ETRADE_TOKEN_STORE_CONTAINER",
+        "ETRADE_TOKEN_STORE_BLOB_NAME",
+        "ETRADE_SANDBOX_CONSUMER_KEY",
+        "ETRADE_SANDBOX_CONSUMER_SECRET",
+        "ETRADE_LIVE_CONSUMER_KEY",
+        "ETRADE_LIVE_CONSUMER_SECRET",
+        "SCHWAB_APP_CALLBACK_URL",
+        "SCHWAB_TOKEN_STORE_CONTAINER",
+        "SCHWAB_TOKEN_STORE_BLOB_NAME",
+        "SCHWAB_CLIENT_ID",
+        "SCHWAB_CLIENT_SECRET",
+        "ALPACA_PAPER_API_KEY_ID",
+        "ALPACA_PAPER_SECRET_KEY",
+        "ALPACA_LIVE_API_KEY_ID",
+        "ALPACA_LIVE_SECRET_KEY",
+        "KALSHI_DEMO_API_KEY_ID",
+        "KALSHI_DEMO_PRIVATE_KEY_PEM",
+        "KALSHI_LIVE_API_KEY_ID",
+        "KALSHI_LIVE_PRIVATE_KEY_PEM",
+        "NOTIFICATIONS_DELIVERY_PROVIDER",
+        "NOTIFICATIONS_ACS_CONNECTION_STRING",
+        "NOTIFICATIONS_ACS_EMAIL_SENDER",
+    } <= env_names
+    assert "ETRADE_ENABLED" not in env_names
+    assert "SCHWAB_ENABLED" not in env_names
+    assert "BROKER_CONNECTION_MAINTAINER_ENABLED" not in env_names

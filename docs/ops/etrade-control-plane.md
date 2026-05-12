@@ -46,13 +46,13 @@ E*TRADE does not self-serve callback registration. Per the official developer gu
 - your consumer key
 - the callback URL you want associated with that key
 
-Production API origin:
+Production public callback origin:
 
-- `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`
+- `https://{asset-allocation-oauth-callback-fqdn}`
 
 Register this exact callback URL for both sandbox and live keys unless a separate approved E*TRADE app requires a different key-specific URL:
 
-- `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/etrade/connect/callback`
+- `https://{asset-allocation-oauth-callback-fqdn}/api/providers/etrade/connect/callback`
 
 Official references:
 
@@ -60,7 +60,7 @@ Official references:
 - [Get Request Token](https://apisb.etrade.com/docs/api/authorization/request_token.html)
 - [Authorize Application](https://apisb.etrade.com/docs/api/authorization/authorize.html)
 
-Per the E*TRADE request-token doc, the control-plane always requests the token with `oauth_callback=oob`. Callback registration is handled on the E*TRADE side against the consumer key, not by sending the callback URL in the request-token call.
+When `ETRADE_CALLBACK_URL` is set to the public OAuth callback app URL, the control-plane requests the token with that callback URL and requires `oauth_callback_confirmed=true`. Without a callback URL, local break-glass flows fall back to `oauth_callback=oob` and require manual verifier entry. Do not set E*TRADE callback registration to the private API FQDN, a Container App Job, or the break-glass public API URL.
 
 Use separate sandbox and live keys. The same callback path can be used for both because the control-plane matches callbacks by the pending request token.
 
@@ -70,11 +70,19 @@ Credential migration note: the downloaded credential file is source-only for sec
 
 Browser callback flow:
 
-1. `POST /api/providers/etrade/connect/start` with `{"environment":"sandbox"}` or `{"environment":"live"}`
+1. `POST /api/providers/etrade/connect/start` with `{"environment":"sandbox"}` or `{"environment":"live"}`, or let the broker connection maintainer send the operator landing link when reauthorization is required
 2. Open the returned `authorize_url`
 3. Approve the app on E*TRADE
 4. E*TRADE redirects to `GET /api/providers/etrade/connect/callback?oauth_token=...&oauth_verifier=...`
 5. Verify with `GET /api/providers/etrade/session`
+
+Maintainer email flow:
+
+1. The no-ingress broker connection maintainer detects an expired or missing E*TRADE session for a configured account.
+2. It creates a hashed auth request in `BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER` / `BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME`.
+3. It emails a control-plane landing link: `/api/providers/etrade/connect/authorize/{auth_request_id}`.
+4. The landing page redirects to E*TRADE only after the operator clicks Continue.
+5. The public OAuth callback app completes the verifier callback and stores the resulting access-token session in the E*TRADE token blob.
 
 Manual verifier fallback:
 

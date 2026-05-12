@@ -160,7 +160,7 @@ GitHub variables:
 2. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`.
 3. If the AI relay should be enabled, fill in `AI_RELAY_API_KEY` manually in `.env.web`, set `AI_RELAY_ENABLED=true`, and keep `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`.
 4. If symbol cleanup enrichment should be enabled, set `SYMBOL_ENRICHMENT_ENABLED=true`. Keep AI relay enabled and keyed first. Only `symbol-cleanup-job` is authorized to call the internal symbol enrichment routes.
-5. For broker callback configuration, use production API origin `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io`; register E*TRADE callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/etrade/connect/callback` and Schwab callback `https://asset-allocation-api.braveground-4b8beb5c.eastus.azurecontainerapps.io/api/providers/schwab/connect/callback`.
+5. For broker callback configuration, use the public OAuth callback app origin, not the internal API origin. Register E*TRADE callback `https://<oauth-callback-host>/api/providers/etrade/connect/callback` and Schwab callback `https://<oauth-callback-host>/api/providers/schwab/connect/callback`; set `BROKER_CONNECTION_AUTH_LINK_BASE_URL`, `ETRADE_CALLBACK_URL`, and `SCHWAB_APP_CALLBACK_URL` to that callback app origin/path set. Keep `asset-allocation-api` private.
 6. For broker credential migration, treat the downloaded credential file as source-only material for GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 7. Run `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`.
 8. Validate release prerequisites when preparing to ship:
