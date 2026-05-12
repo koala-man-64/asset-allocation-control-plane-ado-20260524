@@ -233,7 +233,8 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert '--output "${rendered_manifest_path}"' in text
     assert "--output artifacts/deploy-support/app_api.rendered.yaml" not in text
     assert "az containerapp update \\" in text
-    assert '--yaml "${rendered_manifest_path}"' in text
+    assert 'deploy_containerapp_from_yaml "${API_APP_NAME}" "${rendered_manifest_path}" false' in text
+    assert '--yaml "${manifest_path}"' in text
     assert "--yaml artifacts/deploy-support/app_api.rendered.yaml" not in text
     assert 'test "${actual_image}" = "${IMAGE_DIGEST}"' in text
     assert 'properties.latestRevisionName' in text
@@ -246,6 +247,12 @@ def test_deploy_workflow_requires_manifest_run_or_guarded_rollback() -> None:
     assert 'curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/healthz"' in text
     assert 'curl --fail --retry 18 --retry-delay 10 "https://${fqdn}/readyz"' in text
     assert "Skipping external endpoint smoke for private ingress" in text
+    assert 'if [ "${ENABLE_PUBLIC_OAUTH_CALLBACK}" = "true" ]; then' in text
+    assert '--template "${OAUTH_CALLBACK_DEPLOY_MANIFEST}"' in text
+    assert 'deploy_containerapp_from_yaml "${OAUTH_CALLBACK_APP_NAME}" "${rendered_oauth_callback_manifest_path}" true' in text
+    assert 'test "${oauth_callback_ingress_external}" = "true"' in text
+    assert 'test "${oauth_callback_allow_insecure}" = "false"' in text
+    assert 'test "${oauth_callback_target_port}" = "8000"' in text
     assert 'Path("artifacts/deploy-support/deploy-provenance.json").write_text' in text
     assert "python scripts/azure-devops/assert_clean_artifacts.py artifacts/deploy-support" in text
     assert "- publish: artifacts/deploy-support" in text

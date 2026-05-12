@@ -128,3 +128,17 @@ Alpaca defaults to a `SPY` paper market buy using `notional=1.00`, then sells th
 Kalshi defaults to demo credentials from `KALSHI_DEMO_API_KEY_ID` and `KALSHI_DEMO_PRIVATE_KEY_PEM`. If either is missing and `--non-interactive` is not set, the script prompts locally without echoing input. It selects an open demo market with liquidity and a yes/no ask at or below `$0.10`, buys one contract, monitors provider metrics, and closes with a reduce-only sell.
 
 Output is newline-delimited JSON evidence with masked account identifiers, timestamps, order ids, sampled metric names/values, and final close status. Do not paste credentials or private keys into Azure Boards comments.
+
+## Schwab Account-Data Smoke Script
+
+`schwab_account_data_smoke.py` is a non-trading Schwab diagnostic. It loads the same repo/operator env files as the
+broker balance smoke, reports redacted session state, and calls only account-data read paths: account numbers,
+accounts, balance, positions, orders, transactions, and user preference. It never calls Schwab preview, place,
+replace, or cancel routes.
+
+```powershell
+python .\scripts\ops\schwab_account_data_smoke.py --allow-reconnect-required
+```
+
+Use `--create-pending-auth` only when you want a reconnect-required failure to create or reuse a Postgres pending
+authorization row. Without that flag, the script does not create pending OAuth rows.

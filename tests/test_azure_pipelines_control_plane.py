@@ -162,6 +162,9 @@ def test_azure_deploy_sets_optional_manifest_defaults() -> None:
         'export SCHWAB_TOKEN_STORE_CONTAINER="${SCHWAB_TOKEN_STORE_CONTAINER:-schwab-oauth}"',
         'export SCHWAB_TOKEN_STORE_BLOB_NAME="${SCHWAB_TOKEN_STORE_BLOB_NAME:-tokens.json}"',
         'export SCHWAB_REAUTH_NOTIFY_TO="${SCHWAB_REAUTH_NOTIFY_TO:-rdprokes@gmail.com}"',
+        'export OAUTH_CALLBACK_APP_NAME="${OAUTH_CALLBACK_APP_NAME:-asset-allocation-oauth-callback}"',
+        'export OAUTH_CALLBACK_DEPLOY_MANIFEST="${OAUTH_CALLBACK_DEPLOY_MANIFEST:-deploy/app_oauth_callback.yaml}"',
+        'export ENABLE_PUBLIC_OAUTH_CALLBACK="${ENABLE_PUBLIC_OAUTH_CALLBACK:-false}"',
         'export GMAIL_FROM_ADDRESS="${GMAIL_FROM_ADDRESS:-rdprokes@gmail.com}"',
         'export KALSHI_REQUIRED_ROLES="${KALSHI_REQUIRED_ROLES:-}"',
         'export KALSHI_DEMO_BASE_URL="${KALSHI_DEMO_BASE_URL:-https://external-api.demo.kalshi.co/trade-api/v2}"',
@@ -175,6 +178,26 @@ def test_azure_deploy_sets_optional_manifest_defaults() -> None:
         'export SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS:-}"',
     ):
         assert expected in deploy
+
+
+def test_azure_deploy_can_apply_guarded_public_oauth_callback_manifest() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    assert "deploy_containerapp_from_yaml()" in deploy
+    assert 'deploy_containerapp_from_yaml "${API_APP_NAME}" "${rendered_manifest_path}" false' in deploy
+    assert 'if [ "${ENABLE_PUBLIC_OAUTH_CALLBACK}" = "true" ]; then' in deploy
+    assert 'rendered_oauth_callback_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/app_oauth_callback.rendered.yaml"' in deploy
+    assert '--template "${OAUTH_CALLBACK_DEPLOY_MANIFEST}"' in deploy
+    assert 'deploy_containerapp_from_yaml "${OAUTH_CALLBACK_APP_NAME}" "${rendered_oauth_callback_manifest_path}" true' in deploy
+    assert 'test "${oauth_callback_actual_image}" = "${IMAGE_DIGEST}"' in deploy
+    assert 'test "${oauth_callback_ready_revision_image}" = "${IMAGE_DIGEST}"' in deploy
+    assert 'test "${oauth_callback_ingress_external}" = "true"' in deploy
+    assert 'test "${oauth_callback_allow_insecure}" = "false"' in deploy
+    assert 'test "${oauth_callback_target_port}" = "8000"' in deploy
+    assert 'curl --fail --retry 18 --retry-delay 10 "https://${oauth_callback_fqdn}/healthz"' in deploy
+    assert 'curl --fail --retry 18 --retry-delay 10 "https://${oauth_callback_fqdn}/readyz"' in deploy
+    assert '"oauth_callback_enabled": os.environ["DEPLOY_OAUTH_CALLBACK_ENABLED"] == "true"' in deploy
+    assert '"oauth_callback_fqdn": os.environ.get("DEPLOY_OAUTH_CALLBACK_FQDN") or ""' in deploy
 
 
 def test_azure_security_pins_and_verifies_pip_audit() -> None:

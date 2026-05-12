@@ -114,6 +114,9 @@ stages:
                       export SCHWAB_TOKEN_STORE_CONTAINER="${SCHWAB_TOKEN_STORE_CONTAINER:-schwab-oauth}"
                       export SCHWAB_TOKEN_STORE_BLOB_NAME="${SCHWAB_TOKEN_STORE_BLOB_NAME:-tokens.json}"
                       export SCHWAB_REAUTH_NOTIFY_TO="${SCHWAB_REAUTH_NOTIFY_TO:-rdprokes@gmail.com}"
+                      export OAUTH_CALLBACK_APP_NAME="${OAUTH_CALLBACK_APP_NAME:-asset-allocation-oauth-callback}"
+                      export OAUTH_CALLBACK_DEPLOY_MANIFEST="${OAUTH_CALLBACK_DEPLOY_MANIFEST:-deploy/app_oauth_callback.yaml}"
+                      export ENABLE_PUBLIC_OAUTH_CALLBACK="${ENABLE_PUBLIC_OAUTH_CALLBACK:-false}"
                       export GMAIL_FROM_ADDRESS="${GMAIL_FROM_ADDRESS:-rdprokes@gmail.com}"
                       export BROKER_CONNECTION_MAINTAINER_APP_NAME="${BROKER_CONNECTION_MAINTAINER_APP_NAME:-asset-allocation-broker-connection-maintainer}"
                       export ui_public_origin=""
@@ -156,36 +159,64 @@ stages:
                         echo "Unsupported API_AUTH_SESSION_MODE=${API_AUTH_SESSION_MODE}. Expected bearer." >&2
                         exit 1
                       fi
+                      deploy_containerapp_from_yaml() {
+                        local app_name="$1"
+                        local manifest_path="$2"
+                        local allow_create="$3"
+                        local existing_name
+                        existing_name="$(az containerapp show --name "${app_name}" --resource-group "${RESOURCE_GROUP}" --query name -o tsv 2>/dev/null || true)"
+                        if [ -z "${existing_name}" ]; then
+                          if [ "${allow_create}" != "true" ]; then
+                            echo "Container App ${app_name} was not found in ${RESOURCE_GROUP}; refusing to create it from deploy-prod.yml." >&2
+                            exit 1
+                          fi
+                          az containerapp create \
+                            --name "${app_name}" \
+                            --resource-group "${RESOURCE_GROUP}" \
+                            --yaml "${manifest_path}"
+                        else
+                          az containerapp update \
+                            --name "${app_name}" \
+                            --resource-group "${RESOURCE_GROUP}" \
+                            --yaml "${manifest_path}"
+                        fi
+                      }
+                      wait_for_containerapp_revision() {
+                        local app_name="$1"
+                        local latest_revision
+                        local latest_ready_revision
+                        latest_revision="$(az containerapp show --name "${app_name}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestRevisionName" -o tsv)"
+                        : "${latest_revision:?Failed to resolve latest Container App revision for ${app_name}.}"
+                        for attempt in $(seq 1 36); do
+                          latest_ready_revision="$(az containerapp show --name "${app_name}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestReadyRevisionName" -o tsv)"
+                          if [ "${latest_ready_revision}" = "${latest_revision}" ]; then
+                            break
+                          fi
+                          echo "Waiting for ACA app ${app_name} revision ${latest_revision} to become ready (attempt ${attempt}/36); latestReadyRevisionName=${latest_ready_revision:-<none>}." >&2
+                          sleep 10
+                        done
+                        if [ "${latest_ready_revision:-}" != "${latest_revision}" ]; then
+                          echo "ACA app ${app_name} revision ${latest_revision} did not become latestReadyRevisionName after 360 seconds; current latestReadyRevisionName=${latest_ready_revision:-<none>}." >&2
+                          az containerapp revision list \
+                            --name "${app_name}" \
+                            --resource-group "${RESOURCE_GROUP}" \
+                            --query "[].{name:name,active:properties.active,health:properties.healthState,provisioning:properties.provisioningState,replicas:properties.replicas,traffic:properties.trafficWeight,image:properties.template.containers[0].image}" \
+                            -o table >&2
+                          exit 1
+                        fi
+                        printf '%s\t%s\n' "${latest_revision}" "${latest_ready_revision}"
+                      }
                       rendered_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/app_api.rendered.yaml"
                       mkdir -p "$(dirname "${rendered_manifest_path}")"
                       python scripts/automation/render_control_plane_manifest.py \
                         --template deploy/app_api.yaml \
                         --output "${rendered_manifest_path}"
-                      az containerapp update \
-                        --name "${API_APP_NAME}" \
-                        --resource-group "${RESOURCE_GROUP}" \
-                        --yaml "${rendered_manifest_path}"
+                      deploy_containerapp_from_yaml "${API_APP_NAME}" "${rendered_manifest_path}" false
                       actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
                       test "${actual_image}" = "${IMAGE_DIGEST}"
-                      latest_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestRevisionName" -o tsv)"
-                      : "${latest_revision:?Failed to resolve latest Container App revision.}"
-                      for attempt in $(seq 1 36); do
-                        latest_ready_revision="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.latestReadyRevisionName" -o tsv)"
-                        if [ "${latest_ready_revision}" = "${latest_revision}" ]; then
-                          break
-                        fi
-                        echo "Waiting for ACA revision ${latest_revision} to become ready (attempt ${attempt}/36); latestReadyRevisionName=${latest_ready_revision:-<none>}." >&2
-                        sleep 10
-                      done
-                      if [ "${latest_ready_revision:-}" != "${latest_revision}" ]; then
-                        echo "ACA revision ${latest_revision} did not become latestReadyRevisionName after 360 seconds; current latestReadyRevisionName=${latest_ready_revision:-<none>}." >&2
-                        az containerapp revision list \
-                          --name "${API_APP_NAME}" \
-                          --resource-group "${RESOURCE_GROUP}" \
-                          --query "[].{name:name,active:properties.active,health:properties.healthState,provisioning:properties.provisioningState,replicas:properties.replicas,traffic:properties.trafficWeight,image:properties.template.containers[0].image}" \
-                          -o table >&2
-                        exit 1
-                      fi
+                      api_revision_pair="$(wait_for_containerapp_revision "${API_APP_NAME}")"
+                      latest_revision="$(printf '%s' "${api_revision_pair}" | cut -f1)"
+                      latest_ready_revision="$(printf '%s' "${api_revision_pair}" | cut -f2)"
                       ready_revision_image="$(az containerapp revision show \
                         --name "${API_APP_NAME}" \
                         --resource-group "${RESOURCE_GROUP}" \
@@ -234,6 +265,62 @@ stages:
                         echo "Broker connection maintainer must not expose ingress; found ${broker_maintainer_ingress}." >&2
                         exit 1
                       fi
+                      oauth_callback_enabled="false"
+                      oauth_callback_previous_image=""
+                      oauth_callback_actual_image=""
+                      oauth_callback_ready_revision_image=""
+                      oauth_callback_latest_revision=""
+                      oauth_callback_latest_ready_revision=""
+                      oauth_callback_revision_health_state=""
+                      oauth_callback_ingress_external=""
+                      oauth_callback_allow_insecure=""
+                      oauth_callback_target_port=""
+                      oauth_callback_fqdn=""
+                      if [ "${ENABLE_PUBLIC_OAUTH_CALLBACK}" = "true" ]; then
+                        : "${OAUTH_CALLBACK_APP_NAME:?Set OAUTH_CALLBACK_APP_NAME.}"
+                        : "${OAUTH_CALLBACK_DEPLOY_MANIFEST:?Set OAUTH_CALLBACK_DEPLOY_MANIFEST.}"
+                        oauth_callback_enabled="true"
+                        oauth_callback_previous_image="$(az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)"
+                        rendered_oauth_callback_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/app_oauth_callback.rendered.yaml"
+                        python scripts/automation/render_control_plane_manifest.py \
+                          --template "${OAUTH_CALLBACK_DEPLOY_MANIFEST}" \
+                          --output "${rendered_oauth_callback_manifest_path}"
+                        deploy_containerapp_from_yaml "${OAUTH_CALLBACK_APP_NAME}" "${rendered_oauth_callback_manifest_path}" true
+                        oauth_callback_actual_image="$(az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
+                        test "${oauth_callback_actual_image}" = "${IMAGE_DIGEST}"
+                        oauth_callback_revision_pair="$(wait_for_containerapp_revision "${OAUTH_CALLBACK_APP_NAME}")"
+                        oauth_callback_latest_revision="$(printf '%s' "${oauth_callback_revision_pair}" | cut -f1)"
+                        oauth_callback_latest_ready_revision="$(printf '%s' "${oauth_callback_revision_pair}" | cut -f2)"
+                        oauth_callback_ready_revision_image="$(az containerapp revision show \
+                          --name "${OAUTH_CALLBACK_APP_NAME}" \
+                          --resource-group "${RESOURCE_GROUP}" \
+                          --revision "${oauth_callback_latest_revision}" \
+                          --query "properties.template.containers[0].image" \
+                          -o tsv)"
+                        test "${oauth_callback_ready_revision_image}" = "${IMAGE_DIGEST}"
+                        oauth_callback_revision_health_state="$(az containerapp revision show \
+                          --name "${OAUTH_CALLBACK_APP_NAME}" \
+                          --resource-group "${RESOURCE_GROUP}" \
+                          --revision "${oauth_callback_latest_revision}" \
+                          --query "properties.healthState" \
+                          -o tsv)"
+                        if [ "${oauth_callback_revision_health_state}" != "Healthy" ]; then
+                          echo "OAuth callback ACA revision ${oauth_callback_latest_revision} is ready but healthState=${oauth_callback_revision_health_state:-<none>}; expected Healthy." >&2
+                          exit 1
+                        fi
+                        oauth_callback_ingress_external="$(az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.external" -o tsv)"
+                        oauth_callback_allow_insecure="$(az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.allowInsecure" -o tsv)"
+                        oauth_callback_target_port="$(az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.targetPort" -o tsv)"
+                        oauth_callback_fqdn="$(az containerapp show --name "${OAUTH_CALLBACK_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress.fqdn" -o tsv)"
+                        test "${oauth_callback_ingress_external}" = "true"
+                        test "${oauth_callback_allow_insecure}" = "false"
+                        test "${oauth_callback_target_port}" = "8000"
+                        curl --fail --retry 18 --retry-delay 10 "https://${oauth_callback_fqdn}/healthz"
+                        curl --fail --retry 18 --retry-delay 10 "https://${oauth_callback_fqdn}/readyz"
+                      elif [ "${ENABLE_PUBLIC_OAUTH_CALLBACK}" != "false" ]; then
+                        echo "ENABLE_PUBLIC_OAUTH_CALLBACK must be true or false; got ${ENABLE_PUBLIC_OAUTH_CALLBACK}." >&2
+                        exit 1
+                      fi
                       export DEPLOY_PREVIOUS_IMAGE="${previous_image}"
                       export DEPLOY_ACTUAL_IMAGE="${actual_image}"
                       export DEPLOY_READY_REVISION_IMAGE="${ready_revision_image}"
@@ -245,6 +332,18 @@ stages:
                       export DEPLOY_SMOKE_MODE="${smoke_mode}"
                       export DEPLOY_BROKER_MAINTAINER_IMAGE="${broker_maintainer_image}"
                       export DEPLOY_BROKER_MAINTAINER_INGRESS="${broker_maintainer_ingress}"
+                      export DEPLOY_OAUTH_CALLBACK_ENABLED="${oauth_callback_enabled}"
+                      export DEPLOY_OAUTH_CALLBACK_APP_NAME="${OAUTH_CALLBACK_APP_NAME}"
+                      export DEPLOY_OAUTH_CALLBACK_PREVIOUS_IMAGE="${oauth_callback_previous_image}"
+                      export DEPLOY_OAUTH_CALLBACK_ACTUAL_IMAGE="${oauth_callback_actual_image}"
+                      export DEPLOY_OAUTH_CALLBACK_READY_REVISION_IMAGE="${oauth_callback_ready_revision_image}"
+                      export DEPLOY_OAUTH_CALLBACK_LATEST_REVISION="${oauth_callback_latest_revision}"
+                      export DEPLOY_OAUTH_CALLBACK_LATEST_READY_REVISION="${oauth_callback_latest_ready_revision}"
+                      export DEPLOY_OAUTH_CALLBACK_REVISION_HEALTH_STATE="${oauth_callback_revision_health_state}"
+                      export DEPLOY_OAUTH_CALLBACK_INGRESS_EXTERNAL="${oauth_callback_ingress_external}"
+                      export DEPLOY_OAUTH_CALLBACK_ALLOW_INSECURE="${oauth_callback_allow_insecure}"
+                      export DEPLOY_OAUTH_CALLBACK_TARGET_PORT="${oauth_callback_target_port}"
+                      export DEPLOY_OAUTH_CALLBACK_FQDN="${oauth_callback_fqdn}"
                       python - <<'PY'
                       import json
                       import os
@@ -267,6 +366,18 @@ stages:
                           "smoke_mode": os.environ["DEPLOY_SMOKE_MODE"],
                           "broker_maintainer_image": os.environ["DEPLOY_BROKER_MAINTAINER_IMAGE"],
                           "broker_maintainer_ingress": os.environ["DEPLOY_BROKER_MAINTAINER_INGRESS"],
+                          "oauth_callback_enabled": os.environ["DEPLOY_OAUTH_CALLBACK_ENABLED"] == "true",
+                          "oauth_callback_app_name": os.environ.get("DEPLOY_OAUTH_CALLBACK_APP_NAME") or "",
+                          "oauth_callback_previous_image": os.environ.get("DEPLOY_OAUTH_CALLBACK_PREVIOUS_IMAGE") or "",
+                          "oauth_callback_actual_image": os.environ.get("DEPLOY_OAUTH_CALLBACK_ACTUAL_IMAGE") or "",
+                          "oauth_callback_ready_revision_image": os.environ.get("DEPLOY_OAUTH_CALLBACK_READY_REVISION_IMAGE") or "",
+                          "oauth_callback_latest_revision": os.environ.get("DEPLOY_OAUTH_CALLBACK_LATEST_REVISION") or "",
+                          "oauth_callback_latest_ready_revision": os.environ.get("DEPLOY_OAUTH_CALLBACK_LATEST_READY_REVISION") or "",
+                          "oauth_callback_revision_health_state": os.environ.get("DEPLOY_OAUTH_CALLBACK_REVISION_HEALTH_STATE") or "",
+                          "oauth_callback_ingress_external": os.environ.get("DEPLOY_OAUTH_CALLBACK_INGRESS_EXTERNAL") or "",
+                          "oauth_callback_allow_insecure": os.environ.get("DEPLOY_OAUTH_CALLBACK_ALLOW_INSECURE") or "",
+                          "oauth_callback_target_port": os.environ.get("DEPLOY_OAUTH_CALLBACK_TARGET_PORT") or "",
+                          "oauth_callback_fqdn": os.environ.get("DEPLOY_OAUTH_CALLBACK_FQDN") or "",
                       }
                       Path("artifacts/deploy-support/deploy-provenance.json").write_text(
                           json.dumps(payload, indent=2) + "\n",

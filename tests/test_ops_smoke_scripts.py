@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from io import StringIO
+
+from scripts.ops.schwab_account_data_smoke import EXIT_OK, EXIT_RECONNECT_REQUIRED, run_account_data_smoke
 
 
 def _repo_root() -> Path:
@@ -65,3 +68,111 @@ def test_ops_readme_documents_demo_trading_lifecycle_smoke() -> None:
     assert "Alpaca `paper`" in text
     assert "Kalshi `demo`" in text
     assert "reduce-only sell" in text
+
+
+class FakeSchwabReadGateway:
+    def __init__(self, *, connected: bool = True) -> None:
+        self.connected = connected
+        self.calls: list[str] = []
+
+    def get_session_state(self):
+        self.calls.append("session")
+        return {
+            "configured": True,
+            "connected": self.connected,
+            "pending_connect": False,
+            "has_access_token": self.connected,
+            "has_refresh_token": self.connected,
+        }
+
+    def get_account_numbers(self, *, subject):
+        self.calls.append(f"account_numbers:{subject}")
+        return [{"accountNumber": "123456789", "hashValue": "hash-123456789"}]
+
+    def get_accounts(self, *, subject, fields=None):
+        self.calls.append(f"accounts:{subject}:{fields}")
+        return [{"securitiesAccount": {"accountNumber": "123456789"}}]
+
+    def get_balance(self, *, account_number, subject):
+        self.calls.append(f"balance:{account_number}:{subject}")
+        return {"currentBalances": {"cashBalance": "100"}}
+
+    def get_positions(self, *, account_number, subject):
+        self.calls.append(f"positions:{account_number}:{subject}")
+        return {"securitiesAccount": {"positions": [{"symbol": "MSFT"}]}}
+
+    def list_orders(
+        self,
+        *,
+        subject,
+        account_number=None,
+        max_results=None,
+        from_entered_time=None,
+        to_entered_time=None,
+        status=None,
+    ):
+        self.calls.append(f"orders:{account_number}:{subject}:{max_results}:{status}")
+        return [{"orderId": "order-1", "status": "WORKING"}]
+
+    def list_transactions(
+        self,
+        *,
+        account_number,
+        subject,
+        start_date=None,
+        end_date=None,
+        types=None,
+        symbol=None,
+    ):
+        self.calls.append(f"transactions:{account_number}:{subject}:{bool(start_date)}:{bool(end_date)}")
+        return [{"activityId": "activity-1"}]
+
+    def get_user_preference(self, *, subject):
+        self.calls.append(f"user_preference:{subject}")
+        return {"streamerInfo": []}
+
+
+def test_schwab_account_data_smoke_uses_read_paths_only() -> None:
+    gateway = FakeSchwabReadGateway()
+    output = StringIO()
+
+    result = run_account_data_smoke(
+        gateway,
+        subject="operator",
+        account_limit=1,
+        history_days=7,
+        order_status="WORKING",
+        output=output,
+    )
+
+    assert result == EXIT_OK
+    assert gateway.calls == [
+        "session",
+        "account_numbers:operator",
+        "accounts:operator:positions",
+        "balance:hash-123456789:operator",
+        "positions:hash-123456789:operator",
+        "orders:hash-123456789:operator:10:WORKING",
+        "transactions:hash-123456789:operator:True:True",
+        "user_preference:operator",
+    ]
+    assert "***6789" in output.getvalue()
+    assert "No Schwab preview, place, replace, or cancel calls were executed." in output.getvalue()
+
+
+def test_schwab_account_data_smoke_stops_before_reads_when_reconnect_required() -> None:
+    gateway = FakeSchwabReadGateway(connected=False)
+    output = StringIO()
+
+    result = run_account_data_smoke(
+        gateway,
+        subject="operator",
+        account_limit=1,
+        history_days=7,
+        order_status="WORKING",
+        output=output,
+    )
+
+    assert result == EXIT_RECONNECT_REQUIRED
+    assert gateway.calls == ["session"]
+    assert "reconnect_required" in output.getvalue()
