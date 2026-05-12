@@ -44,12 +44,12 @@ def _origin(value: str | None) -> str | None:
         return None
     parsed = urlparse(raw)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("API_PUBLIC_BASE_URL or BROKER_CONNECTION_AUTH_LINK_BASE_URL must be an absolute http(s) URL.")
+        raise ValueError("BROKER_CONNECTION_AUTH_LINK_BASE_URL must be an absolute http(s) URL.")
     return urlunparse(parsed._replace(path="", params="", query="", fragment="")).rstrip("/")
 
 
-def _api_public_base_url() -> str | None:
-    return _origin(os.environ.get("API_PUBLIC_BASE_URL") or os.environ.get("BROKER_CONNECTION_AUTH_LINK_BASE_URL"))
+def _broker_auth_link_base_url() -> str | None:
+    return _origin(os.environ.get("BROKER_CONNECTION_AUTH_LINK_BASE_URL"))
 
 
 def _build_maintainer() -> tuple[BrokerConnectionMaintainer, int]:
@@ -57,7 +57,7 @@ def _build_maintainer() -> tuple[BrokerConnectionMaintainer, int]:
     if not postgres_dsn:
         raise RuntimeError("POSTGRES_DSN is required for broker connection maintenance account discovery.")
 
-    api_public_base_url = _api_public_base_url()
+    api_public_base_url = _broker_auth_link_base_url()
     api_root_prefix = _normalize_root_prefix(os.environ.get("API_ROOT_PREFIX"))
     etrade_settings = ETradeSettings.from_env(
         api_root_prefix=api_root_prefix,

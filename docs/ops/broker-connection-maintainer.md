@@ -23,7 +23,7 @@ New brokers must add an adapter, settings parser, token-store strategy, callback
 
 ## Public Auth Surface
 
-Only the dedicated OAuth callback Container App should have public ingress.
+Only the UI Container App should be public for broker auth. It proxies `/api/providers/{schwab,etrade}/connect/callback` to the private API and preserves the broker query string. Keep the thin OAuth callback Container App only as a temporary fallback until UI-proxied callbacks are live-validated.
 
 Landing route:
 
@@ -54,7 +54,7 @@ Maintainer state stores email throttle timestamps, last status, last auth reques
 ## Required Environment
 
 - `POSTGRES_DSN`
-- `API_PUBLIC_BASE_URL` or `BROKER_CONNECTION_AUTH_LINK_BASE_URL`
+- `BROKER_CONNECTION_AUTH_LINK_BASE_URL` set to the public UI origin
 - `AZURE_STORAGE_ACCOUNT_NAME`
 - `AZURE_CLIENT_ID`
 - `BROKER_CONNECTION_NOTIFY_TO`

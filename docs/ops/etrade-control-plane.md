@@ -48,11 +48,11 @@ E*TRADE does not self-serve callback registration. Per the official developer gu
 
 Production public callback origin:
 
-- `https://{asset-allocation-oauth-callback-fqdn}`
+- `https://{asset-allocation-ui-fqdn}`
 
 Register this exact callback URL for both sandbox and live keys unless a separate approved E*TRADE app requires a different key-specific URL:
 
-- `https://{asset-allocation-oauth-callback-fqdn}/api/providers/etrade/connect/callback`
+- `https://{asset-allocation-ui-fqdn}/api/providers/etrade/connect/callback`
 
 Official references:
 
@@ -60,7 +60,7 @@ Official references:
 - [Get Request Token](https://apisb.etrade.com/docs/api/authorization/request_token.html)
 - [Authorize Application](https://apisb.etrade.com/docs/api/authorization/authorize.html)
 
-When `ETRADE_CALLBACK_URL` is set to the public OAuth callback app URL, the control-plane requests the token with that callback URL and requires `oauth_callback_confirmed=true`. Without a callback URL, local break-glass flows fall back to `oauth_callback=oob` and require manual verifier entry. Do not set E*TRADE callback registration to the private API FQDN, a Container App Job, or the break-glass public API URL.
+When `ETRADE_CALLBACK_URL` is set to the public UI-host callback URL, the control-plane requests the token with that callback URL and requires `oauth_callback_confirmed=true`. Without a callback URL, local break-glass flows fall back to `oauth_callback=oob` and require manual verifier entry. Do not set E*TRADE callback registration to the private API FQDN, a Container App Job, the thin callback app after UI validation, or the break-glass public API URL.
 
 Use separate sandbox and live keys. The same callback path can be used for both because the control-plane matches callbacks by the pending request token.
 
@@ -82,7 +82,7 @@ Maintainer email flow:
 2. It creates a hashed auth request in `BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER` / `BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME`.
 3. It emails a control-plane landing link: `/api/providers/etrade/connect/authorize/{auth_request_id}`.
 4. The landing page redirects to E*TRADE only after the operator clicks Continue.
-5. The public OAuth callback app completes the verifier callback and stores the resulting access-token session in the E*TRADE token blob.
+5. The public UI host proxies the callback to the private API, which completes the verifier callback and stores the resulting access-token session in the E*TRADE token blob.
 
 Manual verifier fallback:
 
