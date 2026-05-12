@@ -17294,20 +17294,6 @@
         "title": "RegimePublicationReconcileMetadata",
         "type": "object"
       },
-      "ResultsReconcileRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "dryRun": {
-            "title": "Dryrun",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "dryRun"
-        ],
-        "title": "ResultsReconcileRequest",
-        "type": "object"
-      },
       "ResultsReconcileResponse": {
         "additionalProperties": false,
         "properties": {
@@ -34502,16 +34488,6 @@
     "/api/internal/results/reconcile": {
       "post": {
         "operationId": "reconcile_results_api_internal_results_reconcile_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResultsReconcileRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {
@@ -34522,16 +34498,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Reconcile Results",

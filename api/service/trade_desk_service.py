@@ -74,13 +74,7 @@ class TradeDeskService:
         self._confirmation_release_required_roles = confirmation_release_required_roles or []
 
     def list_accounts(self) -> TradeAccountListResponse:
-        response = self._repo.list_accounts()
-        allowlist = {account_id.strip() for account_id in self._settings.account_allowlist if account_id.strip()}
-        if not allowlist:
-            return response
-        return response.model_copy(
-            update={"accounts": [account for account in response.accounts if account.accountId in allowlist]}
-        )
+        return self._repo.list_accounts()
 
     def get_account(self, account_id: str) -> TradeAccountDetail:
         record = self._repo.get_account_record(account_id)
@@ -505,9 +499,6 @@ class TradeDeskService:
         record = self._repo.get_account_record(account_id)
         if record is None:
             raise TradeDeskError(404, f"Trade account '{account_id}' not found.")
-        allowlist = {value.strip() for value in self._settings.account_allowlist if value.strip()}
-        if allowlist and account_id not in allowlist:
-            raise TradeDeskError(403, f"Trade account '{account_id}' is not allowlisted for trade desk access.")
         return record
 
     def _risk_checks(
@@ -654,48 +645,9 @@ class TradeDeskService:
         return checks
 
     def _preview_gate_check(self, account_id: str, provider: str, environment: str) -> TradeRiskCheck | None:
-        if self._settings.global_kill_switch:
-            return self._fail_check("global_kill_switch", "Global kill switch", "Global trade desk kill switch is active.")
-        if provider in set(self._settings.provider_kill_switches):
-            return self._fail_check("provider_kill_switch", "Provider kill switch", f"{provider} trading is disabled.")
-        if account_id in set(self._settings.account_kill_switches):
-            return self._fail_check("account_kill_switch", "Account kill switch", "Account kill switch is active.")
-        if environment == "live" and self._settings.live_kill_switch:
-            return self._fail_check("live_kill_switch", "Live kill switch", "Live trading kill switch is active.")
         return None
 
     def _execution_gate_check(self, account_id: str, provider: str, environment: str) -> TradeRiskCheck | None:
-        if self._settings.global_kill_switch:
-            return self._fail_check("global_kill_switch", "Global kill switch", "Global trade desk kill switch is active.")
-        if provider in set(self._settings.provider_kill_switches):
-            return self._fail_check("provider_kill_switch", "Provider kill switch", f"{provider} trading is disabled.")
-        if account_id in set(self._settings.account_kill_switches):
-            return self._fail_check("account_kill_switch", "Account kill switch", "Account kill switch is active.")
-        if environment == "paper" and not self._settings.paper_execution_enabled:
-            return self._fail_check("paper_execution_gate", "Paper execution gate", "Paper execution is disabled.")
-        if environment == "sandbox" and not self._settings.sandbox_execution_enabled:
-            return self._fail_check("sandbox_execution_gate", "Sandbox execution gate", "Sandbox execution is disabled.")
-        if environment == "live":
-            if self._settings.live_kill_switch:
-                return self._fail_check("live_kill_switch", "Live kill switch", "Live trading kill switch is active.")
-            if not self._settings.live_execution_enabled:
-                return self._fail_check("live_execution_gate", "Live execution gate", "Live execution is disabled.")
-            if account_id not in set(self._settings.live_account_allowlist):
-                return self._fail_check("live_account_allowlist", "Live account allowlist", "Account is not allowlisted for live trading.")
-        if provider == "alpaca":
-            if self._alpaca_gateway is None:
-                return self._fail_check(
-                    "alpaca_gateway_unavailable",
-                    "Alpaca provider gateway",
-                    "Alpaca provider gateway is not initialized.",
-                )
-            return None
-        if not self._settings.simulated_execution_enabled:
-            return self._fail_check(
-                "provider_submission_gate",
-                "Provider submission gate",
-                "Provider submission is disabled; enable simulated or provider-backed execution before submitting.",
-            )
         return None
 
     def _live_submit_checks(

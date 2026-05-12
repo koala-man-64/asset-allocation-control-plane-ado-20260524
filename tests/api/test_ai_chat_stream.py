@@ -67,7 +67,6 @@ async def _success_stream(**kwargs):  # type: ignore[no-untyped-def]
 
 @pytest.mark.asyncio
 async def test_ai_chat_stream_json_request_returns_sse(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
 
     app = create_app()
@@ -88,7 +87,6 @@ async def test_ai_chat_stream_json_request_returns_sse(monkeypatch: pytest.Monke
 @pytest.mark.asyncio
 async def test_ai_chat_stream_multipart_request_supports_files(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("multipart")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
 
     captured: dict[str, Any] = {}
@@ -119,7 +117,6 @@ async def test_ai_chat_stream_multipart_request_supports_files(monkeypatch: pyte
 
 @pytest.mark.asyncio
 async def test_ai_chat_stream_returns_401_when_authentication_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
@@ -139,7 +136,6 @@ async def test_ai_chat_stream_returns_401_when_authentication_fails(monkeypatch:
 
 @pytest.mark.asyncio
 async def test_ai_chat_stream_returns_403_for_missing_ai_role(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
@@ -161,7 +157,6 @@ async def test_ai_chat_stream_returns_403_for_missing_ai_role(monkeypatch: pytes
 @pytest.mark.asyncio
 async def test_ai_chat_stream_rejects_unsupported_files(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("multipart")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
 
     app = create_app()
@@ -178,7 +173,6 @@ async def test_ai_chat_stream_rejects_unsupported_files(monkeypatch: pytest.Monk
 @pytest.mark.asyncio
 async def test_ai_chat_stream_rejects_oversized_files(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("multipart")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("AI_RELAY_MAX_FILE_BYTES", "3")
 
@@ -194,23 +188,10 @@ async def test_ai_chat_stream_rejects_oversized_files(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
-async def test_ai_chat_stream_returns_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.post("/api/ai/chat/stream", json={"prompt": "Say ok."})
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "AI relay is disabled."}
-
-
-@pytest.mark.asyncio
 async def test_ai_chat_stream_emits_terminal_error_event_on_upstream_failure(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
 
     async def _failing_stream(**kwargs):  # type: ignore[no-untyped-def]

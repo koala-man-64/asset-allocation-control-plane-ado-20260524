@@ -399,7 +399,6 @@ def create_app() -> FastAPI:
         if (
             settings.postgres_dsn
             and workers_enabled
-            and settings.broker_account_status_refresh.enabled
         ):
             broker_account_refresh_service = BrokerAccountStatusRefreshService(
                 TradeDeskRepository(settings.postgres_dsn),
@@ -421,10 +420,9 @@ def create_app() -> FastAPI:
             app.state.broker_account_status_refresh_task = broker_account_refresh_task
         else:
             logger.info(
-                "Broker account status refresh worker disabled: postgres=%s workers_enabled=%s enabled=%s",
+                "Broker account status refresh worker not started: postgres=%s workers_enabled=%s",
                 bool(settings.postgres_dsn),
                 workers_enabled,
-                settings.broker_account_status_refresh.enabled,
             )
 
         try:

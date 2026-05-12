@@ -34,9 +34,9 @@ def test_azure_ci_and_release_run_tests_in_local_test_mode() -> None:
         assert "POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable" in text
         assert "ALPHA_VANTAGE_API_KEY: test" in text
         assert "MASSIVE_API_KEY: test" in text
+        assert "AI_RELAY_API_KEY: test" in text
 
     assert "export API_AUTH_SESSION_MODE=bearer" in release
-    assert "export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false" in release
     assert "unset UI_AUTH_PROVIDER" in release
     assert "unset API_OIDC_ISSUER" in release
     assert "unset UI_OIDC_CLIENT_ID" in release
@@ -104,7 +104,6 @@ def test_azure_deploy_reports_ui_auth_drift_before_manifest_rendering() -> None:
     deploy = read("azure-pipelines/deploy-prod.yml")
 
     assert 'export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"' in deploy
-    assert 'export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED="${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED:-false}"' in deploy
     assert "Control-plane UI auth pre-render:" in deploy
     assert "ADO auth drift: UI_AUTH_PROVIDER=password but UI_SHARED_PASSWORD_HASH is not selected" in deploy
     assert 'export UI_SHARED_PASSWORD_HASH=""' in deploy

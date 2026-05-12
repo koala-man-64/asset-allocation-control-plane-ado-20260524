@@ -60,7 +60,6 @@ def test_finalize_cutover_normalizes_control_plane_ui_auth_before_sync() -> None
     assert "$UiBreakGlassVariableNames" in text
     assert "Assert-UiAuthConfiguration -EnvMap $envMap" in text
     assert '$EnvMap["UI_AUTH_PROVIDER"] = "oidc"' in text
-    assert '$EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"] = "false"' in text
     assert "Remove-AdoVariable -GroupName $repoSpec.VariableGroup -Name $key" in text
     assert 'Skipping inactive break-glass secret: $($repoSpec.Repo)/$key' in text
 

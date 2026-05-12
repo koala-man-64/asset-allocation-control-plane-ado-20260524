@@ -10,6 +10,7 @@ os.environ.setdefault("LOG_LEVEL", "INFO")
 # Mock Environment Variables for Testing (Set fallbacks if missing)
 # Note: NASDAQ_API_KEY should be in .env for actual data fetching.
 os.environ.setdefault("ALPHA_VANTAGE_API_KEY", "test_alpha_vantage_key")
+os.environ.setdefault("AI_RELAY_API_KEY", "test-ai-relay-key")
 os.environ.setdefault("AZURE_STORAGE_ACCOUNT_NAME", "test_account")
 os.environ["AZURE_STORAGE_CONNECTION_STRING"] = "DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key;EndpointSuffix=core.windows.net"
 os.environ["TEST_MODE"] = "true"

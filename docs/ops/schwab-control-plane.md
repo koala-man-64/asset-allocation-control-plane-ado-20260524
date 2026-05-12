@@ -37,7 +37,6 @@ Optional controls:
 - `SCHWAB_PENDING_AUTH_TTL_SECONDS` (default `600`)
 - `SCHWAB_REQUIRED_ROLES`
 - `SCHWAB_TRADING_REQUIRED_ROLES`
-- `SCHWAB_TRADING_ENABLED=true` only when preview, place, replace, and cancel should be allowed
 - `SCHWAB_TOKEN_STORE_CONTAINER` (default `schwab-oauth`)
 - `SCHWAB_TOKEN_STORE_BLOB_NAME` (default `tokens.json`)
 
@@ -156,10 +155,9 @@ The control-plane forwards provider-shaped Schwab order bodies. It does not norm
 ## Role Model
 
 - read routes require normal operator auth and any optional `SCHWAB_REQUIRED_ROLES`
-- write routes additionally require `SCHWAB_TRADING_ENABLED=true`
 - write routes additionally require `SCHWAB_TRADING_REQUIRED_ROLES`
 
-Production broker read roles should be explicit when the integration is enabled. Keep `SCHWAB_TRADING_ENABLED=false` until live broker trading has an operational owner, rollback procedure, and reconciliation workflow.
+Production broker read and trade roles should be explicit. Write routes are active when credentials, an authenticated Schwab session, and `SCHWAB_TRADING_REQUIRED_ROLES` are configured.
 
 ## Ambiguous Write Recovery
 

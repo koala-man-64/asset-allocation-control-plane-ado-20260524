@@ -21,7 +21,6 @@ Deferred for v2:
 
 Set the following environment variables before using the routes:
 
-- `ETRADE_TRADING_ENABLED=true` only when preview, place, and cancel should be allowed
 - `ETRADE_SANDBOX_CONSUMER_KEY`
 - `ETRADE_SANDBOX_CONSUMER_SECRET`
 - `ETRADE_LIVE_CONSUMER_KEY`
@@ -194,7 +193,6 @@ Sandbox warning:
 The E*TRADE routes sit behind the existing control-plane auth boundary.
 
 - read routes require normal operator auth and any optional `ETRADE_REQUIRED_ROLES`
-- preview, place, and cancel additionally require `ETRADE_TRADING_ENABLED=true`
 - preview, place, and cancel additionally require `ETRADE_TRADING_REQUIRED_ROLES`
 
 The callback route is intentionally exempt from the normal bearer-token requirement because E*TRADE redirects a plain browser request there. It is constrained by the pending request-token match instead.

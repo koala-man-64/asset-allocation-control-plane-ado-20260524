@@ -174,15 +174,15 @@ async def test_internal_backtest_ready_returns_503_when_postgres_probe_fails(
     assert response.status_code == 503
 
 
-async def test_internal_results_reconcile_forwards_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_internal_results_reconcile_runs_live_reconcile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    calls: list[tuple[str, bool]] = []
+    calls: list[str] = []
 
-    def _reconcile(dsn: str, *, dry_run: bool = False, execution_name: str | None = None) -> dict[str, object]:
+    def _reconcile(dsn: str, *, execution_name: str | None = None) -> dict[str, object]:
         assert execution_name == "exec-1"
-        calls.append((dsn, dry_run))
+        calls.append(dsn)
         return {
-            "dryRun": dry_run,
+            "dryRun": False,
             "rankingDirtyCount": 1,
             "rankingNoopCount": 2,
             "canonicalEnqueuedCount": 3,
@@ -200,14 +200,13 @@ async def test_internal_results_reconcile_forwards_dry_run(monkeypatch: pytest.M
     async with get_test_client(app) as client:
         response = await client.post(
             "/api/internal/results/reconcile",
-            json={"dryRun": True},
+            json={},
             headers={"X-Caller-Job": "results-reconcile-job", "X-Caller-Execution": "exec-1"},
         )
 
     assert response.status_code == 200
-    assert response.json()["dryRun"] is True
     assert response.json()["publicationSignalsProcessedCount"] == 6
-    assert calls == [("postgresql://test:test@localhost:5432/asset_allocation", True)]
+    assert calls == ["postgresql://test:test@localhost:5432/asset_allocation"]
 
 
 async def test_internal_results_reconcile_requires_owner_job_header(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -220,20 +219,15 @@ async def test_internal_results_reconcile_requires_owner_job_header(monkeypatch:
 
     app = create_app()
     async with get_test_client(app) as client:
-        missing_header = await client.post("/api/internal/results/reconcile", json={"dryRun": True})
+        missing_header = await client.post("/api/internal/results/reconcile", json={})
         wrong_job = await client.post(
             "/api/internal/results/reconcile",
-            json={"dryRun": True},
+            json={},
             headers={"X-Caller-Job": "gold-regime-job"},
-        )
-        missing_body = await client.post(
-            "/api/internal/results/reconcile",
-            headers={"X-Caller-Job": "results-reconcile-job"},
         )
 
     assert missing_header.status_code == 400
     assert wrong_job.status_code == 403
-    assert missing_body.status_code == 422
 
 
 async def test_internal_strategy_publication_reconcile_signal_records_durable_signal(
@@ -366,9 +360,7 @@ async def test_internal_ranking_refresh_routes_delegate_to_freshness_service(
 
 async def test_internal_symbol_cleanup_routes_delegate_to_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
 
     claim_calls: list[str | None] = []
     complete_calls: list[tuple[str, dict[str, object] | None]] = []
@@ -479,9 +471,7 @@ async def test_internal_symbol_cleanup_routes_delegate_to_repository(monkeypatch
 
 async def test_internal_symbol_cleanup_rejects_non_cleanup_job(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
 
     app = create_app()
     async with get_test_client(app) as client:
@@ -499,9 +489,7 @@ async def test_internal_symbol_enrichment_resolve_checks_confidence_threshold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.8")
 
     async def _resolve(**_kwargs):  # type: ignore[no-untyped-def]
@@ -536,8 +524,6 @@ async def test_internal_symbol_enrichment_resolve_checks_confidence_threshold(
 
 async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setenv("INTRADAY_MONITOR_ENABLED", "true")
-    monkeypatch.setenv("INTRADAY_MONITOR_ALLOWED_JOBS", "intraday-monitor-job,intraday-refresh-job")
 
     run = IntradayMonitorRunSummary(
         runId="run-1",
@@ -632,7 +618,7 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
 
     app = create_app()
     monitor_headers = {"X-Caller-Job": "intraday-monitor-job"}
-    refresh_headers = {"X-Caller-Job": "intraday-refresh-job"}
+    refresh_headers = {"X-Caller-Job": "intraday-market-refresh-job"}
     async with get_test_client(app) as client:
         claim_response = await client.post(
             "/api/internal/intraday-monitor/claim",
@@ -733,8 +719,6 @@ async def test_internal_intraday_ready_checks_job_access_and_postgres(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setenv("INTRADAY_MONITOR_ENABLED", "true")
-    monkeypatch.setenv("INTRADAY_MONITOR_ALLOWED_JOBS", "intraday-monitor-job")
 
     probe_calls: list[str] = []
     monkeypatch.setattr(internal_routes, "_probe_postgres", lambda dsn: probe_calls.append(dsn))

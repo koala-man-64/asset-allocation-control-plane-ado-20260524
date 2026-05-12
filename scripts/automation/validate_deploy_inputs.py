@@ -63,18 +63,6 @@ def has_env_key(name: str) -> bool:
     return name in os.environ
 
 
-def parse_bool(name: str, *, default: bool = False) -> bool:
-    raw = optional_value(name)
-    if not raw:
-        return default
-    lowered = raw.lower()
-    if lowered in {"1", "true", "t", "yes", "y", "on"}:
-        return True
-    if lowered in {"0", "false", "f", "no", "n", "off"}:
-        return False
-    fail(f"{name} must be a boolean value.")
-
-
 def _strip_yaml_scalar(raw: str) -> str:
     value = str(raw or "").strip()
     if not value:
@@ -339,9 +327,6 @@ def validate_ai_relay_configuration() -> None:
     if provider not in {"openai", "azure_openai"}:
         fail("AI_RELAY_PROVIDER must be one of: azure_openai, openai.")
 
-    if not parse_bool("AI_RELAY_ENABLED", default=False):
-        return
-
     if provider == "openai":
         require_value("AI_RELAY_API_KEY")
     else:
@@ -351,7 +336,7 @@ def validate_ai_relay_configuration() -> None:
             fail("AZURE_OPENAI_ENDPOINT must be an absolute https:// URL.")
 
     if not optional_value("AI_RELAY_REQUIRED_ROLES"):
-        fail("AI_RELAY_REQUIRED_ROLES is required when AI_RELAY_ENABLED=true.")
+        fail("AI_RELAY_REQUIRED_ROLES is required.")
 
     model = optional_value("AI_RELAY_MODEL") or "gpt-5.4-mini"
     reasoning_effort = (optional_value("AI_RELAY_REASONING_EFFORT") or "low").lower()
@@ -386,12 +371,6 @@ def validate_ai_relay_configuration() -> None:
 
 
 def validate_symbol_enrichment_configuration() -> None:
-    if not parse_bool("SYMBOL_ENRICHMENT_ENABLED", default=False):
-        return
-
-    if not parse_bool("AI_RELAY_ENABLED", default=False):
-        fail("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true.")
-
     parse_float("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", default=0.7, min_value=0.0, max_value=1.0)
     parse_int("SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN", default=500, min_value=1, max_value=50_000)
 

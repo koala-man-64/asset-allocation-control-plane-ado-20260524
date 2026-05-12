@@ -60,7 +60,6 @@ def build_contract_env_values(overrides: dict[str, str] | None = None) -> dict[s
             values[name] = f"{name.lower()}-secret"
         else:
             values[name] = f"{name.lower()}-value"
-    values["AI_RELAY_ENABLED"] = "false"
     if overrides:
         values.update(overrides)
     return values
@@ -172,7 +171,6 @@ def test_deploy_workflow_maps_auth_session_config_to_correct_ado_storage() -> No
     assert "name: API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS" in text
     assert "name: API_AUTH_SESSION_SECRET_KEYS" in text
     assert "name: UI_AUTH_PROVIDER" in text
-    assert "name: UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED" in text
     assert "name: UI_SHARED_PASSWORD_HASH" in text
 
 
@@ -180,7 +178,7 @@ def test_sync_script_reads_repo_local_contract() -> None:
     text = (repo_root() / "scripts" / "sync-all-to-github.ps1").read_text(encoding="utf-8")
     assert 'Join-Path $repoRoot "docs\\ops\\env-contract.csv"' in text
     assert 'Join-Path $repoRoot ".env.web"' in text
-    assert "AI_RELAY_ENABLED" in text
+    assert "AI_RELAY_PROVIDER" in text
     assert "AI_RELAY_API_KEY" in text
     assert "Assert-DeployAzureClientIdIsNotAcrPullIdentity" in text
     assert "AZURE_CLIENT_ID points at the ACR pull managed identity" in text
@@ -402,8 +400,6 @@ else:
             "-DryRun",
             "-EnvFilePath",
             str(env_file),
-            "-Set",
-            "AI_RELAY_ENABLED=true",
         ],
         cwd=repo_root(),
         env=env,
@@ -440,8 +436,6 @@ else:
             "-DryRun",
             "-EnvFilePath",
             str(azure_env_file),
-            "-Set",
-            "AI_RELAY_ENABLED=true",
         ],
         cwd=repo_root(),
         env=env,
@@ -560,7 +554,6 @@ def test_setup_env_hashes_plaintext_ui_password_override(tmp_path: Path) -> None
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "true",
                 "UI_SHARED_PASSWORD_HASH": "",
                 "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
                 "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
@@ -594,8 +587,6 @@ def test_setup_env_hashes_plaintext_ui_password_override(tmp_path: Path) -> None
     stdout = completed.stdout
     values = env_map(env_file)
     verifier = values["UI_SHARED_PASSWORD_HASH"]
-
-    assert "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true [requirement=required;" in stdout
     assert "UI_SHARED_PASSWORD_HASH=<redacted> [requirement=required;" in stdout
     assert "source=derived" in stdout
     assert verifier.startswith("pbkdf2_sha256$")
@@ -616,7 +607,6 @@ def test_setup_env_marks_ui_password_hash_required_when_password_auth_selected(t
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "false",
                 "UI_SHARED_PASSWORD_HASH": "",
             }
         ),
@@ -644,7 +634,6 @@ def test_setup_env_marks_ui_password_hash_required_when_password_auth_selected(t
 
     stdout = completed.stdout
     assert "UI_AUTH_PROVIDER=password [requirement=optional;" in stdout
-    assert "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false [requirement=required;" in stdout
     assert "UI_SHARED_PASSWORD_HASH=<redacted> [requirement=required;" in stdout
 
 
@@ -669,7 +658,6 @@ def test_setup_env_rejects_password_auth_without_cookie_session_mode(tmp_path: P
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "true",
                 "UI_SHARED_PASSWORD_HASH": "pbkdf2_sha256$600000$salt$hash",
                 "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
                 "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
@@ -757,10 +745,8 @@ def test_ai_relay_smoke_tokens_are_documented_as_secrets() -> None:
 def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
     contract = contract_map()
     for name in (
-        "ETRADE_TRADING_ENABLED",
         "ETRADE_TOKEN_STORE_CONTAINER",
         "ETRADE_TOKEN_STORE_BLOB_NAME",
-        "SCHWAB_TRADING_ENABLED",
         "SCHWAB_TIMEOUT_SECONDS",
         "SCHWAB_REQUIRED_ROLES",
         "SCHWAB_TRADING_REQUIRED_ROLES",
@@ -768,7 +754,6 @@ def test_broker_runtime_secrets_and_trade_gates_are_documented() -> None:
         "SCHWAB_TOKEN_STORE_CONTAINER",
         "SCHWAB_TOKEN_STORE_BLOB_NAME",
         "GMAIL_FROM_ADDRESS",
-        "KALSHI_TRADING_ENABLED",
         "KALSHI_TIMEOUT_SECONDS",
         "KALSHI_READ_RETRY_ATTEMPTS",
         "KALSHI_READ_RETRY_BASE_DELAY_SECONDS",
@@ -815,7 +800,6 @@ def test_sync_script_normalizes_quoted_scalar_values_before_github_sync(tmp_path
         temp_repo / ".env.web",
         build_contract_env_values(
             {
-                "AI_RELAY_ENABLED": "true",
                 "AI_RELAY_REQUIRED_ROLES": '"AssetAllocation.AiRelay.Use"',
                 "UI_OIDC_CLIENT_ID": '"ui-client-id"',
                 "AZURE_CLIENT_ID": '"deploy-client-id"',
@@ -1137,7 +1121,6 @@ def test_sync_script_requires_azure_openai_endpoint_for_azure_provider(tmp_path:
         temp_repo / ".env.web",
         build_contract_env_values(
             {
-                "AI_RELAY_ENABLED": "true",
                 "AI_RELAY_PROVIDER": "azure_openai",
                 "AI_RELAY_API_KEY": "",
                 "AZURE_OPENAI_ENDPOINT": "",
@@ -1336,7 +1319,6 @@ def test_sync_script_requires_local_ui_password_hash_when_password_auth_enabled(
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "true",
                 "UI_SHARED_PASSWORD_HASH": "",
                 "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
                 "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
@@ -1415,7 +1397,6 @@ def test_azure_devops_sync_resets_standard_ui_auth_and_deletes_stale_break_glass
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "",
                 "UI_SHARED_PASSWORD_HASH": "stale-password-hash",
                 "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
                 "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
@@ -1456,7 +1437,6 @@ else:
 
     stdout = normalize_process_output(completed.stdout)
     assert "Would set Azure DevOps variable UI_AUTH_PROVIDER=oidc" in stdout
-    assert "Would set Azure DevOps variable UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false" in stdout
     assert "Would delete stale Azure DevOps variable UI_BREAK_GLASS_PASSWORD_ROLES" in stdout
     assert "Would delete stale Azure DevOps variable UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS" in stdout
     assert "Would delete stale Azure DevOps variable UI_BREAK_GLASS_PASSWORD_EXPIRES_AT" in stdout
@@ -1481,7 +1461,6 @@ def test_azure_devops_sync_rejects_incomplete_password_auth(tmp_path: Path) -> N
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "true",
                 "UI_SHARED_PASSWORD_HASH": "",
                 "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
                 "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",
@@ -1527,7 +1506,6 @@ def test_sync_script_requires_cookie_mode_when_password_auth_enabled(tmp_path: P
         build_contract_env_values(
             {
                 "UI_AUTH_PROVIDER": "password",
-                "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED": "true",
                 "UI_SHARED_PASSWORD_HASH": "pbkdf2_sha256$600000$salt$hash",
                 "UI_BREAK_GLASS_PASSWORD_ROLES": "AssetAllocation.System.Read",
                 "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS": "127.0.0.1/32",

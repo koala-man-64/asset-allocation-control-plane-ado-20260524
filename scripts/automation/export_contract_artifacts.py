@@ -32,6 +32,7 @@ os.environ.setdefault("LOG_FORMAT", "TEXT")
 os.environ.setdefault("LOG_LEVEL", "INFO")
 os.environ.setdefault("AZURE_STORAGE_ACCOUNT_NAME", "localdev")
 os.environ.setdefault("AZURE_CONTAINER_COMMON", "local")
+os.environ.setdefault("AI_RELAY_API_KEY", "contract-artifact-placeholder")
 
 _CANONICAL_API_ROOT_PREFIX = ""
 _DIFF_PREVIEW_LINE_LIMIT = 40

@@ -17,7 +17,6 @@ def _configure_browser_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
 def _configure_break_glass(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UI_AUTH_PROVIDER", "password")
     monkeypatch.setenv("UI_SHARED_PASSWORD_HASH", password_verifier_for("operator-secret"))
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED", "true")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", "127.0.0.1/32")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "2099-01-01T00:00:00Z")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ROLES", "AssetAllocation.System.Read")
@@ -58,7 +57,7 @@ def test_deployed_runtime_requires_api_oidc_configuration(monkeypatch: pytest.Mo
 
     with pytest.raises(
         ValueError,
-        match="Deployed runtime requires API OIDC configuration or explicitly enabled break-glass password auth.",
+        match="Deployed runtime requires API OIDC configuration or UI_AUTH_PROVIDER=password break-glass auth.",
     ):
         ServiceSettings.from_env()
 
@@ -98,52 +97,38 @@ def test_ui_auth_provider_oidc_requires_cookie_mode(monkeypatch: pytest.MonkeyPa
 
 def test_break_glass_requires_explicit_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UI_SHARED_PASSWORD_HASH", password_verifier_for("operator-secret"))
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED", "true")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", "127.0.0.1/32")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "2099-01-01T00:00:00Z")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ROLES", "AssetAllocation.System.Read")
 
-    with pytest.raises(ValueError, match="UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED requires UI_AUTH_PROVIDER=password."):
+    with pytest.raises(ValueError, match="UI_SHARED_PASSWORD_HASH requires UI_AUTH_PROVIDER=password."):
         ServiceSettings.from_env()
 
 
-def test_symbol_enrichment_requires_ai_relay_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "false")
-
-    with pytest.raises(ValueError, match="SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true"):
-        ServiceSettings.from_env()
-
-
-def test_ai_relay_openai_provider_requires_api_key_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+def test_ai_relay_openai_provider_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AI_RELAY_PROVIDER", "openai")
     monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
 
     with pytest.raises(
         ValueError,
-        match="AI_RELAY_API_KEY is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai",
+        match="AI_RELAY_API_KEY is required when AI_RELAY_PROVIDER=openai",
     ):
         ServiceSettings.from_env()
 
 
-def test_ai_relay_azure_provider_requires_endpoint_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
+def test_ai_relay_azure_provider_requires_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
     monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
     monkeypatch.delenv("AZURE_OPENAI_ENDPOINT", raising=False)
 
     with pytest.raises(
         ValueError,
-        match="AZURE_OPENAI_ENDPOINT is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai",
+        match="AZURE_OPENAI_ENDPOINT is required when AI_RELAY_PROVIDER=azure_openai",
     ):
         ServiceSettings.from_env()
 
 
 def test_symbol_enrichment_accepts_azure_ai_relay_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_PROVIDER", "azure_openai")
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://asset-allocation-openai.openai.azure.com")
     monkeypatch.delenv("AI_RELAY_API_KEY", raising=False)
@@ -153,20 +138,16 @@ def test_symbol_enrichment_accepts_azure_ai_relay_without_api_key(monkeypatch: p
     assert settings.ai_relay.provider == "azure_openai"
     assert settings.ai_relay.api_key is None
     assert settings.ai_relay.azure_openai_endpoint == "https://asset-allocation-openai.openai.azure.com"
-    assert settings.symbol_enrichment.enabled is True
 
 
 def test_symbol_enrichment_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
-    monkeypatch.setenv("SYMBOL_ENRICHMENT_ENABLED", "true")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MODEL", "gpt-5.4")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_CONFIDENCE_MIN", "0.82")
     monkeypatch.setenv("SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN", "750")
 
     settings = ServiceSettings.from_env()
 
-    assert settings.symbol_enrichment.enabled is True
     assert settings.symbol_enrichment.model == "gpt-5.4"
     assert settings.symbol_enrichment.confidence_min == pytest.approx(0.82)
     assert settings.symbol_enrichment.max_symbols_per_run == 750
@@ -265,16 +246,7 @@ def test_quiver_settings_reject_invalid_numeric_values(
         ServiceSettings.from_env()
 
 
-def test_etrade_trading_flag_parses_without_integration_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.etrade.trading_enabled is True
-
-
 def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_CALLBACK_URL", "http://localhost:8000/api/providers/etrade/connect/callback")
     monkeypatch.setenv("ETRADE_TIMEOUT_SECONDS", "20")
     monkeypatch.setenv("ETRADE_READ_RETRY_ATTEMPTS", "3")
@@ -292,7 +264,6 @@ def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.etrade.trading_enabled is True
     assert settings.etrade.callback_url == "http://localhost:8000/api/providers/etrade/connect/callback"
     assert settings.etrade.timeout_seconds == pytest.approx(20.0)
     assert settings.etrade.read_retry_attempts == 3
@@ -310,14 +281,6 @@ def test_etrade_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.etrade.live_consumer_secret == "live-secret"
 
 
-def test_schwab_trading_flag_parses_without_integration_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.schwab.trading_enabled is True
-
-
 def test_schwab_settings_require_client_credentials_together(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SCHWAB_CLIENT_ID", "client-id")
     monkeypatch.delenv("SCHWAB_CLIENT_SECRET", raising=False)
@@ -328,7 +291,6 @@ def test_schwab_settings_require_client_credentials_together(monkeypatch: pytest
 
 def test_schwab_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_PUBLIC_BASE_URL", "https://api.example.com")
-    monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
     monkeypatch.setenv("SCHWAB_TIMEOUT_SECONDS", "45")
     monkeypatch.setenv("SCHWAB_REQUIRED_ROLES", "AssetAllocation.Schwab.Read")
     monkeypatch.setenv("SCHWAB_TRADING_REQUIRED_ROLES", "AssetAllocation.Schwab.Trade,AssetAllocation.Admin")
@@ -339,7 +301,6 @@ def test_schwab_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.schwab.trading_enabled is True
     assert settings.schwab.callback_url == "https://api.example.com/api/providers/schwab/connect/callback"
     assert settings.schwab.timeout_seconds == pytest.approx(45.0)
     assert settings.schwab.required_roles == ["AssetAllocation.Schwab.Read"]
@@ -414,16 +375,7 @@ def test_kalshi_settings_allow_unconfigured_environments(monkeypatch: pytest.Mon
     assert settings.kalshi.live_configured is False
 
 
-def test_kalshi_trading_flag_parses_without_integration_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
-
-    settings = ServiceSettings.from_env()
-
-    assert settings.kalshi.trading_enabled is True
-
-
 def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TIMEOUT_SECONDS", "20")
     monkeypatch.setenv("KALSHI_READ_RETRY_ATTEMPTS", "3")
     monkeypatch.setenv("KALSHI_READ_RETRY_BASE_DELAY_SECONDS", "1.5")
@@ -438,7 +390,6 @@ def test_kalshi_settings_parse_from_env(monkeypatch: pytest.MonkeyPatch) -> None
 
     settings = ServiceSettings.from_env()
 
-    assert settings.kalshi.trading_enabled is True
     assert settings.kalshi.timeout_seconds == pytest.approx(20.0)
     assert settings.kalshi.read_retry_attempts == 3
     assert settings.kalshi.read_retry_base_delay_seconds == pytest.approx(1.5)

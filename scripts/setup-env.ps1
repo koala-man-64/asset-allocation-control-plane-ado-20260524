@@ -391,30 +391,6 @@ foreach ($requiredKey in @(
     [void]$script:RequiredEnvKeys.Add($requiredKey)
 }
 
-function Get-ResolvedAiRelayEnabled {
-    $candidates = @()
-    if ($overrideMap.ContainsKey("AI_RELAY_ENABLED")) {
-        $candidate = Normalize-EnvValueForKey -Name "AI_RELAY_ENABLED" -Value $overrideMap["AI_RELAY_ENABLED"]
-        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
-    }
-    if ($existingMap.ContainsKey("AI_RELAY_ENABLED")) {
-        $candidate = Normalize-EnvValueForKey -Name "AI_RELAY_ENABLED" -Value $existingMap["AI_RELAY_ENABLED"]
-        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
-    }
-    $githubValue = Get-GitHubVariableValue -Name "AI_RELAY_ENABLED"
-    if (-not [string]::IsNullOrWhiteSpace($githubValue)) { $candidates += $githubValue }
-    if ($templateMap.ContainsKey("AI_RELAY_ENABLED")) {
-        $candidate = Normalize-EnvValueForKey -Name "AI_RELAY_ENABLED" -Value $templateMap["AI_RELAY_ENABLED"]
-        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
-    }
-
-    foreach ($candidate in $candidates) {
-        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
-        return (Test-TruthyValue -Value $candidate)
-    }
-    return $false
-}
-
 function Get-ResolvedAiRelayProvider {
     $candidates = @()
     if ($overrideMap.ContainsKey("AI_RELAY_PROVIDER")) {
@@ -463,47 +439,26 @@ function Get-ResolvedUiAuthProvider {
     return ""
 }
 
-function Get-ResolvedBreakGlassPasswordAuthEnabled {
-    $candidates = @()
-    foreach ($source in @($overrideMap, $existingMap, $templateMap)) {
-        if ($null -eq $source -or -not $source.ContainsKey("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED")) {
-            continue
-        }
-        $candidate = Normalize-EnvValueForKey -Name "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED" -Value $source["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"]
-        if (-not [string]::IsNullOrWhiteSpace($candidate)) { $candidates += $candidate }
-    }
-    $githubValue = Get-GitHubVariableValue -Name "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"
-    if (-not [string]::IsNullOrWhiteSpace($githubValue)) { $candidates += $githubValue }
-
-    foreach ($candidate in $candidates) {
-        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
-        return (Test-TruthyValue -Value $candidate)
-    }
-    return $false
-}
-
 function Get-RequirementLevel {
     param([Parameter(Mandatory = $true)][string]$Name)
     if ($Name -in @(
         "UI_SHARED_PASSWORD_HASH",
-        "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED",
         "UI_BREAK_GLASS_PASSWORD_ROLES",
         "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
         "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
     )) {
-        if ((Get-ResolvedUiAuthProvider) -eq "password" -or (Get-ResolvedBreakGlassPasswordAuthEnabled)) { return "required" }
+        if ((Get-ResolvedUiAuthProvider) -eq "password") { return "required" }
         return "optional"
     }
     if ($Name -eq "AI_RELAY_REQUIRED_ROLES") {
-        if (Get-ResolvedAiRelayEnabled) { return "required" }
-        return "optional"
+        return "required"
     }
     if ($Name -eq "AI_RELAY_API_KEY") {
-        if ((Get-ResolvedAiRelayEnabled) -and (Get-ResolvedAiRelayProvider) -eq "openai") { return "required" }
+        if ((Get-ResolvedAiRelayProvider) -eq "openai") { return "required" }
         return "optional"
     }
     if ($Name -eq "AZURE_OPENAI_ENDPOINT") {
-        if ((Get-ResolvedAiRelayEnabled) -and (Get-ResolvedAiRelayProvider) -eq "azure_openai") { return "required" }
+        if ((Get-ResolvedAiRelayProvider) -eq "azure_openai") { return "required" }
         return "optional"
     }
     if ($script:RequiredEnvKeys.Contains($Name)) { return "required" }
@@ -545,19 +500,7 @@ function Assert-UiPasswordAuthConfiguration {
     }
 
     $uiAuthProvider = if ($values.ContainsKey("UI_AUTH_PROVIDER")) { $values["UI_AUTH_PROVIDER"].Trim().ToLowerInvariant() } else { "" }
-    $breakGlassEnabled = if ($values.ContainsKey("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED")) {
-        Test-TruthyValue -Value $values["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"]
-    } else {
-        $false
-    }
-
-    if ($uiAuthProvider -ne "password" -and -not $breakGlassEnabled) { return }
-    if ($breakGlassEnabled -and $uiAuthProvider -ne "password") {
-        throw "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password."
-    }
-    if (-not $breakGlassEnabled) {
-        throw "UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true."
-    }
+    if ($uiAuthProvider -ne "password") { return }
 
     $passwordHash = if ($values.ContainsKey("UI_SHARED_PASSWORD_HASH")) { $values["UI_SHARED_PASSWORD_HASH"] } else { "" }
     if ([string]::IsNullOrWhiteSpace($passwordHash)) {

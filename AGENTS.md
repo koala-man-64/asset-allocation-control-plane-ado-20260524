@@ -4,6 +4,14 @@
 
 Repo-local agents live under `.codex/skills`. Use that directory as the authoritative repo-local agent inventory for this repository.
 
+## Service and Process Defaults
+
+Do not add feature flags, enable/disable toggles, kill switches, dry-run gates, rollout flags, or env-controlled process gates unless the user explicitly requests that control.
+
+Services, jobs, workers, routes, integrations, and shared contracts for operational processes are enabled by default when added. Missing credentials, identity, endpoints, roles, or provider configuration should fail fast instead of silently disabling behavior.
+
+If temporary rollout control is explicitly requested, include a named owner, expiry or removal condition, tests, and documentation in the same change.
+
 ## Cross-Repo Contract Routing
 
 When planning or reviewing work in this repo, treat shared cross-repo data contract changes as owned by the sibling repo `asset-allocation-contracts`.

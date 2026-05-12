@@ -1696,12 +1696,6 @@ function Configure-AiRelayBootstrap {
     [string]$AzureOpenAiEndpoint = ""
   )
 
-  $enabled = Get-EnvBool -Key "AI_RELAY_ENABLED"
-  if ($enabled -ne $true) {
-    Write-Host "Skipping AI relay bootstrap because AI_RELAY_ENABLED is not true in ${envLabel}." -ForegroundColor DarkGray
-    return $false
-  }
-
   $provider = (Get-EnvValue -Key "AI_RELAY_PROVIDER").Trim().ToLowerInvariant()
   if ([string]::IsNullOrWhiteSpace($provider)) {
     $provider = "openai"
@@ -1712,12 +1706,12 @@ function Configure-AiRelayBootstrap {
 
   $requiredRoles = Get-EnvValue -Key "AI_RELAY_REQUIRED_ROLES"
   if ([string]::IsNullOrWhiteSpace($requiredRoles)) {
-    throw "AI_RELAY_ENABLED=true, but AI_RELAY_REQUIRED_ROLES is blank in ${envLabel}."
+    throw "AI_RELAY_REQUIRED_ROLES is blank in ${envLabel}."
   }
 
   $apiKey = Get-EnvValue -Key "AI_RELAY_API_KEY"
   if ($provider -eq "openai" -and [string]::IsNullOrWhiteSpace($apiKey)) {
-    throw "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai, but AI_RELAY_API_KEY is blank in ${envLabel}."
+    throw "AI_RELAY_PROVIDER=openai, but AI_RELAY_API_KEY is blank in ${envLabel}."
   }
 
   $azureEndpoint = if (-not [string]::IsNullOrWhiteSpace($AzureOpenAiEndpoint)) {
@@ -1727,7 +1721,7 @@ function Configure-AiRelayBootstrap {
     (Get-EnvValue -Key "AZURE_OPENAI_ENDPOINT").Trim()
   }
   if ($provider -eq "azure_openai" -and [string]::IsNullOrWhiteSpace($azureEndpoint)) {
-    throw "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai, but AZURE_OPENAI_ENDPOINT is blank in ${envLabel}."
+    throw "AI_RELAY_PROVIDER=azure_openai, but AZURE_OPENAI_ENDPOINT is blank in ${envLabel}."
   }
 
   $azureTokenScope = (Get-EnvValue -Key "AZURE_OPENAI_TOKEN_SCOPE").Trim()
@@ -1768,7 +1762,6 @@ function Configure-AiRelayBootstrap {
   }
 
   $setEnvVars = @(
-    "AI_RELAY_ENABLED=true",
     "AI_RELAY_PROVIDER=$provider",
     "AI_RELAY_MODEL=$(Get-EnvValue -Key 'AI_RELAY_MODEL')",
     "AI_RELAY_REASONING_EFFORT=$(Get-EnvValue -Key 'AI_RELAY_REASONING_EFFORT')",

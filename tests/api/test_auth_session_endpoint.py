@@ -15,7 +15,6 @@ TEST_ORIGIN = "http://test"
 def _configure_break_glass(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UI_AUTH_PROVIDER", "password")
     monkeypatch.setenv("UI_SHARED_PASSWORD_HASH", password_verifier_for(PASSWORD_SECRET))
-    monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED", "true")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS", "127.0.0.1/32")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT", "2099-01-01T00:00:00Z")
     monkeypatch.setenv("UI_BREAK_GLASS_PASSWORD_ROLES", "AssetAllocation.System.Read")

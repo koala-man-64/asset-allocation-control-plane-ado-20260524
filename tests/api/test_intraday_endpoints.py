@@ -21,8 +21,6 @@ pytestmark = pytest.mark.asyncio
 
 async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setenv("INTRADAY_MONITOR_ENABLED", "true")
-    monkeypatch.setenv("INTRADAY_MONITOR_ALLOWED_JOBS", "intraday-monitor-job,intraday-refresh-job")
 
     watchlist_summary = IntradayWatchlistSummary(
         watchlistId="watch-1",
@@ -241,15 +239,3 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "run.enqueued"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.deleted"),
     ]
-
-
-async def test_intraday_routes_return_503_when_feature_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.delenv("INTRADAY_MONITOR_ENABLED", raising=False)
-    monkeypatch.delenv("INTRADAY_MONITOR_ALLOWED_JOBS", raising=False)
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.get("/api/intraday/watchlists")
-
-    assert response.status_code == 503

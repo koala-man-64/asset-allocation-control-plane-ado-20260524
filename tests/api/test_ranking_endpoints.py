@@ -15,7 +15,6 @@ from tests.api._client import get_test_client
 
 
 def _configure_ai_auth(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_RELAY_ENABLED", "true")
     monkeypatch.setenv("AI_RELAY_API_KEY", "test-key")
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")

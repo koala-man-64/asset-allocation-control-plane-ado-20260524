@@ -83,6 +83,7 @@ stages:
               AZURE_FOLDER_TARGETS: price-target-data
               ALPHA_VANTAGE_API_KEY: test
               MASSIVE_API_KEY: test
+              AI_RELAY_API_KEY: test
               POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable
 
       - job: DockerApi

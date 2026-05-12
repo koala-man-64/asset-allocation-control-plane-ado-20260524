@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import pytest
 
@@ -14,35 +14,8 @@ def _configure_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_etrade_preview_route_requires_trading_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETRADE_TRADING_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.post(
-            "/api/providers/etrade/orders/preview",
-            json={
-                "environment": "sandbox",
-                "account_key": "acct-key",
-                "asset_type": "equity",
-                "symbol": "AAPL",
-                "side": "BUY",
-                "quantity": 1,
-                "price_type": "MARKET",
-                "term": "GOOD_FOR_DAY",
-                "session": "REGULAR",
-                "all_or_none": False,
-            },
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "E*TRADE trading is disabled."
-
-
-@pytest.mark.asyncio
 async def test_etrade_preview_route_requires_trade_role(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_REQUIRED_ROLES", "AssetAllocation.ETrade.Trade")
 
     app = create_app()
@@ -171,7 +144,6 @@ async def test_etrade_callback_url_route_returns_503_when_unresolved(monkeypatch
 @pytest.mark.asyncio
 async def test_etrade_preview_route_calls_gateway_when_role_present(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_REQUIRED_ROLES", "AssetAllocation.ETrade.Trade")
 
     app = create_app()
@@ -363,7 +335,6 @@ async def test_etrade_portfolio_route_returns_204(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.asyncio
 async def test_etrade_transactions_route_uses_read_access_only(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("ETRADE_TRADING_ENABLED", "true")
     monkeypatch.setenv("ETRADE_TRADING_REQUIRED_ROLES", "AssetAllocation.ETrade.Trade")
 
     app = create_app()

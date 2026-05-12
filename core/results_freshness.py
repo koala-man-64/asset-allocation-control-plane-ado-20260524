@@ -482,35 +482,6 @@ def record_strategy_publication_reconcile_signal(
     return _response_from_publication_signal(payload, created=bool(row[-1]))
 
 
-def _list_due_publication_reconcile_signals(dsn: str, *, limit: int = _PUBLICATION_SIGNAL_BATCH_SIZE) -> list[dict[str, Any]]:
-    with connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT
-                    job_key,
-                    source_fingerprint,
-                    status,
-                    metadata,
-                    published_at,
-                    processed_at,
-                    error,
-                    claim_token,
-                    attempt_count,
-                    created_at,
-                    updated_at
-                FROM core.strategy_publication_reconcile_signals
-                WHERE status = 'pending'
-                  AND next_attempt_at <= NOW()
-                  AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= NOW())
-                ORDER BY next_attempt_at ASC, updated_at ASC
-                LIMIT %s
-                """,
-                (limit,),
-            )
-            return [_publication_signal_from_db(row) for row in cur.fetchall()]
-
-
 def _claim_publication_reconcile_signals(
     dsn: str,
     *,
@@ -909,13 +880,12 @@ def _build_canonical_target_state(
 def reconcile_results_freshness(
     dsn: str,
     *,
-    dry_run: bool = False,
     execution_name: str | None = None,
 ) -> dict[str, Any]:
     with connect(dsn) as lock_conn:
         if not _try_acquire_results_reconcile_lock(lock_conn):
             return {
-                "dryRun": dry_run,
+                "dryRun": False,
                 "rankingDirtyCount": 0,
                 "rankingNoopCount": 0,
                 "canonicalEnqueuedCount": 0,
@@ -927,7 +897,7 @@ def reconcile_results_freshness(
                 "errors": ["results-reconcile:another reconcile is already running"],
             }
         try:
-            return _reconcile_results_freshness_locked(dsn, dry_run=dry_run, execution_name=execution_name)
+            return _reconcile_results_freshness_locked(dsn, execution_name=execution_name)
         finally:
             try:
                 _release_results_reconcile_lock(lock_conn)
@@ -938,7 +908,6 @@ def reconcile_results_freshness(
 def _reconcile_results_freshness_locked(
     dsn: str,
     *,
-    dry_run: bool = False,
     execution_name: str | None = None,
 ) -> dict[str, Any]:
     domain_inputs = _load_domain_inputs()
@@ -955,10 +924,7 @@ def _reconcile_results_freshness_locked(
     publication_signals: list[dict[str, Any]] = []
 
     try:
-        if dry_run:
-            publication_signals = _list_due_publication_reconcile_signals(dsn)
-        else:
-            publication_signals = _claim_publication_reconcile_signals(dsn, execution_name=execution_name)
+        publication_signals = _claim_publication_reconcile_signals(dsn, execution_name=execution_name)
     except Exception as exc:
         logger.exception("Publication signal claim failed during results reconcile.")
         errors.append(f"publication-signals:claim:{exc}")
@@ -977,8 +943,7 @@ def _reconcile_results_freshness_locked(
         try:
             current_state = _build_ranking_dependency_state(dsn, strategy_name=strategy_name, domain_inputs=domain_inputs)
             if current_state is None:
-                if not dry_run:
-                    _clear_ranking_refresh_state(dsn, strategy_name=strategy_name)
+                _clear_ranking_refresh_state(dsn, strategy_name=strategy_name)
                 ranking_noop_count += 1
                 continue
             current_fingerprint = _json_hash(current_state)
@@ -993,8 +958,6 @@ def _reconcile_results_freshness_locked(
             else:
                 ranking_noop_count += 1
                 status = "idle"
-            if dry_run:
-                continue
             _upsert_ranking_refresh_state(
                 dsn,
                 strategy_name=strategy_name,
@@ -1032,12 +995,11 @@ def _reconcile_results_freshness_locked(
             fingerprint = _json_hash(state)
             if target.get("last_applied_fingerprint") == fingerprint:
                 canonical_up_to_date_count += 1
-                if not dry_run:
-                    _update_canonical_target_state(
-                        dsn,
-                        target_id=str(target["target_id"]),
-                        last_dependency_state=state,
-                    )
+                _update_canonical_target_state(
+                    dsn,
+                    target_id=str(target["target_id"]),
+                    last_dependency_state=state,
+                )
                 continue
 
             existing_run = backtest_repo.find_latest_canonical_run(
@@ -1046,20 +1008,17 @@ def _reconcile_results_freshness_locked(
             )
             if existing_run and str(existing_run.get("status") or "").strip() in {"queued", "running", "completed"}:
                 canonical_skipped_count += 1
-                if not dry_run:
-                    _update_canonical_target_state(
-                        dsn,
-                        target_id=str(target["target_id"]),
-                        last_dependency_state=state,
-                        last_enqueued_fingerprint=fingerprint,
-                        last_enqueued_at=existing_run.get("submitted_at") or _utc_now(),
-                        last_run_id=_normalize_text(existing_run.get("run_id")),
-                    )
+                _update_canonical_target_state(
+                    dsn,
+                    target_id=str(target["target_id"]),
+                    last_dependency_state=state,
+                    last_enqueued_fingerprint=fingerprint,
+                    last_enqueued_at=existing_run.get("submitted_at") or _utc_now(),
+                    last_run_id=_normalize_text(existing_run.get("run_id")),
+                )
                 continue
 
             canonical_enqueued_count += 1
-            if dry_run:
-                continue
 
             run = backtest_repo.create_run(
                 config={
@@ -1100,9 +1059,7 @@ def _reconcile_results_freshness_locked(
             logger.exception("Canonical backtest freshness reconcile failed for target '%s'.", target.get("target_id"))
             errors.append(f"canonical:{target.get('target_id')}:{exc}")
 
-    if dry_run:
-        publication_signals_processed_count = len(publication_signals)
-    elif publication_signals and errors:
+    if publication_signals and errors:
         publication_signals_error_count = len(publication_signals)
         try:
             _fail_publication_reconcile_signals(
@@ -1123,7 +1080,7 @@ def _reconcile_results_freshness_locked(
             errors.append(f"publication-signals:complete:{exc}")
 
     return {
-        "dryRun": dry_run,
+        "dryRun": False,
         "rankingDirtyCount": ranking_dirty_count,
         "rankingNoopCount": ranking_noop_count,
         "canonicalEnqueuedCount": canonical_enqueued_count,

@@ -17,6 +17,8 @@ from api.service.settings import ServiceSettings
 
 logger = logging.getLogger("asset-allocation.api.auth")
 _SYMBOL_ENRICHMENT_CALLER_JOB = "symbol-cleanup-job"
+_RESULTS_RECONCILE_CALLER_JOB = "results-reconcile-job"
+_INTRADAY_CALLER_JOBS = frozenset({"intraday-monitor-job", "intraday-market-refresh-job"})
 
 def get_settings(request: Request) -> ServiceSettings:
     return request.app.state.settings
@@ -413,9 +415,6 @@ def require_etrade_access(request: Request) -> AuthContext:
 def require_etrade_trade_access(request: Request) -> AuthContext:
     auth_context = require_etrade_access(request)
     settings = get_settings(request).etrade
-    if not settings.trading_enabled:
-        raise HTTPException(status_code=503, detail="E*TRADE trading is disabled.")
-
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -440,9 +439,6 @@ def require_schwab_access(request: Request) -> AuthContext:
 def require_schwab_trade_access(request: Request) -> AuthContext:
     auth_context = require_schwab_access(request)
     settings = get_settings(request).schwab
-    if not settings.trading_enabled:
-        raise HTTPException(status_code=503, detail="Schwab trading is disabled.")
-
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -491,8 +487,6 @@ def require_kalshi_access(request: Request) -> AuthContext:
 def require_kalshi_trade_access(request: Request) -> AuthContext:
     auth_context = require_kalshi_access(request)
     settings = get_settings(request).kalshi
-    if not settings.trading_enabled:
-        raise HTTPException(status_code=503, detail="Kalshi trading is disabled.")
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -502,12 +496,8 @@ def require_kalshi_trade_access(request: Request) -> AuthContext:
     return auth_context
 
 
-def require_symbol_enrichment_job_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_symbol_enrichment_job_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
-    settings = get_settings(request).symbol_enrichment
-    if require_enabled and not settings.enabled:
-        raise HTTPException(status_code=503, detail="Symbol enrichment is disabled.")
-
     caller_job = str(request.headers.get("X-Caller-Job") or "").strip()
     if not caller_job:
         raise HTTPException(status_code=400, detail="X-Caller-Job header is required.")
@@ -539,8 +529,7 @@ def require_results_reconcile_job_access(request: Request) -> AuthContext:
     if not caller_job:
         raise HTTPException(status_code=400, detail="X-Caller-Job header is required.")
 
-    allowed_jobs = {job.strip() for job in settings.allowed_jobs if job.strip()}
-    if caller_job not in allowed_jobs:
+    if caller_job != _RESULTS_RECONCILE_CALLER_JOB:
         logger.warning(
             "Results reconcile job authz failed: request_id=%s subject=%s caller_job=%s path=%s",
             _request_id(request),
@@ -578,11 +567,9 @@ def require_strategy_publication_signal_access(request: Request, *, producer_job
     return auth_context
 
 
-def require_intraday_operator_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_intraday_operator_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).intraday_monitor
-    if require_enabled and not settings.enabled:
-        raise HTTPException(status_code=503, detail="Intraday monitoring is disabled.")
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -592,12 +579,9 @@ def require_intraday_operator_access(request: Request, *, require_enabled: bool 
     return auth_context
 
 
-def require_intraday_monitor_job_access(request: Request, *, require_enabled: bool = True) -> AuthContext:
+def require_intraday_monitor_job_access(request: Request) -> AuthContext:
     auth_context = validate_auth(request)
     settings = get_settings(request).intraday_monitor
-    if require_enabled and not settings.enabled:
-        raise HTTPException(status_code=503, detail="Intraday monitoring is disabled.")
-
     _require_configured_roles(
         request=request,
         auth_context=auth_context,
@@ -609,8 +593,7 @@ def require_intraday_monitor_job_access(request: Request, *, require_enabled: bo
     if not caller_job:
         raise HTTPException(status_code=400, detail="X-Caller-Job header is required.")
 
-    allowed_jobs = {job.strip() for job in settings.allowed_jobs if job.strip()}
-    if caller_job not in allowed_jobs:
+    if caller_job not in _INTRADAY_CALLER_JOBS:
         logger.warning(
             "Intraday job authz failed: request_id=%s subject=%s caller_job=%s path=%s",
             _request_id(request),

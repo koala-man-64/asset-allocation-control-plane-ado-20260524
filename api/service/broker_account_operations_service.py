@@ -44,12 +44,10 @@ class BrokerAccountOperationsService:
 
     def list_accounts(self) -> BrokerAccountListResponse:
         response = self._trade_repo.list_accounts()
-        allowlist = self._account_allowlist()
-        accounts = [account for account in response.accounts if not allowlist or account.accountId in allowlist]
         return BrokerAccountListResponse(
             accounts=[
                 self._summary_from_trade_account(account, configuration=self._configuration_or_none(account.accountId))
-                for account in accounts
+                for account in response.accounts
             ],
             generatedAt=response.generatedAt or utc_now(),
         )
@@ -106,12 +104,6 @@ class BrokerAccountOperationsService:
         record = self._trade_repo.get_account_record(normalized_account_id)
         if record is None:
             raise BrokerAccountOperationsError(404, f"Trade account '{normalized_account_id}' not found.")
-        allowlist = self._account_allowlist()
-        if allowlist and normalized_account_id not in allowlist:
-            raise BrokerAccountOperationsError(
-                403,
-                f"Trade account '{normalized_account_id}' is not allowlisted for account operations access.",
-            )
         return record
 
     def _configuration_or_none(self, account_id: str) -> BrokerAccountConfiguration | None:
@@ -123,9 +115,6 @@ class BrokerAccountOperationsService:
             raise BrokerAccountOperationsError(exc.status_code, exc.detail) from exc
         except ValueError as exc:
             raise BrokerAccountOperationsError(400, str(exc)) from exc
-
-    def _account_allowlist(self) -> set[str]:
-        return {account_id.strip() for account_id in self._settings.account_allowlist if account_id.strip()}
 
     def _summary_from_trade_account(
         self,

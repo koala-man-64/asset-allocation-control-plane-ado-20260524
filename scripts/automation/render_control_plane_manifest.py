@@ -272,15 +272,11 @@ def _remove_empty_optional_secret_bindings(rendered: str) -> str:
 
 
 def render_control_plane_manifest(template: str, env: dict[str, str]) -> str:
-    ai_relay_enabled = env.get("AI_RELAY_ENABLED", "").strip().lower() == "true"
     ai_relay_provider = (env.get("AI_RELAY_PROVIDER", "").strip().lower() or "openai")
     ai_relay_api_key = env.get("AI_RELAY_API_KEY", "").strip()
     ai_relay_key_vault_url = env.get("AI_RELAY_API_KEY_KEY_VAULT_URL", "").strip()
     azure_openai_endpoint = env.get("AZURE_OPENAI_ENDPOINT", "").strip()
     ui_auth_provider = env.get("UI_AUTH_PROVIDER", "").strip().lower()
-    break_glass_enabled = (
-        env.get("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED", "").strip().lower() == "true"
-    )
     ui_shared_password_hash = env.get("UI_SHARED_PASSWORD_HASH", "").strip()
     break_glass_roles = env.get("UI_BREAK_GLASS_PASSWORD_ROLES", "").strip()
     break_glass_allowed_cidrs = env.get(
@@ -291,23 +287,15 @@ def render_control_plane_manifest(template: str, env: dict[str, str]) -> str:
 
     if ai_relay_provider not in {"openai", "azure_openai"}:
         raise ValueError("AI_RELAY_PROVIDER must be one of: azure_openai, openai.")
-    if ai_relay_enabled and ai_relay_provider == "openai" and not (ai_relay_api_key or ai_relay_key_vault_url):
+    if ai_relay_provider == "openai" and not (ai_relay_api_key or ai_relay_key_vault_url):
         raise ValueError(
-            "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai but secret AI_RELAY_API_KEY is missing or empty."
+            "AI_RELAY_PROVIDER=openai but secret AI_RELAY_API_KEY is missing or empty."
         )
-    if ai_relay_enabled and ai_relay_provider == "azure_openai" and not azure_openai_endpoint:
+    if ai_relay_provider == "azure_openai" and not azure_openai_endpoint:
         raise ValueError(
-            "AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai but AZURE_OPENAI_ENDPOINT is missing or empty."
-        )
-    if break_glass_enabled and ui_auth_provider != "password":
-        raise ValueError(
-            "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password."
+            "AI_RELAY_PROVIDER=azure_openai but AZURE_OPENAI_ENDPOINT is missing or empty."
         )
     if ui_auth_provider == "password":
-        if not break_glass_enabled:
-            raise ValueError(
-                "UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true."
-            )
         if session_mode != "cookie":
             raise ValueError(
                 "UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie."

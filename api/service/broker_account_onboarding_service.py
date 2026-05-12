@@ -582,12 +582,6 @@ class BrokerAccountOnboardingService:
             state_reason = "Account is disabled and can be re-enabled."
             existing_account_id = existing.accountId
 
-        account_allowlist = self._account_allowlist()
-        if can_onboard and account_allowlist and suggested_account_id not in account_allowlist:
-            state = "blocked"
-            state_reason = "Account id is not in TRADE_DESK_ACCOUNT_ALLOWLIST."
-            can_onboard = False
-
         if can_onboard and provider_key_required and not provider_account_key:
             state = "unavailable"
             state_reason = "Broker discovery did not return a provider account key."
@@ -632,15 +626,15 @@ class BrokerAccountOnboardingService:
                 "live": "Kalshi account operations v1 does not support trade execution.",
             }
 
-        if environment == "paper" and self._settings.paper_execution_enabled:
+        if environment == "paper":
             allowed.append("paper")
         else:
-            blocked["paper"] = "Paper posture requires environment=paper and paper execution enabled."
+            blocked["paper"] = "Paper posture requires environment=paper."
 
-        if environment == "sandbox" and self._settings.sandbox_execution_enabled:
+        if environment == "sandbox":
             allowed.append("sandbox")
         else:
-            blocked["sandbox"] = "Sandbox posture requires environment=sandbox and sandbox execution enabled."
+            blocked["sandbox"] = "Sandbox posture requires environment=sandbox."
 
         live_reason = self._live_posture_block_reason(account_id=account_id, environment=environment, granted_roles=granted_roles)
         if live_reason:
@@ -659,14 +653,6 @@ class BrokerAccountOnboardingService:
     ) -> str | None:
         if environment != "live":
             return "Live posture requires environment=live."
-        if self._settings.global_kill_switch:
-            return "Global trade desk kill switch is active."
-        if self._settings.live_kill_switch:
-            return "Live trading kill switch is active."
-        if not self._settings.live_execution_enabled:
-            return "Live execution is disabled."
-        if account_id not in set(self._settings.live_account_allowlist):
-            return "Account is not allowlisted for live trading."
         missing_roles = sorted(
             role for role in self._settings.live_required_roles if role and role not in set(granted_roles)
         )
@@ -778,9 +764,6 @@ class BrokerAccountOnboardingService:
         if self._refresh_service is None:
             raise BrokerAccountOnboardingError(503, "Broker account status refresh service is not initialized.")
         return self._refresh_service
-
-    def _account_allowlist(self) -> set[str]:
-        return {account_id.strip() for account_id in self._settings.account_allowlist if account_id.strip()}
 
     @staticmethod
     def _candidate_id(provider: Provider, environment: Environment, account_id: str) -> str:

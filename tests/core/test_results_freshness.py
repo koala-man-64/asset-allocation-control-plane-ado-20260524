@@ -139,26 +139,6 @@ def _stub_reconcile_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(results_freshness, "_list_canonical_targets", lambda _dsn: [])
 
 
-def test_reconcile_dry_run_counts_due_publication_signals_without_claiming(monkeypatch: pytest.MonkeyPatch) -> None:
-    _stub_reconcile_dependencies(monkeypatch)
-    monkeypatch.setattr(
-        results_freshness,
-        "_list_due_publication_reconcile_signals",
-        lambda _dsn: [{"job_key": "regime", "source_fingerprint": "fp-1"}],
-    )
-    monkeypatch.setattr(
-        results_freshness,
-        "_claim_publication_reconcile_signals",
-        lambda *_args, **_kwargs: pytest.fail("dry run must not claim durable signals"),
-    )
-
-    result = results_freshness._reconcile_results_freshness_locked("postgresql://test", dry_run=True)
-
-    assert result["publicationSignalsProcessedCount"] == 1
-    assert result["publicationSignalsErrorCount"] == 0
-    assert result["errorCount"] == 0
-
-
 def test_reconcile_completes_claimed_publication_signals_after_success(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_reconcile_dependencies(monkeypatch)
     completed: list[list[dict[str, object]]] = []
@@ -174,7 +154,7 @@ def test_reconcile_completes_claimed_publication_signals_after_success(monkeypat
         lambda _dsn, signals: completed.append(list(signals)),
     )
 
-    result = results_freshness._reconcile_results_freshness_locked("postgresql://test", dry_run=False)
+    result = results_freshness._reconcile_results_freshness_locked("postgresql://test")
 
     assert result["publicationSignalsProcessedCount"] == 1
     assert result["publicationSignalsErrorCount"] == 0
@@ -207,7 +187,7 @@ def test_reconcile_retries_claimed_publication_signals_when_reconcile_has_errors
         lambda _dsn, signals, *, error: failures.append((list(signals), error)),
     )
 
-    result = results_freshness._reconcile_results_freshness_locked("postgresql://test", dry_run=False)
+    result = results_freshness._reconcile_results_freshness_locked("postgresql://test")
 
     assert result["publicationSignalsProcessedCount"] == 0
     assert result["publicationSignalsErrorCount"] == 1

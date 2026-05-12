@@ -93,7 +93,6 @@ stages:
                     : "${SHARED_CONSTRAINT_PATH:?Resolve shared package versions before installing dependencies.}"
                     export PIP_CONSTRAINT="${SHARED_CONSTRAINT_PATH}"
                     export API_AUTH_SESSION_MODE=bearer
-                    export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
                     unset UI_AUTH_PROVIDER
                     unset API_OIDC_ISSUER
                     unset API_OIDC_AUDIENCE
@@ -133,6 +132,7 @@ stages:
                     AZURE_FOLDER_TARGETS: price-target-data
                     ALPHA_VANTAGE_API_KEY: test
                     MASSIVE_API_KEY: test
+                    AI_RELAY_API_KEY: test
                     POSTGRES_DSN: postgresql://user:pass@localhost:5432/asset_allocation?sslmode=disable
                     API_AUTH_SESSION_MODE: bearer
                     API_OIDC_ISSUER: ""
@@ -146,7 +146,6 @@ stages:
                     UI_OIDC_SCOPES: ""
                     UI_OIDC_REDIRECT_URI: ""
                     UI_OIDC_POST_LOGOUT_REDIRECT_URI: ""
-                    UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED: "false"
                     UI_SHARED_PASSWORD_HASH: ""
                     UI_BREAK_GLASS_PASSWORD_ROLES: ""
                     UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS: ""

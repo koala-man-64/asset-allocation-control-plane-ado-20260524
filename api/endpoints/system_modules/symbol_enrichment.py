@@ -99,9 +99,6 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
 
         require_system_operate_access(request)
         settings = get_settings(request).symbol_enrichment
-        if not settings.enabled:
-            raise HTTPException(status_code=503, detail="Symbol enrichment is disabled.")
-
         requested_max_symbols = payload.maxSymbols or settings.max_symbols_per_run
         max_symbols = min(requested_max_symbols, settings.max_symbols_per_run)
         try:

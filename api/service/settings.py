@@ -247,7 +247,6 @@ def _parse_iso8601_timestamp(value: str, *, env_name: str) -> int:
 
 @dataclass(frozen=True)
 class AiRelaySettings:
-    enabled: bool = False
     provider: AiRelayProvider = "openai"
     api_key: Optional[str] = None
     azure_openai_endpoint: Optional[str] = None
@@ -289,7 +288,6 @@ class AiRelaySettings:
 
         required_roles = _split_csv(_get_optional_str("AI_RELAY_REQUIRED_ROLES")) or ["AssetAllocation.AiRelay.Use"]
         settings = AiRelaySettings(
-            enabled=_get_optional_bool("AI_RELAY_ENABLED", default=False),
             provider=provider,  # type: ignore[arg-type]
             api_key=_get_optional_str("AI_RELAY_API_KEY"),
             azure_openai_endpoint=azure_openai_endpoint,
@@ -336,12 +334,10 @@ class AiRelaySettings:
         )
         if settings.max_total_file_bytes < settings.max_file_bytes:
             raise ValueError("AI_RELAY_MAX_TOTAL_FILE_BYTES must be greater than or equal to AI_RELAY_MAX_FILE_BYTES.")
-        if settings.enabled and settings.provider == "openai" and not settings.api_key:
-            raise ValueError("AI_RELAY_API_KEY is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=openai.")
-        if settings.enabled and settings.provider == "azure_openai" and not settings.azure_openai_endpoint:
-            raise ValueError(
-                "AZURE_OPENAI_ENDPOINT is required when AI_RELAY_ENABLED=true and AI_RELAY_PROVIDER=azure_openai."
-            )
+        if settings.provider == "openai" and not settings.api_key:
+            raise ValueError("AI_RELAY_API_KEY is required when AI_RELAY_PROVIDER=openai.")
+        if settings.provider == "azure_openai" and not settings.azure_openai_endpoint:
+            raise ValueError("AZURE_OPENAI_ENDPOINT is required when AI_RELAY_PROVIDER=azure_openai.")
         return settings
 
 
@@ -407,7 +403,6 @@ class QuiverSettings:
 
 @dataclass(frozen=True)
 class SymbolEnrichmentSettings:
-    enabled: bool = False
     model: str = "gpt-5.4-mini"
     confidence_min: float = 0.7
     max_symbols_per_run: int = 500
@@ -415,7 +410,6 @@ class SymbolEnrichmentSettings:
     @staticmethod
     def from_env() -> "SymbolEnrichmentSettings":
         return SymbolEnrichmentSettings(
-            enabled=_get_optional_bool("SYMBOL_ENRICHMENT_ENABLED", default=False),
             model=_get_optional_str("SYMBOL_ENRICHMENT_MODEL") or "gpt-5.4-mini",
             confidence_min=_get_optional_float(
                 "SYMBOL_ENRICHMENT_CONFIDENCE_MIN",
@@ -462,7 +456,6 @@ class UniverseGenerationSettings:
 
 @dataclass(frozen=True)
 class ResultsReconcileSettings:
-    allowed_jobs: list[str] = field(default_factory=lambda: ["results-reconcile-job"])
     required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.ResultsReconcile.Run"])
     publication_signal_required_roles: list[str] = field(
         default_factory=lambda: ["AssetAllocation.StrategyPublication.Signal"]
@@ -471,7 +464,6 @@ class ResultsReconcileSettings:
     @staticmethod
     def from_env() -> "ResultsReconcileSettings":
         return ResultsReconcileSettings(
-            allowed_jobs=_split_csv(_get_optional_str("RESULTS_RECONCILE_ALLOWED_JOBS")) or ["results-reconcile-job"],
             required_roles=_split_csv(_get_optional_str("RESULTS_RECONCILE_REQUIRED_ROLES"))
             or ["AssetAllocation.ResultsReconcile.Run"],
             publication_signal_required_roles=_split_csv(
@@ -483,7 +475,6 @@ class ResultsReconcileSettings:
 
 @dataclass(frozen=True)
 class ETradeSettings:
-    trading_enabled: bool = False
     callback_url: Optional[str] = None
     timeout_seconds: float = 15.0
     read_retry_attempts: int = 2
@@ -514,7 +505,6 @@ class ETradeSettings:
         )
 
         settings = ETradeSettings(
-            trading_enabled=_get_optional_bool("ETRADE_TRADING_ENABLED", default=False),
             callback_url=callback_url,
             timeout_seconds=_get_optional_float(
                 "ETRADE_TIMEOUT_SECONDS",
@@ -571,7 +561,6 @@ class ETradeSettings:
 
 @dataclass(frozen=True)
 class SchwabSettings:
-    trading_enabled: bool = False
     callback_url: Optional[str] = None
     timeout_seconds: float = 30.0
     pending_auth_ttl_seconds: int = 600
@@ -596,7 +585,6 @@ class SchwabSettings:
         )
 
         settings = SchwabSettings(
-            trading_enabled=_get_optional_bool("SCHWAB_TRADING_ENABLED", default=False),
             callback_url=callback_url,
             timeout_seconds=_get_optional_float(
                 "SCHWAB_TIMEOUT_SECONDS",
@@ -638,7 +626,6 @@ class PasswordAuthSettings:
     @staticmethod
     def from_env() -> "PasswordAuthSettings":
         verifier = _get_optional_str("UI_SHARED_PASSWORD_HASH")
-        break_glass_enabled = _get_optional_bool("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED", default=False)
         session_roles = _split_csv(_get_optional_str("UI_BREAK_GLASS_PASSWORD_ROLES"))
         allowed_cidrs = _validate_cidr_list(
             _split_csv(_get_optional_str("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS")),
@@ -651,7 +638,7 @@ class PasswordAuthSettings:
             else None
         )
         settings = PasswordAuthSettings(
-            enabled=bool(verifier) and break_glass_enabled,
+            enabled=bool(verifier),
             verifier=verifier,
             session_subject=_get_optional_str("UI_SHARED_PASSWORD_SUBJECT") or "break-glass-operator",
             session_display_name=_get_optional_str("UI_SHARED_PASSWORD_DISPLAY_NAME") or "Break Glass Operator",
@@ -680,16 +667,12 @@ class PasswordAuthSettings:
         )
         if verifier:
             validate_password_hash_format(settings.verifier)
-        if break_glass_enabled and not verifier:
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED requires UI_SHARED_PASSWORD_HASH.")
-        if break_glass_enabled and not settings.session_roles:
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_ROLES is required when UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true.")
-        if break_glass_enabled and not settings.allowed_cidrs:
-            raise ValueError(
-                "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS is required when UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true."
-            )
-        if break_glass_enabled and settings.expires_at_epoch is None:
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT is required when UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true.")
+        if verifier and not settings.session_roles:
+            raise ValueError("UI_BREAK_GLASS_PASSWORD_ROLES is required when UI_SHARED_PASSWORD_HASH is configured.")
+        if verifier and not settings.allowed_cidrs:
+            raise ValueError("UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS is required when UI_SHARED_PASSWORD_HASH is configured.")
+        if verifier and settings.expires_at_epoch is None:
+            raise ValueError("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT is required when UI_SHARED_PASSWORD_HASH is configured.")
         if settings.expires_at_epoch is not None and settings.expires_at_epoch <= int(datetime.now(timezone.utc).timestamp()):
             raise ValueError("UI_BREAK_GLASS_PASSWORD_EXPIRES_AT must be in the future.")
         return settings
@@ -779,7 +762,6 @@ class AlpacaSettings:
 
 @dataclass(frozen=True)
 class KalshiSettings:
-    trading_enabled: bool = False
     timeout_seconds: float = 15.0
     read_retry_attempts: int = 2
     read_retry_base_delay_seconds: float = 1.0
@@ -803,7 +785,6 @@ class KalshiSettings:
     @staticmethod
     def from_env() -> "KalshiSettings":
         settings = KalshiSettings(
-            trading_enabled=_get_optional_bool("KALSHI_TRADING_ENABLED", default=False),
             timeout_seconds=_get_optional_float(
                 "KALSHI_TIMEOUT_SECONDS",
                 default=15.0,
@@ -841,7 +822,6 @@ class KalshiSettings:
             raise ValueError("KALSHI_LIVE_API_KEY_ID and KALSHI_LIVE_PRIVATE_KEY_PEM are required together.")
 
         return KalshiSettings(
-            trading_enabled=settings.trading_enabled,
             timeout_seconds=settings.timeout_seconds,
             read_retry_attempts=settings.read_retry_attempts,
             read_retry_base_delay_seconds=settings.read_retry_base_delay_seconds,
@@ -858,22 +838,15 @@ class KalshiSettings:
 
 @dataclass(frozen=True)
 class IntradayMonitorSettings:
-    enabled: bool = False
-    allowed_jobs: list[str] = field(default_factory=list)
     operator_required_roles: list[str] = field(default_factory=list)
     jobs_required_roles: list[str] = field(default_factory=list)
 
     @staticmethod
     def from_env() -> "IntradayMonitorSettings":
-        settings = IntradayMonitorSettings(
-            enabled=_get_optional_bool("INTRADAY_MONITOR_ENABLED", default=False),
-            allowed_jobs=_split_csv(_get_optional_str("INTRADAY_MONITOR_ALLOWED_JOBS")),
+        return IntradayMonitorSettings(
             operator_required_roles=_split_csv(_get_optional_str("INTRADAY_MONITOR_OPERATOR_REQUIRED_ROLES")),
             jobs_required_roles=_split_csv(_get_optional_str("INTRADAY_MONITOR_JOBS_REQUIRED_ROLES")),
         )
-        if settings.enabled and not settings.allowed_jobs:
-            raise ValueError("INTRADAY_MONITOR_ALLOWED_JOBS is required when INTRADAY_MONITOR_ENABLED=true.")
-        return settings
 
 
 @dataclass(frozen=True)
@@ -973,16 +946,13 @@ class BrokerAccountPolicySettings:
 
 @dataclass(frozen=True)
 class BrokerAccountStatusRefreshSettings:
-    enabled: bool = True
     interval_seconds: int = 60
     stale_after_seconds: int = 300
     batch_size: int = 50
-    refresh_on_startup: bool = True
 
     @staticmethod
     def from_env() -> "BrokerAccountStatusRefreshSettings":
         return BrokerAccountStatusRefreshSettings(
-            enabled=_get_optional_bool("BROKER_ACCOUNT_STATUS_REFRESH_ENABLED", default=True),
             interval_seconds=_get_optional_int(
                 "BROKER_ACCOUNT_STATUS_REFRESH_INTERVAL_SECONDS",
                 default=60,
@@ -1001,7 +971,6 @@ class BrokerAccountStatusRefreshSettings:
                 minimum=1,
                 maximum=1_000,
             ),
-            refresh_on_startup=_get_optional_bool("BROKER_ACCOUNT_STATUS_REFRESH_ON_STARTUP", default=True),
         )
 
 
@@ -1012,16 +981,6 @@ class TradeDeskSettings:
     place_required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.TradeDesk.Place"])
     cancel_required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.TradeDesk.Cancel"])
     live_required_roles: list[str] = field(default_factory=lambda: ["AssetAllocation.TradeDesk.Live"])
-    global_kill_switch: bool = False
-    live_kill_switch: bool = True
-    paper_execution_enabled: bool = False
-    sandbox_execution_enabled: bool = False
-    live_execution_enabled: bool = False
-    simulated_execution_enabled: bool = False
-    provider_kill_switches: list[str] = field(default_factory=list)
-    account_kill_switches: list[str] = field(default_factory=list)
-    account_allowlist: list[str] = field(default_factory=list)
-    live_account_allowlist: list[str] = field(default_factory=list)
     max_order_notional: float = 50_000.0
     data_max_age_seconds: int = 300
 
@@ -1038,20 +997,6 @@ class TradeDeskSettings:
             or ["AssetAllocation.TradeDesk.Cancel"],
             live_required_roles=_split_csv(_get_optional_str("TRADE_DESK_LIVE_REQUIRED_ROLES"))
             or ["AssetAllocation.TradeDesk.Live"],
-            global_kill_switch=_get_optional_bool("TRADE_DESK_GLOBAL_KILL_SWITCH", default=False),
-            live_kill_switch=_get_optional_bool("TRADE_DESK_LIVE_KILL_SWITCH", default=True),
-            paper_execution_enabled=_get_optional_bool("TRADE_DESK_PAPER_EXECUTION_ENABLED", default=False),
-            sandbox_execution_enabled=_get_optional_bool("TRADE_DESK_SANDBOX_EXECUTION_ENABLED", default=False),
-            live_execution_enabled=_get_optional_bool("TRADE_DESK_LIVE_EXECUTION_ENABLED", default=False),
-            simulated_execution_enabled=_get_optional_bool("TRADE_DESK_SIMULATED_EXECUTION_ENABLED", default=False),
-            provider_kill_switches=[
-                provider.strip().lower()
-                for provider in _split_csv(_get_optional_str("TRADE_DESK_PROVIDER_KILL_SWITCHES"))
-                if provider.strip()
-            ],
-            account_kill_switches=_split_csv(_get_optional_str("TRADE_DESK_ACCOUNT_KILL_SWITCHES")),
-            account_allowlist=_split_csv(_get_optional_str("TRADE_DESK_ACCOUNT_ALLOWLIST")),
-            live_account_allowlist=_split_csv(_get_optional_str("TRADE_DESK_LIVE_ACCOUNT_ALLOWLIST")),
             max_order_notional=_get_optional_float(
                 "TRADE_DESK_MAX_ORDER_NOTIONAL",
                 default=50_000.0,
@@ -1281,11 +1226,11 @@ class ServiceSettings:
         if ui_auth_provider == "oidc" and auth_session_mode != "cookie":
             raise ValueError("UI_AUTH_PROVIDER=oidc requires API_AUTH_SESSION_MODE=cookie.")
         if ui_auth_provider == "password" and not password_auth.enabled:
-            raise ValueError("UI_AUTH_PROVIDER=password requires explicitly enabled break-glass password auth.")
+            raise ValueError("UI_AUTH_PROVIDER=password requires UI_SHARED_PASSWORD_HASH.")
         if ui_auth_provider == "password" and auth_session_mode != "cookie":
             raise ValueError("UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie.")
         if password_auth.enabled and ui_auth_provider != "password":
-            raise ValueError("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED requires UI_AUTH_PROVIDER=password.")
+            raise ValueError("UI_SHARED_PASSWORD_HASH requires UI_AUTH_PROVIDER=password.")
 
         anonymous_local_auth_enabled = False
         if not oidc_auth_enabled and not password_auth.enabled:
@@ -1293,10 +1238,10 @@ class ServiceSettings:
                 anonymous_local_auth_enabled = True
             else:
                 raise ValueError(
-                    "Deployed runtime requires API OIDC configuration or explicitly enabled break-glass password auth."
+                    "Deployed runtime requires API OIDC configuration or UI_AUTH_PROVIDER=password break-glass auth."
                 )
         if auth_session_mode == "cookie" and not (oidc_auth_enabled or password_auth.enabled):
-            raise ValueError("Cookie auth sessions require API OIDC auth or explicitly enabled break-glass password auth.")
+            raise ValueError("Cookie auth sessions require API OIDC auth or UI_AUTH_PROVIDER=password break-glass auth.")
 
         postgres_dsn = _get_optional_str("POSTGRES_DSN")
         ai_relay = AiRelaySettings.from_env()
@@ -1312,9 +1257,6 @@ class ServiceSettings:
             api_public_base_url=api_public_base_url,
         )
         symbol_enrichment = SymbolEnrichmentSettings.from_env()
-        if symbol_enrichment.enabled:
-            if not ai_relay.enabled:
-                raise ValueError("SYMBOL_ENRICHMENT_ENABLED=true requires AI_RELAY_ENABLED=true.")
         universe_generation = UniverseGenerationSettings.from_env(default_model=ai_relay.model)
         results_reconcile = ResultsReconcileSettings.from_env()
         intraday_monitor = IntradayMonitorSettings.from_env()

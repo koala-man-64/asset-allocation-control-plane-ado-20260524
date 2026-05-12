@@ -217,10 +217,7 @@ def _service(
 
 
 def test_alpaca_discovery_returns_onboardable_paper_candidate_with_posture() -> None:
-    service = _service(
-        settings=TradeDeskSettings(paper_execution_enabled=True),
-        alpaca_gateway=FakeAlpacaGateway(),
-    )
+    service = _service(settings=TradeDeskSettings(), alpaca_gateway=FakeAlpacaGateway())
 
     response = service.list_candidates(
         provider="alpaca",
@@ -486,7 +483,7 @@ def test_onboard_disabled_account_reenables_and_audits_operator_reason() -> None
     refresh_service = FakeRefreshService()
     service = _service(
         repo=repo,
-        settings=TradeDeskSettings(paper_execution_enabled=True),
+        settings=TradeDeskSettings(),
         alpaca_gateway=FakeAlpacaGateway(),
         refresh_service=refresh_service,
     )
@@ -526,9 +523,6 @@ def test_onboard_disabled_account_reenables_and_audits_operator_reason() -> None
 def test_live_posture_requires_live_role_and_live_allowlist() -> None:
     service = _service(
         settings=TradeDeskSettings(
-            live_execution_enabled=True,
-            live_kill_switch=False,
-            live_account_allowlist=["alpaca-live"],
             live_required_roles=["AssetAllocation.TradeDesk.Live"],
         ),
         alpaca_gateway=FakeAlpacaGateway(),

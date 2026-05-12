@@ -111,15 +111,11 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
         "#/components/schemas/UniverseDefinition-Output"
     )
     assert "RankingRefreshClaimRequest" in body["components"]["schemas"]
-    assert "ResultsReconcileRequest" in body["components"]["schemas"]
+    assert "ResultsReconcileRequest" not in body["components"]["schemas"]
     assert "DataDiscoveryCatalogResponse" in body["components"]["schemas"]
     assert "DataDiscoveryDatasetDetailResponse" in body["components"]["schemas"]
     assert "DataDiscoverySampleResponse" in body["components"]["schemas"]
-    reconcile_schema = body["paths"]["/api/internal/results/reconcile"]["post"]["requestBody"]["content"][
-        "application/json"
-    ]["schema"]
-    reconcile_ref = reconcile_schema.get("$ref") or reconcile_schema["anyOf"][0]["$ref"]
-    assert reconcile_ref == "#/components/schemas/ResultsReconcileRequest"
+    assert "requestBody" not in body["paths"]["/api/internal/results/reconcile"]["post"]
 
     assert docs_redirect.status_code == 307
     assert docs_redirect.headers.get("location") == "/api/docs"

@@ -149,13 +149,6 @@ class OpenAIResponsesGateway:
         self._settings = settings
 
     def assert_ready(self) -> None:
-        if not self._settings.enabled:
-            raise AiRelayGatewayError(
-                status_code=503,
-                code="ai_relay_disabled",
-                message="AI relay is disabled.",
-                retryable=False,
-            )
         if self._settings.provider == "openai" and not self._settings.api_key:
             raise AiRelayGatewayError(
                 status_code=503,

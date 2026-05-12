@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import pytest
 
@@ -105,31 +105,8 @@ async def test_kalshi_account_limits_invalid_provider_response_returns_502(
 
 
 @pytest.mark.asyncio
-async def test_kalshi_create_order_requires_trading_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KALSHI_TRADING_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.post(
-            "/api/providers/kalshi/orders",
-            json={
-                "environment": "demo",
-                "ticker": "KXTEST-1",
-                "side": "yes",
-                "action": "buy",
-                "count": 1,
-                "yes_price": 1,
-            },
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Kalshi trading is disabled."
-
-
-@pytest.mark.asyncio
 async def test_kalshi_create_order_requires_trade_role(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade")
 
     app = create_app()
@@ -156,7 +133,6 @@ async def test_kalshi_create_order_requires_trade_role(monkeypatch: pytest.Monke
 @pytest.mark.asyncio
 async def test_kalshi_create_order_normalizes_fixed_point_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("KALSHI_TRADING_ENABLED", "true")
     monkeypatch.setenv("KALSHI_TRADING_REQUIRED_ROLES", "AssetAllocation.Kalshi.Trade")
 
     app = create_app()

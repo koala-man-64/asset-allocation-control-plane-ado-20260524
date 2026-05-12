@@ -8,7 +8,7 @@ from anyio import from_thread
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 from psycopg import Error as PsycopgError
-from asset_allocation_contracts.results import ResultsReconcileRequest, ResultsReconcileResponse
+from asset_allocation_contracts.results import ResultsReconcileResponse
 from asset_allocation_contracts.strategy_publication import (
     StrategyPublicationReconcileSignalRequest,
     StrategyPublicationReconcileSignalResponse,
@@ -199,12 +199,11 @@ async def get_ranking_schema_revision(
 
 
 @router.post("/results/reconcile", response_model=ResultsReconcileResponse)
-async def reconcile_results(request: Request, payload: ResultsReconcileRequest) -> ResultsReconcileResponse:
+async def reconcile_results(request: Request) -> ResultsReconcileResponse:
     require_results_reconcile_job_access(request)
     return ResultsReconcileResponse.model_validate(
         reconcile_results_freshness(
             _require_postgres_dsn(request),
-            dry_run=payload.dryRun,
             execution_name=str(request.headers.get("X-Caller-Execution") or "").strip() or None,
         )
     )
@@ -289,7 +288,7 @@ async def complete_symbol_cleanup_work_route(
     payload: SymbolCleanupCompleteRequest,
     request: Request,
 ) -> SymbolCleanupRunSummary:
-    require_symbol_enrichment_job_access(request, require_enabled=False)
+    require_symbol_enrichment_job_access(request)
     try:
         return complete_symbol_cleanup_work(
             _require_postgres_dsn(request),
@@ -308,7 +307,7 @@ async def fail_symbol_cleanup_work_route(
     payload: SymbolCleanupFailRequest,
     request: Request,
 ) -> SymbolCleanupRunSummary:
-    require_symbol_enrichment_job_access(request, require_enabled=False)
+    require_symbol_enrichment_job_access(request)
     try:
         return fail_symbol_cleanup_work(
             _require_postgres_dsn(request),
@@ -321,7 +320,7 @@ async def fail_symbol_cleanup_work_route(
 
 @router.get("/symbol-cleanup/runs/{run_id}", response_model=SymbolCleanupRunSummary)
 async def get_symbol_cleanup_run_route(run_id: str, request: Request) -> SymbolCleanupRunSummary:
-    require_symbol_enrichment_job_access(request, require_enabled=False)
+    require_symbol_enrichment_job_access(request)
     run = get_symbol_cleanup_run(_require_postgres_dsn(request), run_id)
     if run is None:
         raise _not_found("Symbol cleanup run", run_id)
@@ -368,7 +367,7 @@ async def complete_intraday_monitor_run_route(
     payload: IntradayMonitorCompleteRequest,
     request: Request,
 ) -> IntradayMonitorRunSummary:
-    require_intraday_monitor_job_access(request, require_enabled=False)
+    require_intraday_monitor_job_access(request)
     try:
         run = complete_intraday_monitor_run(
             _require_postgres_dsn(request),
@@ -396,7 +395,7 @@ async def fail_intraday_monitor_run_route(
     payload: IntradayMonitorFailRequest,
     request: Request,
 ) -> IntradayMonitorRunSummary:
-    require_intraday_monitor_job_access(request, require_enabled=False)
+    require_intraday_monitor_job_access(request)
     try:
         run = fail_intraday_monitor_run(
             _require_postgres_dsn(request),
@@ -442,7 +441,7 @@ async def complete_intraday_refresh_batch_route(
     payload: IntradayRefreshCompleteRequest,
     request: Request,
 ) -> IntradayRefreshBatchSummary:
-    require_intraday_monitor_job_access(request, require_enabled=False)
+    require_intraday_monitor_job_access(request)
     try:
         batch = complete_intraday_refresh_batch(
             _require_postgres_dsn(request),
@@ -465,7 +464,7 @@ async def fail_intraday_refresh_batch_route(
     payload: IntradayRefreshFailRequest,
     request: Request,
 ) -> IntradayRefreshBatchSummary:
-    require_intraday_monitor_job_access(request, require_enabled=False)
+    require_intraday_monitor_job_access(request)
     try:
         batch = fail_intraday_refresh_batch(
             _require_postgres_dsn(request),

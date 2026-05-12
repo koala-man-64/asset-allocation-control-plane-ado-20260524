@@ -1227,14 +1227,12 @@ async def run_broker_account_status_refresh_loop(
     stop_event: asyncio.Event,
 ) -> None:
     logger.info(
-        "Broker account status refresh worker starting interval_seconds=%s stale_after_seconds=%s batch_size=%s refresh_on_startup=%s",
+        "Broker account status refresh worker starting interval_seconds=%s stale_after_seconds=%s batch_size=%s",
         settings.interval_seconds,
         settings.stale_after_seconds,
         settings.batch_size,
-        settings.refresh_on_startup,
     )
-    if settings.refresh_on_startup:
-        await asyncio.to_thread(service.refresh_due_accounts, force=True, trigger="scheduled")
+    await asyncio.to_thread(service.refresh_due_accounts, force=True, trigger="scheduled")
 
     while not stop_event.is_set():
         try:

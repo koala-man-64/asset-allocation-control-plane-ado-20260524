@@ -1,4 +1,4 @@
-location: East US
+﻿location: East US
 name: ${API_APP_NAME}
 type: Microsoft.App/containerApps
 identity:
@@ -136,8 +136,6 @@ properties:
         secretRef: alpaca-live-api-key-id
       - name: ALPACA_LIVE_SECRET_KEY
         secretRef: alpaca-live-secret-key
-      - name: KALSHI_TRADING_ENABLED
-        value: "${KALSHI_TRADING_ENABLED}"
       - name: KALSHI_TIMEOUT_SECONDS
         value: "${KALSHI_TIMEOUT_SECONDS}"
       - name: KALSHI_READ_RETRY_ATTEMPTS
@@ -172,8 +170,6 @@ properties:
         value: "${ETRADE_TOKEN_STORE_CONTAINER}"
       - name: ETRADE_TOKEN_STORE_BLOB_NAME
         value: "${ETRADE_TOKEN_STORE_BLOB_NAME}"
-      - name: ETRADE_TRADING_ENABLED
-        value: "${ETRADE_TRADING_ENABLED}"
       - name: ETRADE_TIMEOUT_SECONDS
         value: "${ETRADE_TIMEOUT_SECONDS}"
       - name: ETRADE_READ_RETRY_ATTEMPTS
@@ -202,8 +198,6 @@ properties:
         secretRef: etrade-live-consumer-secret
       - name: SCHWAB_APP_CALLBACK_URL
         value: "${SCHWAB_APP_CALLBACK_URL}"
-      - name: SCHWAB_TRADING_ENABLED
-        value: "${SCHWAB_TRADING_ENABLED}"
       - name: SCHWAB_TIMEOUT_SECONDS
         value: "${SCHWAB_TIMEOUT_SECONDS}"
       - name: SCHWAB_PENDING_AUTH_TTL_SECONDS
@@ -246,8 +240,6 @@ properties:
         value: "${API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS}"
       - name: API_AUTH_SESSION_SECRET_KEYS
         secretRef: api-auth-session-secret-keys
-      - name: UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED
-        value: "${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED}"
       - name: UI_SHARED_PASSWORD_HASH
         secretRef: ui-shared-password-hash
       - name: UI_BREAK_GLASS_PASSWORD_ROLES
@@ -256,8 +248,6 @@ properties:
         value: "${UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS}"
       - name: UI_BREAK_GLASS_PASSWORD_EXPIRES_AT
         value: "${UI_BREAK_GLASS_PASSWORD_EXPIRES_AT}"
-      - name: AI_RELAY_ENABLED
-        value: "${AI_RELAY_ENABLED}"
       - name: AI_RELAY_PROVIDER
         value: "${AI_RELAY_PROVIDER}"
       - name: AI_RELAY_MODEL
@@ -284,8 +274,6 @@ properties:
         value: "${AZURE_OPENAI_ENDPOINT}"
       - name: AZURE_OPENAI_TOKEN_SCOPE
         value: "${AZURE_OPENAI_TOKEN_SCOPE}"
-      - name: SYMBOL_ENRICHMENT_ENABLED
-        value: "${SYMBOL_ENRICHMENT_ENABLED}"
       - name: SYMBOL_ENRICHMENT_MODEL
         value: "${SYMBOL_ENRICHMENT_MODEL}"
       - name: SYMBOL_ENRICHMENT_CONFIDENCE_MIN

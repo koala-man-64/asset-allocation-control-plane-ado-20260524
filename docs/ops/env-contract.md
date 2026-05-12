@@ -35,11 +35,11 @@ Rules:
 - E*TRADE request tokens and access-token sessions are never setup or sync inputs. The control-plane obtains them through the E*TRADE OAuth connect flow and stores them in `ETRADE_TOKEN_STORE_CONTAINER` / `ETRADE_TOKEN_STORE_BLOB_NAME` using `AZURE_STORAGE_ACCOUNT_NAME` plus managed identity. `AZURE_STORAGE_CONNECTION_STRING` remains available for local break-glass/bootstrap flows.
 - Schwab access and refresh tokens are never setup or sync inputs. The control-plane obtains them through the Schwab OAuth connect flow or local bootstrap, stores them in `SCHWAB_TOKEN_STORE_CONTAINER` / `SCHWAB_TOKEN_STORE_BLOB_NAME` using `AZURE_STORAGE_ACCOUNT_NAME` plus managed identity, and refreshes access tokens from that shared token store. `AZURE_STORAGE_CONNECTION_STRING` remains available for local break-glass/bootstrap flows.
 - Broker connection maintainer state is not provider token material. It may contain status, failure codes, email throttle timestamps, and hashed auth request identifiers only.
-- Broker write routes are separately gated. Set `ETRADE_TRADING_ENABLED=true`, `SCHWAB_TRADING_ENABLED=true`, or `KALSHI_TRADING_ENABLED=true` only after the corresponding read integration, credentials, and broker trade roles are configured.
+- Broker write routes are active when the corresponding credentials, auth sessions, and broker trade roles are configured. Missing required broker configuration fails validation instead of silently disabling write paths.
 - `API_CORS_ALLOW_ORIGINS` should not stay blank in deployed environments. `scripts/setup-env.ps1` derives it from `UI_PUBLIC_HOSTNAME` when present, otherwise from the effective UI redirect origin and finally the live UI Container App ingress FQDN.
-- `UI_AUTH_PROVIDER=oidc` is the standard deployed browser mode. `UI_AUTH_PROVIDER=password` is break-glass only and requires `UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true`, `UI_SHARED_PASSWORD_HASH`, `UI_BREAK_GLASS_PASSWORD_ROLES`, `UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS`, and `UI_BREAK_GLASS_PASSWORD_EXPIRES_AT`.
+- `UI_AUTH_PROVIDER=oidc` is the standard deployed browser mode. `UI_AUTH_PROVIDER=password` is break-glass only and requires `UI_SHARED_PASSWORD_HASH`, `UI_BREAK_GLASS_PASSWORD_ROLES`, `UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS`, and `UI_BREAK_GLASS_PASSWORD_EXPIRES_AT`.
 - The parallel private runtime is controlled through the `ACA_*`, `PRIVATE_ENDPOINT_*`, `NAT_*`, `*_VNET_NAME`, and `UI_PUBLIC_HOSTNAME` vars in the env contract so the VNet-backed substrate and stable UI hostname stay explicit in source control.
-- `scripts/sync-all-to-azure-devops.ps1` reads only `.env.web` and this repo-local env contract, and fails fast if AI relay is enabled without the required AI key or role surface.
+- `scripts/sync-all-to-azure-devops.ps1` reads only `.env.web` and this repo-local env contract, and fails fast when the selected AI relay provider is missing required credentials or role surface.
 
 Operational ownership:
 

@@ -15,7 +15,6 @@ from api.service.settings import AiRelaySettings
 
 def _gateway_settings(**overrides: object) -> AiRelaySettings:
     values = {
-        "enabled": True,
         "api_key": "test-key",
         "model": "gpt-5.4-mini",
         "reasoning_effort": "low",

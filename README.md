@@ -49,7 +49,7 @@ Route model changes for this area are contracts-repo-first. Provider configurati
 - Auth requires the route-specific role `AssetAllocation.AiRelay.Use`.
 - Requests support `application/json` when no files are sent and `multipart/form-data` with a JSON `request` part plus repeated `files` parts when attachments are included.
 - Responses stream typed SSE events: `started`, `status`, `reasoning_summary_delta`, `output_text_delta`, `completed`, and `error`.
-- Runtime configuration is disabled by default. Enable it with `AI_RELAY_ENABLED=true`. Use `AI_RELAY_PROVIDER=azure_openai` plus `AZURE_OPENAI_ENDPOINT` for managed-identity Azure OpenAI, or `AI_RELAY_PROVIDER=openai` plus `AI_RELAY_API_KEY` for the direct OpenAI API-key path.
+- Runtime configuration is active when the selected provider is configured. Use `AI_RELAY_PROVIDER=azure_openai` plus `AZURE_OPENAI_ENDPOINT` for managed-identity Azure OpenAI, or `AI_RELAY_PROVIDER=openai` plus `AI_RELAY_API_KEY` for the direct OpenAI API-key path.
 - AI request and stream event models are imported from `asset-allocation-contracts`; regenerate `api/contracts/*` whenever those shared route models change.
 
 ## Operations
@@ -71,8 +71,8 @@ This is local-only adoption of published shared contracts; contract field owners
 
 - Canonical operator trading routes are under `/api/trade-accounts/*`. Provider routes under `/api/providers/alpaca/*` remain diagnostics.
 - `GET /api/trade-accounts/{account_id}/activities` returns `TradeBlotterResponse` rows persisted from Alpaca account activities during broker refresh.
-- Alpaca manual submit/cancel goes through the existing trade-desk gates before provider writes: role checks, account readiness, freshness, kill switches, environment flags, account allowlists, idempotency, confirmation token, and account policy checks.
-- Live execution remains disabled by default. Keep `TRADE_DESK_LIVE_EXECUTION_ENABLED=false` and `TRADE_DESK_LIVE_KILL_SWITCH=true` until an approved live-trading release explicitly changes them; live account and role allowlists are still required.
+- Alpaca manual submit/cancel goes through the existing trade-desk checks before provider writes: role checks, account readiness, freshness, idempotency, confirmation token, and account policy checks.
+- Live execution requires the configured broker credentials, live broker trade roles, account readiness, freshness, and any account policy confirmation checks to pass.
 - Ambiguous Alpaca write failures are recorded as `unknown_reconcile_required` with `reconciliationRequired=true`; operators must refresh/reconcile provider state before retrying.
 
 ## Backtesting Operations

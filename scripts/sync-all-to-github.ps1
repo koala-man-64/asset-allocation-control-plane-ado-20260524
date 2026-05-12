@@ -231,24 +231,22 @@ function Get-RequirementLevel {
     param([Parameter(Mandatory = $true)][string]$Name)
     if ($Name -in @(
         "UI_SHARED_PASSWORD_HASH",
-        "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED",
         "UI_BREAK_GLASS_PASSWORD_ROLES",
         "UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS",
         "UI_BREAK_GLASS_PASSWORD_EXPIRES_AT"
     )) {
-        if ($script:UiAuthProvider -eq "password" -or $script:BreakGlassPasswordAuthEnabled) { return "required" }
+        if ($script:UiAuthProvider -eq "password") { return "required" }
         return "optional"
     }
     if ($Name -eq "AI_RELAY_REQUIRED_ROLES") {
-        if ($script:AiRelayEnabled) { return "required" }
-        return "optional"
+        return "required"
     }
     if ($Name -eq "AI_RELAY_API_KEY") {
-        if ($script:AiRelayEnabled -and $script:AiRelayProvider -eq "openai") { return "required" }
+        if ($script:AiRelayProvider -eq "openai") { return "required" }
         return "optional"
     }
     if ($Name -eq "AZURE_OPENAI_ENDPOINT") {
-        if ($script:AiRelayEnabled -and $script:AiRelayProvider -eq "azure_openai") { return "required" }
+        if ($script:AiRelayProvider -eq "azure_openai") { return "required" }
         return "optional"
     }
     if ($script:RequiredEnvKeys.Contains($Name)) { return "required" }
@@ -267,19 +265,7 @@ function Assert-UiPasswordAuthConfiguration {
 
     $uiAuthProvider = if ($EnvMap.ContainsKey("UI_AUTH_PROVIDER")) { Normalize-EnvValue -Value $EnvMap["UI_AUTH_PROVIDER"] } else { "" }
     $uiAuthProvider = $uiAuthProvider.Trim().ToLowerInvariant()
-    $breakGlassEnabled = if ($EnvMap.ContainsKey("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED")) {
-        Test-TruthyValue -Value (Normalize-EnvValue -Value $EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"])
-    } else {
-        $false
-    }
-
-    if ($uiAuthProvider -ne "password" -and -not $breakGlassEnabled) { return }
-    if ($breakGlassEnabled -and $uiAuthProvider -ne "password") {
-        throw ".env.web UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password."
-    }
-    if (-not $breakGlassEnabled) {
-        throw ".env.web UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true before syncing."
-    }
+    if ($uiAuthProvider -ne "password") { return }
 
     $passwordHash = if ($EnvMap.ContainsKey("UI_SHARED_PASSWORD_HASH")) { Normalize-EnvValue -Value $EnvMap["UI_SHARED_PASSWORD_HASH"] } else { "" }
     if ([string]::IsNullOrWhiteSpace($passwordHash)) {
@@ -374,11 +360,6 @@ if ($undocumented.Count -gt 0) { throw ".env.web contains undocumented keys: $($
 Write-NormalizedQuotedScalarWarnings
 Write-IgnoredPlaceholderWarnings
 
-$aiRelayEnabled = $false
-if ($envMap.ContainsKey("AI_RELAY_ENABLED")) {
-    $aiRelayEnabled = Test-TruthyValue -Value $envMap["AI_RELAY_ENABLED"]
-}
-$script:AiRelayEnabled = $aiRelayEnabled
 $script:AiRelayProvider = if ($envMap.ContainsKey("AI_RELAY_PROVIDER")) {
     $provider = (Normalize-EnvValue -Value $envMap["AI_RELAY_PROVIDER"]).Trim().ToLowerInvariant()
     if ([string]::IsNullOrWhiteSpace($provider)) { "openai" } else { $provider }
@@ -393,12 +374,6 @@ $script:UiAuthProvider = if ($envMap.ContainsKey("UI_AUTH_PROVIDER")) {
 } else {
     ""
 }
-$script:BreakGlassPasswordAuthEnabled = if ($envMap.ContainsKey("UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED")) {
-    Test-TruthyValue -Value (Normalize-EnvValue -Value $envMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"])
-} else {
-    $false
-}
-
 $missingRequired = New-Object System.Collections.Generic.List[string]
 foreach ($key in ($contractMap.Keys | Sort-Object)) {
     if ((Get-RequirementLevel -Name $key) -ne "required") { continue }

@@ -102,7 +102,6 @@ stages:
                       export API_RUNTIME_IDENTITY_CLIENT_ID="${api_runtime_identity_client_id}"
                       export CONTAINER_APPS_ENVIRONMENT_ID="${container_apps_environment_id}"
                       export UI_AUTH_PROVIDER="${UI_AUTH_PROVIDER:-oidc}"
-                      export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED="${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED:-false}"
                       export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"
                       export API_OIDC_REQUIRED_SCOPES="${API_OIDC_REQUIRED_SCOPES:-}"
                       export API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS="${API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS:-${job_control_identity_client_id}}"
@@ -143,7 +142,7 @@ stages:
                       export SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION="${SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION:-2018-01-01}"
                       export SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS:-}"
                       export SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS:-}"
-                      echo "Control-plane UI auth pre-render: UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}; UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED}" >&2
+                      echo "Control-plane UI auth pre-render: UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}" >&2
                       case "${UI_AUTH_PROVIDER}" in
                         oidc|password)
                           ;;
@@ -156,12 +155,7 @@ stages:
                         echo "ADO auth drift: UI_AUTH_PROVIDER=password but UI_SHARED_PASSWORD_HASH is not selected in vg-aa-prod-secrets-runtime. Use OIDC for standard deploys or configure the complete break-glass password package." >&2
                         exit 1
                       fi
-                      if [ "${UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED}" = "true" ] && [ "${UI_AUTH_PROVIDER}" != "password" ]; then
-                        echo "ADO auth drift: UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password." >&2
-                        exit 1
-                      fi
                       if [ "${UI_AUTH_PROVIDER}" != "password" ]; then
-                        export UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=false
                         export UI_SHARED_PASSWORD_HASH=""
                         export UI_BREAK_GLASS_PASSWORD_ROLES=""
                         export UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS=""

@@ -31,7 +31,6 @@ Optional controls:
 - `KALSHI_READ_RETRY_BASE_DELAY_SECONDS`
 - `KALSHI_REQUIRED_ROLES`
 - `KALSHI_TRADING_REQUIRED_ROLES`
-- `KALSHI_TRADING_ENABLED=true` only when create, amend, and cancel should be allowed
 - `KALSHI_DEMO_BASE_URL` only for explicit paper/demo endpoint overrides
 - `KALSHI_LIVE_BASE_URL` only for explicit endpoint overrides
 
@@ -94,10 +93,9 @@ Use `reduce_only` when the intention is to flatten or shrink existing exposure i
 ## Role Model
 
 - all routes require normal operator auth and any optional `KALSHI_REQUIRED_ROLES`
-- create, amend, and cancel additionally require `KALSHI_TRADING_ENABLED=true`
 - create, amend, and cancel additionally require `KALSHI_TRADING_REQUIRED_ROLES`
 
-Keep `KALSHI_TRADING_ENABLED=false` until there is a clear owner for live prediction-market order flow, write reconciliation, and rollback.
+Create, amend, and cancel routes are active when Kalshi credentials and `KALSHI_TRADING_REQUIRED_ROLES` are configured.
 
 ## Ambiguous Write Recovery
 

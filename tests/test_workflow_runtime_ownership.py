@@ -279,8 +279,6 @@ def test_deploy_workflow_exports_subscription_id_for_manifest_rendering() -> Non
 
 def test_deploy_workflow_includes_ai_relay_runtime_env_and_smoke_checks() -> None:
     text = (repo_root() / "deploy" / "app_api.yaml").read_text(encoding="utf-8")
-    assert "name: AI_RELAY_ENABLED" in text
-    assert 'value: "${AI_RELAY_ENABLED}"' in text
     assert "name: AI_RELAY_PROVIDER" in text
     assert "name: AI_RELAY_API_KEY" in text
 
@@ -306,13 +304,10 @@ def test_deploy_workflow_includes_alpaca_runtime_env_and_secrets() -> None:
 def test_deploy_workflow_includes_etrade_and_schwab_runtime_env_and_secrets() -> None:
     text = (repo_root() / "deploy" / "app_api.yaml").read_text(encoding="utf-8")
     for name in (
-        "KALSHI_TRADING_ENABLED",
         "KALSHI_DEMO_API_KEY_ID",
         "KALSHI_LIVE_PRIVATE_KEY_PEM",
-        "ETRADE_TRADING_ENABLED",
         "ETRADE_SANDBOX_CONSUMER_KEY",
         "ETRADE_LIVE_CONSUMER_SECRET",
-        "SCHWAB_TRADING_ENABLED",
         "SCHWAB_CLIENT_ID",
         "SCHWAB_CLIENT_SECRET",
         "GMAIL_FROM_ADDRESS",
@@ -332,9 +327,7 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
         "SCHWAB_APP_CALLBACK_URL",
         "SCHWAB_PENDING_AUTH_TTL_SECONDS",
         "UI_AUTH_PROVIDER",
-        "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED",
         "UI_SHARED_PASSWORD_HASH",
-        "SYMBOL_ENRICHMENT_ENABLED",
         "SYMBOL_ENRICHMENT_MODEL",
         "SYMBOL_ENRICHMENT_CONFIDENCE_MIN",
         "SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN",

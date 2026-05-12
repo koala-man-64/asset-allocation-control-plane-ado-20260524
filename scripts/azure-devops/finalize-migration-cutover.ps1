@@ -677,12 +677,6 @@ function Normalize-EnvValue {
     return $Value.Trim()
 }
 
-function Test-TruthyValue {
-    param([AllowNull()][string]$Value)
-    $candidate = (Normalize-EnvValue -Value $Value).ToLowerInvariant()
-    return $candidate -in @("1", "true", "yes", "y", "on")
-}
-
 function Get-EnvValue {
     param([hashtable]$Map, [string]$Name)
     if (-not $Map.ContainsKey($Name)) { return "" }
@@ -698,23 +692,13 @@ function Assert-UiAuthConfiguration {
         throw "$SourceName UI_AUTH_PROVIDER must be oidc or password for Azure DevOps deploy sync."
     }
 
-    $breakGlassEnabled = Test-TruthyValue -Value (Get-EnvValue -Map $EnvMap -Name "UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED")
-    if ($breakGlassEnabled -and $provider -ne "password") {
-        throw "$SourceName UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true requires UI_AUTH_PROVIDER=password."
-    }
-
     if ($provider -ne "password") {
         $EnvMap["UI_AUTH_PROVIDER"] = "oidc"
-        $EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"] = "false"
         $EnvMap["UI_SHARED_PASSWORD_HASH"] = ""
         foreach ($key in $UiBreakGlassVariableNames) {
             $EnvMap[$key] = ""
         }
         return
-    }
-
-    if (-not $breakGlassEnabled) {
-        throw "$SourceName UI_AUTH_PROVIDER=password requires UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED=true before syncing."
     }
 
     $sessionMode = (Get-EnvValue -Map $EnvMap -Name "API_AUTH_SESSION_MODE").ToLowerInvariant()
@@ -729,7 +713,6 @@ function Assert-UiAuthConfiguration {
     }
 
     $EnvMap["UI_AUTH_PROVIDER"] = "password"
-    $EnvMap["UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED"] = "true"
 }
 
 function Test-StandardUiAuthInactiveVariable {

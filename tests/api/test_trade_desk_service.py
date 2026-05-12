@@ -249,36 +249,12 @@ def test_trade_desk_preview_fails_closed_when_fresh_timestamp_exceeds_max_age() 
     assert {"balancesAsOf", "positionsAsOf", "ordersAsOf"}.issubset(_risk_codes(response.riskChecks))
 
 
-def test_trade_desk_preview_blocks_approval_links_when_global_kill_switch_is_active() -> None:
-    service = TradeDeskService(
-        FakeTradeDeskRepository(_account()),
-        TradeDeskSettings(global_kill_switch=True),
-    )
-
-    response = service.preview_order(
-        "acct-paper",
-        TradeOrderPreviewRequest(
-            accountId="acct-paper",
-            environment="paper",
-            clientRequestId="client-global-kill",
-            symbol="MSFT",
-            side="buy",
-            orderType="market",
-            quantity=1,
-        ),
-        actor="desk@example.com",
-    )
-
-    assert response.blocked is True
-    assert "global_kill_switch" in _risk_codes(response.riskChecks)
-
-
 def test_trade_desk_place_persists_and_replays_idempotent_response() -> None:
     repo = FakeTradeDeskRepository(_account())
     gateway = FakeAlpacaGateway()
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True),
+        TradeDeskSettings(),
         alpaca_gateway=gateway,  # type: ignore[arg-type]
     )
     payload = TradeOrderPlaceRequest(
@@ -315,7 +291,7 @@ def test_trade_desk_cancel_submits_to_alpaca_provider() -> None:
     gateway = FakeAlpacaGateway()
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True),
+        TradeDeskSettings(),
         alpaca_gateway=gateway,  # type: ignore[arg-type]
     )
     place_payload = TradeOrderPlaceRequest(
@@ -356,7 +332,7 @@ def test_trade_desk_place_records_ambiguous_alpaca_write_for_reconciliation() ->
     repo = FakeTradeDeskRepository(_account())
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True),
+        TradeDeskSettings(),
         alpaca_gateway=FakeAlpacaGateway(ambiguous_submit=True),  # type: ignore[arg-type]
     )
     payload = TradeOrderPlaceRequest(
@@ -385,12 +361,7 @@ def test_live_place_requires_separate_oidc_release_actor_and_roles() -> None:
     repo = FakeTradeDeskRepository(_live_account())
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(
-            live_kill_switch=False,
-            live_execution_enabled=True,
-            simulated_execution_enabled=True,
-            live_account_allowlist=["acct-paper"],
-        ),
+        TradeDeskSettings(),
         confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
         alpaca_gateway=FakeAlpacaGateway(),  # type: ignore[arg-type]
     )
@@ -443,12 +414,7 @@ def test_live_place_blocks_magic_link_release_even_with_roles() -> None:
     repo = FakeTradeDeskRepository(_live_account())
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(
-            live_kill_switch=False,
-            live_execution_enabled=True,
-            simulated_execution_enabled=True,
-            live_account_allowlist=["acct-paper"],
-        ),
+        TradeDeskSettings(),
         confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
         alpaca_gateway=FakeAlpacaGateway(),  # type: ignore[arg-type]
     )
@@ -486,7 +452,7 @@ def test_trade_desk_place_blocks_when_confirmation_policy_is_not_satisfied() -> 
     configuration = _configuration(BrokerTradingPolicy(requireOrderConfirmation=True, allowedSides=["long"]))
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True, simulated_execution_enabled=True),
+        TradeDeskSettings(),
         confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
         configuration_repository=FakeConfigurationRepository(configuration),
     )
@@ -532,7 +498,7 @@ def test_trade_desk_preview_enforces_trading_policy_opening_order_limits() -> No
     )
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True, simulated_execution_enabled=True),
+        TradeDeskSettings(),
         configuration_repository=FakeConfigurationRepository(configuration),
     )
 
@@ -566,7 +532,7 @@ def test_trade_desk_blocks_option_orders_even_when_account_policy_allows_options
     configuration = _configuration(BrokerTradingPolicy(allowedSides=["long"], allowedAssetClasses=["option"]))
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True, simulated_execution_enabled=True),
+        TradeDeskSettings(),
         configuration_repository=FakeConfigurationRepository(configuration),
     )
 
@@ -595,7 +561,7 @@ def test_trade_desk_place_blocks_stale_confirmation_token() -> None:
     configuration = _configuration(BrokerTradingPolicy(requireOrderConfirmation=True, allowedSides=["long"]))
     service = TradeDeskService(
         repo,
-        TradeDeskSettings(paper_execution_enabled=True, simulated_execution_enabled=True),
+        TradeDeskSettings(),
         confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
         configuration_repository=FakeConfigurationRepository(configuration),
     )

@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import pytest
 
@@ -216,24 +216,8 @@ async def test_schwab_account_numbers_route_returns_reconnect_payload_when_sessi
 
 
 @pytest.mark.asyncio
-async def test_schwab_preview_route_requires_trading_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "false")
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.post(
-            "/api/providers/schwab/accounts/123456789/orders/preview",
-            json={"order": {"orderType": "MARKET", "session": "NORMAL"}},
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Schwab trading is disabled."
-
-
-@pytest.mark.asyncio
 async def test_schwab_preview_route_requires_trade_role(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
     monkeypatch.setenv("SCHWAB_TRADING_REQUIRED_ROLES", "AssetAllocation.Schwab.Trade")
 
     app = create_app()
@@ -253,7 +237,6 @@ async def test_schwab_preview_route_requires_trade_role(monkeypatch: pytest.Monk
 @pytest.mark.asyncio
 async def test_schwab_preview_route_calls_gateway_when_role_present(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
     monkeypatch.setenv("SCHWAB_TRADING_REQUIRED_ROLES", "AssetAllocation.Schwab.Trade")
 
     app = create_app()
@@ -285,7 +268,6 @@ async def test_schwab_preview_route_calls_gateway_when_role_present(monkeypatch:
 @pytest.mark.asyncio
 async def test_schwab_transactions_route_uses_read_access_only(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_oidc(monkeypatch)
-    monkeypatch.setenv("SCHWAB_TRADING_ENABLED", "true")
     monkeypatch.setenv("SCHWAB_TRADING_REQUIRED_ROLES", "AssetAllocation.Schwab.Trade")
 
     app = create_app()

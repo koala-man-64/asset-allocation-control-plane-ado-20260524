@@ -56,7 +56,6 @@ API_COOKIE_AUTH_BEARER_ALLOWED_CLIENT_IDS,deploy_var,variable,deploy_config,true
 API_AUTH_SESSION_IDLE_TTL_SECONDS,deploy_var,variable,deploy_config,true,Sliding idle lifetime in seconds for API auth session cookies. Standard browser default is 1800.
 API_AUTH_SESSION_ABSOLUTE_TTL_SECONDS,deploy_var,variable,deploy_config,true,Absolute maximum lifetime in seconds for API auth session cookies. Standard browser default is 28800.
 API_AUTH_SESSION_SECRET_KEYS,secret,keyvault,secret_store,true,Comma-separated auth session signing/encryption secrets; first key signs new cookies and later keys support rotation.
-UI_BREAK_GLASS_PASSWORD_AUTH_ENABLED,deploy_var,variable,deploy_config,true,Explicit break-glass flag for the shared-password flow. Leave false in standard deployments.
 UI_SHARED_PASSWORD_HASH,secret,keyvault,secret_store,true,Password verifier used only for explicit break-glass password auth. Generate a pbkdf2_sha256 or scrypt hash instead of storing the plaintext password.
 UI_BREAK_GLASS_PASSWORD_ROLES,deploy_var,variable,deploy_config,true,Comma-separated roles granted to the explicit break-glass password session.
 UI_BREAK_GLASS_PASSWORD_ALLOWED_CIDRS,deploy_var,variable,deploy_config,true,Comma-separated CIDR allowlist enforced before break-glass password auth is accepted.
@@ -80,7 +79,6 @@ NOTIFICATIONS_ACTION_PATH_TEMPLATE,deploy_var,variable,deploy_config,true,Path t
 NOTIFICATIONS_DEFAULT_TRADE_APPROVAL_TTL_SECONDS,deploy_var,variable,deploy_config,true,Default notification trade approval token lifetime in seconds.
 NOTIFICATIONS_ACS_EMAIL_SENDER,deploy_var,variable,deploy_config,true,Azure Communication Services email sender address for notifications.
 NOTIFICATIONS_ACS_SMS_FROM,deploy_var,variable,deploy_config,true,Azure Communication Services SMS sender number for notifications.
-AI_RELAY_ENABLED,deploy_var,variable,deploy_config,true,Enable or disable the control-plane AI relay endpoint.
 AI_RELAY_PROVIDER,deploy_var,variable,deploy_config,true,AI relay upstream provider. Use openai for API-key OpenAI or azure_openai for managed-identity Azure OpenAI.
 AI_RELAY_MODEL,deploy_var,variable,deploy_config,true,Deploy-time fixed OpenAI model used by the AI relay.
 AI_RELAY_REASONING_EFFORT,deploy_var,variable,deploy_config,true,Reasoning effort passed to reasoning-capable OpenAI models.
@@ -104,7 +102,6 @@ QUIVER_MAX_CONCURRENCY,deploy_var,variable,deploy_config,true,Maximum concurrent
 QUIVER_MAX_RETRIES,deploy_var,variable,deploy_config,true,Maximum retry attempts for retryable Quiver GET requests.
 QUIVER_BACKOFF_BASE_SECONDS,deploy_var,variable,deploy_config,true,Base backoff in seconds between retryable Quiver GET requests.
 QUIVER_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for Quiver read access.
-ETRADE_TRADING_ENABLED,deploy_var,variable,deploy_config,true,Separately enable or disable E*TRADE preview
 ETRADE_CALLBACK_URL,deploy_var,variable,deploy_config,true,Explicit E*TRADE callback URL. In cloud this should be https://<ui-host>/api/providers/etrade/connect/callback.
 ETRADE_TOKEN_STORE_CONTAINER,deploy_var,variable,deploy_config,true,ADLS-backed container used for the shared E*TRADE OAuth token store.
 ETRADE_TOKEN_STORE_BLOB_NAME,deploy_var,variable,deploy_config,true,Blob name used for the shared E*TRADE OAuth token JSON document.
@@ -117,7 +114,6 @@ ETRADE_IDLE_RENEW_SECONDS,deploy_var,variable,deploy_config,true,Idle threshold 
 ETRADE_SESSION_EXPIRY_GUARD_SECONDS,deploy_var,variable,deploy_config,true,Safety guard window in seconds before Eastern-midnight token expiry where preview or trade requests are blocked.
 ETRADE_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional route-specific roles required for E*TRADE read access.
 ETRADE_TRADING_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for E*TRADE preview
-SCHWAB_TRADING_ENABLED,deploy_var,variable,deploy_config,true,Separately enable or disable Schwab preview
 SCHWAB_APP_CALLBACK_URL,deploy_var,variable,deploy_config,true,Explicit Schwab callback URL. In cloud this should be https://<ui-host>/api/providers/schwab/connect/callback.
 SCHWAB_TIMEOUT_SECONDS,deploy_var,variable,deploy_config,true,Timeout in seconds for outbound Schwab OAuth and Trader API requests.
 SCHWAB_PENDING_AUTH_TTL_SECONDS,deploy_var,variable,deploy_config,true,Maximum lifetime in seconds for the single durable pending Schwab OAuth authorization request.
@@ -134,12 +130,9 @@ ALPACA_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional route-spec
 ALPACA_TRADING_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for Alpaca submit
 ALPACA_PAPER_TRADING_BASE_URL,deploy_var,variable,deploy_config,true,Optional paper Alpaca Trading API base URL override.
 ALPACA_LIVE_TRADING_BASE_URL,deploy_var,variable,deploy_config,true,Optional live Alpaca Trading API base URL override.
-BROKER_ACCOUNT_STATUS_REFRESH_ENABLED,deploy_var,variable,deploy_config,true,Enable or disable periodic broker account status refresh.
 BROKER_ACCOUNT_STATUS_REFRESH_INTERVAL_SECONDS,deploy_var,variable,deploy_config,true,Interval in seconds between broker account status refresh runs.
 BROKER_ACCOUNT_STATUS_STALE_AFTER_SECONDS,deploy_var,variable,deploy_config,true,Age in seconds after which cached broker account status is considered stale.
 BROKER_ACCOUNT_STATUS_REFRESH_BATCH_SIZE,deploy_var,variable,deploy_config,true,Maximum number of broker accounts refreshed in one batch.
-BROKER_ACCOUNT_STATUS_REFRESH_ON_STARTUP,deploy_var,variable,deploy_config,true,Refresh broker account status once during service startup.
-KALSHI_TRADING_ENABLED,deploy_var,variable,deploy_config,true,Separately enable or disable Kalshi create amend and cancel operations.
 KALSHI_TIMEOUT_SECONDS,deploy_var,variable,deploy_config,true,Timeout in seconds for outbound Kalshi API requests.
 KALSHI_READ_RETRY_ATTEMPTS,deploy_var,variable,deploy_config,true,Maximum retry attempts for retryable Kalshi read requests.
 KALSHI_READ_RETRY_BASE_DELAY_SECONDS,deploy_var,variable,deploy_config,true,Base backoff in seconds between retryable Kalshi read requests.
@@ -147,7 +140,6 @@ KALSHI_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional route-spec
 KALSHI_TRADING_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for Kalshi create amend and cancel access.
 KALSHI_DEMO_BASE_URL,deploy_var,variable,deploy_config,true,Optional Kalshi demo API base URL override for paper account monitoring.
 KALSHI_LIVE_BASE_URL,deploy_var,variable,deploy_config,true,Optional Kalshi live API base URL override.
-SYMBOL_ENRICHMENT_ENABLED,deploy_var,variable,deploy_config,true,Enable or disable the symbol cleanup and AI enrichment workflow.
 SYMBOL_ENRICHMENT_MODEL,deploy_var,variable,deploy_config,true,Deploy-time fixed OpenAI model used by symbol enrichment resolve.
 SYMBOL_ENRICHMENT_CONFIDENCE_MIN,deploy_var,variable,deploy_config,true,Minimum AI confidence accepted by internal symbol enrichment resolve.
 SYMBOL_ENRICHMENT_MAX_SYMBOLS_PER_RUN,deploy_var,variable,deploy_config,true,Upper bound for symbols enqueued in a single symbol enrichment run.
