@@ -53,7 +53,7 @@ Use the UI public host. After custom-domain cutover, this should be the custom U
 
 - `https://{ui-public-host}/api/providers/schwab/connect/callback`
 
-Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Azure DevOps variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, the internal API URL, the thin callback app after UI validation, or the break-glass public API URL for cloud operation.
+Set `SCHWAB_APP_CALLBACK_URL` to that exact value in Azure DevOps variables and the Schwab Developer Portal. Do not use `127.0.0.1`, a Container App Job URL, the internal API URL, a dedicated callback app, or the break-glass public API URL for cloud operation.
 
 Credential migration note: the downloaded credential file is source-only for secure migration into GitHub secrets or Key Vault. Do not commit it, log its contents, attach it to tickets, or persist it after migration.
 

@@ -61,7 +61,7 @@ Official references:
 - [Get Request Token](https://apisb.etrade.com/docs/api/authorization/request_token.html)
 - [Authorize Application](https://apisb.etrade.com/docs/api/authorization/authorize.html)
 
-When `ETRADE_CALLBACK_URL` is set to the public UI-host callback URL, the control-plane requests the token with that callback URL and requires `oauth_callback_confirmed=true`. Without a callback URL, local break-glass flows fall back to `oauth_callback=oob` and require manual verifier entry. Do not set E*TRADE callback registration to the private API FQDN, a Container App Job, the thin callback app after UI validation, or the break-glass public API URL.
+When `ETRADE_CALLBACK_URL` is set to the public UI-host callback URL, the control-plane requests the token with that callback URL and requires `oauth_callback_confirmed=true`. Without a callback URL, local break-glass flows fall back to `oauth_callback=oob` and require manual verifier entry. Do not set E*TRADE callback registration to the private API FQDN, a Container App Job, a dedicated callback app, or the break-glass public API URL.
 
 Use separate sandbox and live keys. The same callback path can be used for both because the control-plane matches callbacks by the pending request token.
 

@@ -6,7 +6,7 @@
 **Owner:** rdprokes@gmail.com
 **Classification:** Local-only change. No shared cross-repo data contract is modified; `tokens.json` is consumed only by code in this repo (`schwab/*`, `scripts/ops/*`).
 
-Cloud Schwab OAuth completion now uses the dedicated public OAuth callback Container App documented in [docs/ops/schwab-control-plane.md](../ops/schwab-control-plane.md). The loopback/paste flow in this plan is retained only as local emergency recovery.
+Cloud Schwab OAuth completion now uses the public UI callback proxy documented in [docs/ops/schwab-control-plane.md](../ops/schwab-control-plane.md), which forwards provider callback paths to the private control-plane API. The loopback/paste flow in this plan is retained only as local emergency recovery.
 
 ---
 

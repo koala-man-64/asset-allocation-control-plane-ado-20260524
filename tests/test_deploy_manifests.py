@@ -45,7 +45,6 @@ def test_deploy_root_contains_only_api_yaml_manifests() -> None:
         "app_api.yaml",
         "app_api_public.yaml",
         "app_broker_connection_maintainer.yaml",
-        "app_oauth_callback.yaml",
     }
 
 
@@ -218,50 +217,16 @@ def test_api_manifests_default_to_internal_parameterized_split_identity_runtime(
     assert public_doc["properties"]["configuration"]["ingress"]["external"] is True
 
 
-def test_oauth_callback_manifest_is_the_only_intentional_external_callback_surface() -> None:
+def test_dedicated_oauth_callback_manifest_is_retired() -> None:
     repo_root = _repo_root()
-    doc = _load_yaml(repo_root / "deploy" / "app_oauth_callback.yaml")
+    assert not (repo_root / "deploy" / ("app_" + "oauth_" + "callback.yaml")).exists()
 
-    assert doc["name"] == "${OAUTH_CALLBACK_APP_NAME}"
-    assert doc["properties"]["configuration"]["ingress"]["external"] is True
-    assert doc["properties"]["configuration"]["ingress"]["allowInsecure"] is False
-
-    container = doc["properties"]["template"]["containers"][0]
-    assert container["name"] == "asset-allocation-oauth-callback"
-    assert container["args"] == [
-        "api.service.oauth_callback_app:app",
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8000",
-    ]
-    env_names = {entry["name"] for entry in container["env"]}
-    assert {
-        "POSTGRES_DSN",
-        "API_PUBLIC_BASE_URL",
-        "BROKER_CONNECTION_AUTH_LINK_BASE_URL",
-        "BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER",
-        "BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME",
-        "ETRADE_CALLBACK_URL",
-        "ETRADE_TOKEN_STORE_CONTAINER",
-        "ETRADE_TOKEN_STORE_BLOB_NAME",
-        "ETRADE_SANDBOX_CONSUMER_KEY",
-        "ETRADE_SANDBOX_CONSUMER_SECRET",
-        "ETRADE_LIVE_CONSUMER_KEY",
-        "ETRADE_LIVE_CONSUMER_SECRET",
-        "SCHWAB_APP_CALLBACK_URL",
-        "SCHWAB_PENDING_AUTH_TTL_SECONDS",
-        "SCHWAB_TOKEN_STORE_CONTAINER",
-        "SCHWAB_TOKEN_STORE_BLOB_NAME",
-        "SCHWAB_CLIENT_ID",
-        "SCHWAB_CLIENT_SECRET",
-        "AZURE_STORAGE_ACCOUNT_NAME",
-        "AZURE_CLIENT_ID",
-    } <= env_names
-    assert "API_OIDC_ISSUER" not in env_names
-    assert "GMAIL_APP_PASSWORD" not in env_names
-    assert "ETRADE_ENABLED" not in env_names
-    assert "SCHWAB_ENABLED" not in env_names
+    for manifest_name in ("app_api.yaml", "app_broker_connection_maintainer.yaml"):
+        doc = _load_yaml(repo_root / "deploy" / manifest_name)
+        container = doc["properties"]["template"]["containers"][0]
+        assert "api.service." + "oauth_" + "callback_app:app" not in str(container)
+        env_names = {entry["name"] for entry in container["env"]}
+        assert {"ETRADE_CALLBACK_URL", "SCHWAB_APP_CALLBACK_URL"} <= env_names
 
 
 def test_broker_connection_maintainer_manifest_has_no_ingress_and_uses_worker_command() -> None:

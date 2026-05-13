@@ -754,11 +754,6 @@ function Get-UiContainerAppName {
     return $script:UiContainerAppName
 }
 
-function Get-OAuthCallbackContainerAppName {
-    $configuredName = Get-ConfiguredValue -Keys @("OAUTH_CALLBACK_APP_NAME") -Fallback "asset-allocation-oauth-callback"
-    return $configuredName
-}
-
 function Get-ContainerApp {
     param([Parameter(Mandatory = $true)][string]$AppName)
     if ([string]::IsNullOrWhiteSpace($AppName)) { return $null }
@@ -922,9 +917,7 @@ function Get-OAuthCallbackPublicBaseUrl {
     $uiOrigin = Get-UiPublicBaseUrl
     if (-not [string]::IsNullOrWhiteSpace($uiOrigin)) { return $uiOrigin }
 
-    $app = Get-ContainerApp -AppName (Get-OAuthCallbackContainerAppName)
-    if ($null -eq $app) { return "" }
-    return (Get-ContainerAppIngressOrigin -App $app -RequireExternal)
+    return ""
 }
 
 function Get-ProviderCallbackUrl {
