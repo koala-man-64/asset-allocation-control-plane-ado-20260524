@@ -127,6 +127,7 @@ stages:
                         ui_public_origin="https://${ui_public_host%/}"
                       fi
                       export BROKER_CONNECTION_AUTH_LINK_BASE_URL="${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-${ui_public_origin}}"
+                      export ETRADE_AUTH_LINK_BASE_URL="${ETRADE_AUTH_LINK_BASE_URL:-${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-}}"
                       if [ -n "${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-}" ]; then
                         broker_callback_origin="${BROKER_CONNECTION_AUTH_LINK_BASE_URL%/}"
                         export ETRADE_CALLBACK_URL="${ETRADE_CALLBACK_URL:-${broker_callback_origin}/api/providers/etrade/connect/callback}"
@@ -136,6 +137,7 @@ stages:
                       export BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS="${BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS:-900}"
                       export BROKER_CONNECTION_MAINTAINER_BATCH_SIZE="${BROKER_CONNECTION_MAINTAINER_BATCH_SIZE:-500}"
                       export BROKER_CONNECTION_NOTIFY_TO="${BROKER_CONNECTION_NOTIFY_TO:-${SCHWAB_REAUTH_NOTIFY_TO:-}}"
+                      export ETRADE_AUTH_NOTIFY_TO="${ETRADE_AUTH_NOTIFY_TO:-${BROKER_CONNECTION_NOTIFY_TO:-}}"
                       export BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER="${BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER:-broker-connection-maintainer}"
                       export BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME="${BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME:-state.json}"
                       export NOTIFICATIONS_DELIVERY_PROVIDER="${NOTIFICATIONS_DELIVERY_PROVIDER:-log}"

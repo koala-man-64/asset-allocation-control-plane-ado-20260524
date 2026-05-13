@@ -344,6 +344,10 @@ def test_deploy_workflow_exports_manifest_runtime_env_surface() -> None:
 def test_deploy_workflow_derives_broker_callback_urls_from_public_ui_origin() -> None:
     text = (repo_root() / "azure-pipelines" / "deploy-prod.yml").read_text(encoding="utf-8")
     assert 'export BROKER_CONNECTION_AUTH_LINK_BASE_URL="${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-${ui_public_origin}}"' in text
+    assert (
+        'export ETRADE_AUTH_LINK_BASE_URL="${ETRADE_AUTH_LINK_BASE_URL:-${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-}}"'
+        in text
+    )
     assert 'broker_callback_origin="${BROKER_CONNECTION_AUTH_LINK_BASE_URL%/}"' in text
     assert (
         'export ETRADE_CALLBACK_URL="${ETRADE_CALLBACK_URL:-${broker_callback_origin}/api/providers/etrade/connect/callback}"'
