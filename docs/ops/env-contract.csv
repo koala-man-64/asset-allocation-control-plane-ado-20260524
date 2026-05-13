@@ -51,7 +51,7 @@ API_OIDC_AUDIENCE,deploy_var,variable,deploy_config,true,OIDC audience or API ap
 API_OIDC_JWKS_URL,deploy_var,variable,deploy_config,true,Explicit JWKS url when discovery is not enough.
 API_OIDC_REQUIRED_SCOPES,deploy_var,variable,deploy_config,true,Optional required scopes for API access.
 API_OIDC_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Optional required roles for API access.
-API_AUTH_SESSION_MODE,deploy_var,variable,deploy_config,true,Auth session transport mode. Standard browser deployments use cookie.
+API_AUTH_SESSION_MODE,deploy_var,variable,deploy_config,true,Control-plane API auth session mode. Must be bearer; browser cookies terminate at the UI edge/oauth2-proxy.
 DATA_DISCOVERY_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for data discovery catalog and raw Postgres read access.
 DATA_DISCOVERY_WRITE_REQUIRED_ROLES,deploy_var,variable,deploy_config,true,Route-specific roles required for raw Postgres update and purge access.
 DATA_DISCOVERY_VISIBLE_SCHEMAS,deploy_var,variable,deploy_config,true,Comma-separated schema allowlist exposed by the data discovery surface and raw Postgres explorer.

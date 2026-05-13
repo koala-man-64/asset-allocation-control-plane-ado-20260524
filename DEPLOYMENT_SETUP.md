@@ -179,8 +179,8 @@ GitHub variables:
    - `/config.js`
    - `/config.js` exposes `oidcPostLogoutRedirectUri` whenever browser OIDC is enabled
    - `/openapi.json` redirects to the active OpenAPI document
-   - if browser OIDC is enabled, `POST /api/auth/session` returns `401` without a bearer token on auth-required deployments and `200` with a valid operator token
-   - `GET /api/auth/session` returns `200` only after the backend cookie session has been established
+   - if browser OIDC is enabled, browser cookies terminate at the UI edge/oauth2-proxy and the control-plane API remains `API_AUTH_SESSION_MODE=bearer`
+   - `GET /api/auth/session` returns `401` without a bearer token on auth-required deployments and `200` with a valid operator token; no control-plane auth response emits `Set-Cookie`
    - `/api/ai/chat/stream` returns `401` without a bearer token
    - `/api/ai/chat/stream` returns `403` for an authenticated token that lacks `AssetAllocation.AiRelay.Use`
    - `/api/ai/chat/stream` returns a streamed `completed` event for an authorized token when AI relay provider credentials are configured

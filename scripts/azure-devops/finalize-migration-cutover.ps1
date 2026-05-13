@@ -688,31 +688,24 @@ function Assert-UiAuthConfiguration {
 
     $provider = (Get-EnvValue -Map $EnvMap -Name "UI_AUTH_PROVIDER").ToLowerInvariant()
     if ([string]::IsNullOrWhiteSpace($provider)) { $provider = "oidc" }
-    if ($provider -notin @("oidc", "password")) {
-        throw "$SourceName UI_AUTH_PROVIDER must be oidc or password for Azure DevOps deploy sync."
-    }
-
-    if ($provider -ne "password") {
-        $EnvMap["UI_AUTH_PROVIDER"] = "oidc"
-        $EnvMap["UI_SHARED_PASSWORD_HASH"] = ""
-        foreach ($key in $UiBreakGlassVariableNames) {
-            $EnvMap[$key] = ""
-        }
-        return
+    if ($provider -notin @("oidc")) {
+        throw "$SourceName UI_AUTH_PROVIDER must be oidc for Azure DevOps deploy sync. Password auth is no longer supported."
     }
 
     $sessionMode = (Get-EnvValue -Map $EnvMap -Name "API_AUTH_SESSION_MODE").ToLowerInvariant()
-    if ($sessionMode -ne "cookie") {
-        throw "$SourceName UI_AUTH_PROVIDER=password requires API_AUTH_SESSION_MODE=cookie before syncing."
+    if ([string]::IsNullOrWhiteSpace($sessionMode)) { $sessionMode = "bearer" }
+    if ($sessionMode -ne "bearer") {
+        throw "$SourceName API_AUTH_SESSION_MODE must be bearer for Azure DevOps deploy sync. Cookie auth sessions are no longer supported."
     }
 
-    $required = @("UI_SHARED_PASSWORD_HASH") + $UiBreakGlassVariableNames
-    $missing = @($required | Where-Object { [string]::IsNullOrWhiteSpace((Get-EnvValue -Map $EnvMap -Name $_)) })
-    if ($missing.Count -gt 0) {
-        throw "$SourceName UI_AUTH_PROVIDER=password is missing required values: $($missing -join ', ')."
+    $legacy = @("UI_SHARED_PASSWORD_HASH") + $UiBreakGlassVariableNames
+    $configuredLegacy = @($legacy | Where-Object { -not [string]::IsNullOrWhiteSpace((Get-EnvValue -Map $EnvMap -Name $_)) })
+    if ($configuredLegacy.Count -gt 0) {
+        throw "$SourceName cookie/password auth environment variables are no longer supported: $($configuredLegacy -join ', ')."
     }
 
-    $EnvMap["UI_AUTH_PROVIDER"] = "password"
+    $EnvMap["UI_AUTH_PROVIDER"] = "oidc"
+    $EnvMap["API_AUTH_SESSION_MODE"] = "bearer"
 }
 
 function Test-StandardUiAuthInactiveVariable {

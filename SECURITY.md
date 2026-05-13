@@ -10,10 +10,10 @@ If GitHub Security Advisories are not available for this repo, report the issue 
 
 - Production deploys must configure `API_OIDC_ISSUER`, `API_OIDC_AUDIENCE`, `UI_OIDC_CLIENT_ID`, `UI_OIDC_AUTHORITY`, `UI_OIDC_SCOPES`, `UI_OIDC_REDIRECT_URI`, and `ASSET_ALLOCATION_API_SCOPE`.
 - OIDC auth validates issuer and audience and can require scopes and roles. The service discovers JWKS from the issuer unless `API_OIDC_JWKS_URL` is set explicitly.
-- The UI owns `/ui-config.js`; the control plane owns `POST /api/auth/session`, secure session cookies, CSRF enforcement, and role validation.
+- The UI edge owns `/ui-config.js` and browser cookie/session handling through oauth2-proxy. Browser cookies terminate at that edge boundary; the control-plane API remains bearer-only with `API_AUTH_SESSION_MODE=bearer`.
 - Browser OIDC requires an explicit absolute `UI_OIDC_REDIRECT_URI`; deployed environments should use `https://.../auth/callback`, and the control plane derives `https://.../auth/logout-complete` from that callback origin for sign-out completion unless `UI_OIDC_POST_LOGOUT_REDIRECT_URI` is set explicitly.
-- `POST /api/auth/session` accepts an Entra bearer only for the bootstrap exchange, then issues the backend cookie session used by later REST and realtime traffic. `GET /api/auth/session` returns a no-store auth session summary after the cookie session is established.
-- Shared-password auth is only available when `UI_AUTH_PROVIDER=password` and must include a shared-password verifier, CIDR restriction, expiry, and assigned break-glass roles.
+- `GET /api/auth/session` returns a no-store auth session summary only for a valid Entra bearer token in deployed mode. The control plane does not parse browser cookies, create server-side sessions, enforce CSRF state, or emit `Set-Cookie` for API auth.
+- Shared-password auth is no longer supported.
 - Local development can fall back to anonymous access only when no auth providers are configured and the runtime is local. Deployed environments do not allow anonymous auth.
 
 ## Secrets and Identities

@@ -67,6 +67,27 @@ async def test_auth_session_endpoint_returns_bearer_oidc_claim_summary(
 
 
 @pytest.mark.asyncio
+async def test_auth_session_endpoint_rejects_cookie_without_bearer_in_deployed_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+
+    app = create_app()
+
+    async with get_test_client(app) as client:
+        resp = await client.get(
+            "/api/auth/session",
+            headers={"Cookie": "_oauth2_proxy=edge-session; asset_allocation_session=legacy"},
+        )
+
+    assert resp.status_code == 401
+    assert resp.headers.get("www-authenticate") == "Bearer"
+    assert resp.headers.get_list("set-cookie") == []
+    assert resp.json() == {"detail": "Unauthorized."}
+
+
+@pytest.mark.asyncio
 async def test_auth_session_endpoint_propagates_forbidden(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
@@ -104,6 +125,26 @@ async def test_auth_session_no_longer_creates_or_deletes_backend_cookies(
     assert delete_resp.status_code == 405
     assert post_resp.headers.get_list("set-cookie") == []
     assert delete_resp.headers.get_list("set-cookie") == []
+
+
+@pytest.mark.asyncio
+async def test_control_plane_auth_route_methods_do_not_emit_set_cookie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
+
+    app = create_app()
+
+    async with get_test_client(app) as client:
+        responses = [
+            await client.get("/api/auth/session"),
+            await client.post("/api/auth/session", headers={"Authorization": "Bearer token"}),
+            await client.delete("/api/auth/session", headers={"Authorization": "Bearer token"}),
+        ]
+
+    assert [response.status_code for response in responses] == [401, 405, 405]
+    assert all(response.headers.get_list("set-cookie") == [] for response in responses)
 
 
 @pytest.mark.asyncio

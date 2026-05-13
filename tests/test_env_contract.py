@@ -1199,6 +1199,15 @@ else:
     assert ".env.web UI_AUTH_PROVIDER=password is no longer supported" in error_output
 
 
+def test_azure_devops_sync_script_rejects_cookie_and_password_modes() -> None:
+    text = (repo_root() / "scripts" / "sync-all-to-azure-devops.ps1").read_text(encoding="utf-8")
+
+    assert "API_AUTH_SESSION_MODE must be bearer for Azure DevOps deploy sync" in text
+    assert "Cookie auth sessions are no longer supported" in text
+    assert "Password auth is no longer supported" in text
+    assert "requires API_AUTH_SESSION_MODE=cookie" not in text
+
+
 def test_sync_script_rejects_legacy_cookie_password_keys(tmp_path: Path) -> None:
     temp_repo = tmp_path / "repo"
     (temp_repo / "scripts").mkdir(parents=True)
