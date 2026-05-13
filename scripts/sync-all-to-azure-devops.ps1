@@ -64,8 +64,12 @@ function Assert-UiAuthConfiguration {
 
     $sessionMode = (Get-EnvValue -Map $EnvMap -Name "API_AUTH_SESSION_MODE").ToLowerInvariant()
     if ([string]::IsNullOrWhiteSpace($sessionMode)) { $sessionMode = "bearer" }
+    if ($sessionMode -eq "cookie") {
+        Write-Warning "$SourceName API_AUTH_SESSION_MODE=cookie is legacy API cookie mode; Azure DevOps deploy sync will write bearer."
+        $sessionMode = "bearer"
+    }
     if ($sessionMode -ne "bearer") {
-        throw "$SourceName API_AUTH_SESSION_MODE must be bearer for Azure DevOps deploy sync. Cookie auth sessions are no longer supported."
+        throw "$SourceName API_AUTH_SESSION_MODE must be bearer for Azure DevOps deploy sync."
     }
 
     $legacy = @("UI_SHARED_PASSWORD_HASH") + $UiBreakGlassVariableNames
