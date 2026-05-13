@@ -200,6 +200,40 @@ def _summarize_job_log_execution(execution: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _parse_arm_job_executions(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    values = payload.get("value") if isinstance(payload.get("value"), list) else []
+    executions: List[Dict[str, Any]] = []
+    for item in values:
+        if not isinstance(item, dict):
+            continue
+        props = item.get("properties") if isinstance(item.get("properties"), dict) else {}
+        start_time = str(props.get("startTime") or "")
+        end_time = str(props.get("endTime") or "")
+        executions.append(
+            {
+                "executionName": str(item.get("name") or "") or None,
+                "executionId": str(item.get("id") or "") or None,
+                "status": str(props.get("status") or "") or None,
+                "startTime": start_time or None,
+                "endTime": end_time or None,
+            }
+        )
+    return executions
+
+
+def _active_job_execution_conflict_detail(job_name: str, execution: Dict[str, Any]) -> str:
+    execution_name = str(execution.get("executionName") or "").strip()
+    status = str(execution.get("status") or "").strip()
+    subject = f"Job {job_name}"
+    if execution_name:
+        subject = f"{subject} already has an active execution {execution_name}"
+    else:
+        subject = f"{subject} already has an active execution"
+    if status:
+        subject = f"{subject} with status {status}"
+    return f"{subject}. Wait for it to finish or stop it before starting another run."
+
+
 def _extract_console_log_entries(payload: Dict[str, Any]) -> List[Dict[str, Optional[str]]]:
     entries: List[Dict[str, Optional[str]]] = []
     for row in extract_first_table_rows(payload):
@@ -281,6 +315,13 @@ _select_anchored_job_executions = _compat_export(
     "_select_anchored_job_executions",
     _select_anchored_job_executions_impl,
 )
+_parse_arm_job_executions_impl = _parse_arm_job_executions
+_parse_arm_job_executions = _compat_export("_parse_arm_job_executions", _parse_arm_job_executions_impl)
+_active_job_execution_conflict_detail_impl = _active_job_execution_conflict_detail
+_active_job_execution_conflict_detail = _compat_export(
+    "_active_job_execution_conflict_detail",
+    _active_job_execution_conflict_detail_impl,
+)
 _coalesce_log_row_string_impl = _coalesce_log_row_string
 _coalesce_log_row_string = _compat_export("_coalesce_log_row_string", _coalesce_log_row_string_impl)
 _extract_console_log_entries_impl = _extract_console_log_entries
@@ -309,6 +350,8 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
         emit_realtime = _runtime_attr(runtime, "_emit_realtime")
         jobs_topic = _runtime_attr(runtime, "REALTIME_TOPIC_JOBS")
         system_health_topic = _runtime_attr(runtime, "REALTIME_TOPIC_SYSTEM_HEALTH")
+        parse_arm_job_executions = _runtime_attr(runtime, "_parse_arm_job_executions")
+        active_job_execution_conflict_detail = _runtime_attr(runtime, "_active_job_execution_conflict_detail")
 
         validate_auth(request)
         control_context = job_control_context(request)
@@ -355,7 +398,34 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
         try:
             with azure_arm_client(cfg) as arm:
                 job_url = arm.resource_url(provider="Microsoft.App", resource_type="jobs", name=resolved)
+                try:
+                    exec_payload = arm.get_json(f"{job_url}/executions")
+                except Exception as exc:
+                    logger.exception("Failed to list Azure job executions before trigger: job=%s", resolved)
+                    raise HTTPException(status_code=502, detail=f"Failed to list job executions: {exc}") from exc
+
+                executions = parse_arm_job_executions(exec_payload)
+                active_executions = [execution for execution in executions if _is_active_job_execution(execution)]
+                if active_executions:
+                    active_execution = active_executions[0]
+                    logger.warning(
+                        "Blocked duplicate Azure job run: job=%s activeExecution=%s activeStatus=%s "
+                        "activeExecutionCount=%d actor=%s requestId=%s",
+                        resolved,
+                        active_execution.get("executionName") or "-",
+                        active_execution.get("status") or "-",
+                        len(active_executions),
+                        control_context.get("actor") or "-",
+                        control_context.get("requestId") or "-",
+                    )
+                    raise HTTPException(
+                        status_code=409,
+                        detail=active_job_execution_conflict_detail(resolved, active_execution),
+                    )
+
                 payload = arm.post_json(f"{job_url}/start")
+        except HTTPException:
+            raise
         except httpx_module.HTTPStatusError as exc:
             message = extract_arm_error_message(exc.response)
             logger.warning(
@@ -508,24 +578,10 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
             raise HTTPException(status_code=502, detail=f"Failed to list job executions: {exc}") from exc
 
         now = datetime_cls.now(timezone_obj.utc)
-        values = exec_payload.get("value") if isinstance(exec_payload.get("value"), list) else []
-        executions: List[Dict[str, Any]] = []
-        for item in values:
-            if not isinstance(item, dict):
-                continue
-            props = item.get("properties") if isinstance(item.get("properties"), dict) else {}
-            start_time = str(props.get("startTime") or "")
-            end_time = str(props.get("endTime") or "")
-            executions.append(
-                {
-                    "executionName": str(item.get("name") or "") or None,
-                    "executionId": str(item.get("id") or "") or None,
-                    "status": str(props.get("status") or "") or None,
-                    "startTime": start_time or None,
-                    "endTime": end_time or None,
-                    "_start_ts": (parse_dt(start_time) or now).timestamp(),
-                }
-            )
+        executions = _parse_arm_job_executions(exec_payload)
+        for execution in executions:
+            start_time = str(execution.get("startTime") or "")
+            execution["_start_ts"] = (parse_dt(start_time) or now).timestamp()
 
         executions.sort(key=lambda e: float(e.get("_start_ts") or 0.0), reverse=True)
         selected = select_anchored_job_executions(executions, limit=max(0, int(runs)))
@@ -807,6 +863,8 @@ union isfuzzy=true ContainerAppConsoleLogs_CL, ContainerAppConsoleLogs
         "stop_job": stop_job,
         "resume_job": resume_job,
         "get_job_logs": get_job_logs,
+        "_parse_arm_job_executions": _parse_arm_job_executions,
+        "_active_job_execution_conflict_detail": _active_job_execution_conflict_detail,
     }
 
 
