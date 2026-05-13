@@ -155,6 +155,10 @@ def _blob_prefix(layer: LayerKey, domain: DomainKey) -> Optional[str]:
             return "price-target-data/"
         if domain_key == "government-signals":
             return f"{government_signals_slug}/runs/"
+        if domain_key == "economic-catalyst":
+            return "economic-catalyst/runs/"
+        if domain_key == "quiver-data":
+            return "quiver-data/runs/"
         if domain_key == "platinum":
             return "platinum/"
     if layer_key == "silver":
@@ -164,6 +168,10 @@ def _blob_prefix(layer: LayerKey, domain: DomainKey) -> Optional[str]:
             return "price-target-data/"
         if domain_key == "government-signals":
             return f"{government_signals_slug}/"
+        if domain_key == "economic-catalyst":
+            return "economic-catalyst/"
+        if domain_key == "quiver-data":
+            return "quiver-data/"
     if layer_key == "gold":
         if domain_key in {"market", "finance", "earnings"}:
             return f"{domain_key}/"
@@ -171,6 +179,10 @@ def _blob_prefix(layer: LayerKey, domain: DomainKey) -> Optional[str]:
             return "targets/"
         if domain_key == "government-signals":
             return f"{government_signals_slug}/"
+        if domain_key == "economic-catalyst":
+            return "economic-catalyst/"
+        if domain_key == "quiver-data":
+            return "quiver/"
         if domain_key == "regime":
             return "regime/"
     if layer_key == "platinum":
@@ -308,7 +320,17 @@ def _artifact_domain_metadata_payload(
     domain_key: str,
     container: str,
 ) -> Optional[Dict[str, Any]]:
-    artifact = domain_artifacts.load_domain_artifact(layer=layer_key, domain=domain_key)
+    try:
+        artifact = domain_artifacts.load_domain_artifact(layer=layer_key, domain=domain_key)
+    except ValueError as exc:
+        if "Unsupported layer/domain for metadata artifacts" in str(exc):
+            logger.info(
+                "Domain metadata artifact lookup unsupported; falling back to blob scan. layer=%s domain=%s",
+                layer_key,
+                domain_key,
+            )
+            return None
+        raise
     if not isinstance(artifact, dict):
         return None
     return build_domain_metadata_snapshot_metadata_from_artifact(
@@ -939,7 +961,9 @@ def collect_domain_metadata(*, layer: str, domain: str, force_refresh: bool = Fa
         symbol_truncated = False
         finance_subfolder_symbol_counts: Optional[Dict[FinanceSubfolderKey, int]] = None
         listing_prefix = _ticker_listing_prefix(layer_key, domain_key)
-        alpha26_layout = _is_alpha26_layout(layer_key)
+        alpha26_layout = domain_key in {"market", "finance", "earnings", "price-target"} and _is_alpha26_layout(
+            layer_key
+        )
         if domain_key == "finance" and prefix == "finance-data/":
             symbol_count, finance_subfolder_symbol_counts, symbol_truncated = _count_finance_symbols_from_listing(
                 client,

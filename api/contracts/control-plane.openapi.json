@@ -48480,12 +48480,12 @@
             }
           },
           {
-            "description": "Domain key (market|finance|earnings|price-target|platinum)",
+            "description": "Domain key (market|finance|earnings|price-target|government-signals|economic-catalyst|quiver-data|platinum)",
             "in": "query",
             "name": "domain",
             "required": true,
             "schema": {
-              "description": "Domain key (market|finance|earnings|price-target|platinum)",
+              "description": "Domain key (market|finance|earnings|price-target|government-signals|economic-catalyst|quiver-data|platinum)",
               "title": "Domain",
               "type": "string"
             }
@@ -48554,7 +48554,7 @@
             }
           },
           {
-            "description": "Optional comma-separated domain filter (e.g. market,finance,earnings,price-target).",
+            "description": "Optional comma-separated domain filter (e.g. market,finance,economic-catalyst,quiver-data).",
             "in": "query",
             "name": "domains",
             "required": false,
@@ -48567,7 +48567,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Optional comma-separated domain filter (e.g. market,finance,earnings,price-target).",
+              "description": "Optional comma-separated domain filter (e.g. market,finance,economic-catalyst,quiver-data).",
               "title": "Domains"
             }
           },

@@ -797,6 +797,7 @@ def test_system_health_defaults_arm_api_version_when_not_set(monkeypatch: pytest
     monkeypatch.delenv("SYSTEM_HEALTH_ARM_API_VERSION", raising=False)
 
     monkeypatch.setattr(system_health, "_default_layer_specs", lambda: [])
+    monkeypatch.setattr(system_health, "resolve_container_app_job_names", lambda _arm, *, configured_job_names: [])
 
     captured: dict[str, str] = {}
     now = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -944,6 +945,7 @@ def test_system_health_degraded_on_warning_resource(monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
 
     monkeypatch.setattr(system_health, "_default_layer_specs", lambda: [])
+    monkeypatch.setattr(system_health, "resolve_container_app_job_names", lambda _arm, *, configured_job_names: [])
 
     now = datetime(2024, 1, 1, tzinfo=timezone.utc)
 
@@ -1225,6 +1227,7 @@ def test_system_health_defaults_missing_monitor_metrics_settings(
     monkeypatch.delenv("SYSTEM_HEALTH_MONITOR_METRICS_AGGREGATION", raising=False)
 
     monkeypatch.setattr(system_health, "_default_layer_specs", lambda: [])
+    monkeypatch.setattr(system_health, "resolve_container_app_job_names", lambda _arm, *, configured_job_names: [])
 
     now = datetime(2024, 1, 5, tzinfo=timezone.utc)
     resource_id = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/containerApps/myapp"

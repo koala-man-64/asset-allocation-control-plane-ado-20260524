@@ -120,6 +120,29 @@ async def test_domain_metadata_accepts_government_signals_domain(monkeypatch: py
 
 
 @pytest.mark.asyncio
+async def test_domain_metadata_accepts_event_domains(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        system,
+        "_read_cached_domain_metadata_snapshot",
+        lambda layer, domain, force_refresh=False: {
+            **_metadata_payload(layer=layer, domain=domain),
+            "cachedAt": "2026-02-20T12:00:00+00:00",
+            "cacheSource": "snapshot",
+        },
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        economic_response = await client.get("/api/system/domain-metadata?layer=bronze&domain=economic-catalyst")
+        quiver_response = await client.get("/api/system/domain-metadata?layer=gold&domain=quiver-data")
+
+    assert economic_response.status_code == 200
+    assert economic_response.json()["domain"] == "economic-catalyst"
+    assert quiver_response.status_code == 200
+    assert quiver_response.json()["domain"] == "quiver-data"
+
+
+@pytest.mark.asyncio
 async def test_domain_metadata_refresh_collects_live_metadata_and_persists_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -218,7 +241,16 @@ async def test_system_status_view_returns_system_health_and_metadata_snapshot(
                 "bronze/market": {
                     **_metadata_payload(layer="bronze", domain="market"),
                     "cacheSource": "snapshot",
-                }
+                },
+                "bronze/economic-catalyst": {
+                    **_metadata_payload(layer="bronze", domain="economic-catalyst"),
+                    "cacheSource": "snapshot",
+                },
+                "gold/quiver-data": {
+                    **_metadata_payload(layer="gold", domain="quiver-data"),
+                    "prefix": "quiver/",
+                    "cacheSource": "snapshot",
+                },
             },
             "warnings": [],
         },
@@ -233,7 +265,12 @@ async def test_system_status_view_returns_system_health_and_metadata_snapshot(
     assert payload["version"] == 1
     assert payload["generatedAt"] == "2026-03-17T12:00:00+00:00"
     assert payload["systemHealth"]["overall"] == "healthy"
-    assert sorted(payload["metadataSnapshot"]["entries"].keys()) == ["bronze/market"]
+    assert sorted(payload["metadataSnapshot"]["entries"].keys()) == [
+        "bronze/economic-catalyst",
+        "bronze/market",
+        "gold/quiver-data",
+    ]
+    assert payload["metadataSnapshot"]["entries"]["gold/quiver-data"]["domain"] == "quiver-data"
     assert payload["sources"] == {
         "systemHealth": "live-refresh",
         "metadataSnapshot": "persisted-snapshot",
@@ -546,6 +583,16 @@ async def test_domain_metadata_snapshot_miss_returns_placeholder(monkeypatch: py
 
 
 @pytest.mark.asyncio
+async def test_domain_metadata_rejects_invalid_domain() -> None:
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/system/domain-metadata?layer=bronze&domain=not-a-domain")
+
+    assert response.status_code == 400
+    assert response.json().get("detail") == "domain is required."
+
+
+@pytest.mark.asyncio
 async def test_domain_metadata_snapshot_returns_filtered_entries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         system,
@@ -585,6 +632,53 @@ async def test_domain_metadata_snapshot_returns_filtered_entries(monkeypatch: py
     assert entry["cacheSource"] == "snapshot"
     assert response.headers.get("X-Domain-Metadata-Source") == "snapshot-batch"
     assert response.headers.get("X-Domain-Metadata-Entry-Count") == "1"
+
+
+@pytest.mark.asyncio
+async def test_domain_metadata_snapshot_filters_event_domain_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        system,
+        "_load_domain_metadata_document",
+        lambda force_refresh=False: {
+            "version": 1,
+            "updatedAt": "2026-02-20T12:00:00+00:00",
+            "entries": {
+                "bronze/economic-catalyst": {
+                    "layer": "bronze",
+                    "domain": "economic-catalyst",
+                    "cachedAt": "2026-02-20T11:59:00+00:00",
+                    "metadata": _metadata_payload(layer="bronze", domain="economic-catalyst"),
+                },
+                "gold/quiver-data": {
+                    "layer": "gold",
+                    "domain": "quiver-data",
+                    "cachedAt": "2026-02-20T11:58:00+00:00",
+                    "metadata": {
+                        **_metadata_payload(layer="gold", domain="quiver-data"),
+                        "prefix": "quiver/",
+                    },
+                },
+                "bronze/market": {
+                    "layer": "bronze",
+                    "domain": "market",
+                    "cachedAt": "2026-02-20T11:57:00+00:00",
+                    "metadata": _metadata_payload(layer="bronze", domain="market"),
+                },
+            },
+        },
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get(
+            "/api/system/domain-metadata/snapshot?layers=bronze,gold&domains=economic-catalyst,quiver-data"
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert sorted(payload["entries"].keys()) == ["bronze/economic-catalyst", "gold/quiver-data"]
+    assert payload["entries"]["gold/quiver-data"]["domain"] == "quiver-data"
+    assert payload["entries"]["gold/quiver-data"]["prefix"] == "quiver/"
 
 
 @pytest.mark.asyncio
@@ -634,6 +728,16 @@ async def test_domain_metadata_snapshot_rejects_invalid_layer_filter(monkeypatch
 
     assert response.status_code == 400
     assert "layers contains unsupported value" in response.json().get("detail", "")
+
+
+@pytest.mark.asyncio
+async def test_domain_metadata_snapshot_rejects_invalid_domain_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/system/domain-metadata/snapshot?domains=not-a-domain")
+
+    assert response.status_code == 400
+    assert "domains contains unsupported value" in response.json().get("detail", "")
 
 
 @pytest.mark.asyncio

@@ -22,7 +22,23 @@ from monitoring.domain_metadata import collect_domain_metadata
 logger = logging.getLogger("asset-allocation.api.system.domain_metadata")
 
 _ALLOWED_LAYERS = {"bronze", "silver", "gold", "platinum"}
-_ALLOWED_DOMAINS = {"market", "finance", "earnings", "price-target", "government-signals", "platinum"}
+_ALLOWED_DOMAINS = {
+    "market",
+    "finance",
+    "earnings",
+    "price-target",
+    "government-signals",
+    "economic-catalyst",
+    "quiver-data",
+    "platinum",
+}
+_DOMAIN_METADATA_DOMAIN_DESCRIPTION = (
+    "Domain key (market|finance|earnings|price-target|government-signals|economic-catalyst|quiver-data|platinum)"
+)
+_DOMAIN_METADATA_DOMAIN_FILTER_DESCRIPTION = (
+    "Optional comma-separated domain filter "
+    "(e.g. market,finance,economic-catalyst,quiver-data)."
+)
 
 
 def _runtime_attr(runtime: ModuleType, name: str) -> Any:
@@ -55,7 +71,21 @@ def _fallback_normalize_layer(value: str) -> Optional[str]:
 
 
 def _fallback_normalize_domain(value: str) -> Optional[str]:
-    normalized = str(value or "").strip().lower()
+    normalized = str(value or "").strip().lower().replace("_", "-").replace(" ", "-")
+    if normalized == "targets":
+        normalized = "price-target"
+    return normalized if normalized in _ALLOWED_DOMAINS else None
+
+
+def _normalize_domain_metadata_domain(
+    value: str,
+    *,
+    normalizer: Optional[Callable[[str], Optional[str]]] = None,
+) -> Optional[str]:
+    normalize_domain = normalizer or _system_attr("_normalize_domain", _fallback_normalize_domain)
+    normalized = normalize_domain(value)
+    if not normalized:
+        normalized = _fallback_normalize_domain(value)
     return normalized if normalized in _ALLOWED_DOMAINS else None
 
 
@@ -115,7 +145,7 @@ def _normalize_domain_metadata_targets(targets: Sequence[Dict[str, Any]]) -> Lis
     seen: set[str] = set()
     for target in targets:
         layer = normalize_layer(str(target.get("layer") or ""))
-        domain = normalize_domain(str(target.get("domain") or ""))
+        domain = _normalize_domain_metadata_domain(str(target.get("domain") or ""), normalizer=normalize_domain)
         if not layer or not domain:
             continue
         key = f"{layer}/{domain}"
@@ -216,7 +246,9 @@ def _domain_metadata_cache_key(layer: str, domain: str) -> str:
     normalize_layer = _system_attr("_normalize_layer", _fallback_normalize_layer)
     normalize_domain = _system_attr("_normalize_domain", _fallback_normalize_domain)
     normalized_layer = normalize_layer(layer) or str(layer or "").strip().lower()
-    normalized_domain = normalize_domain(domain) or str(domain or "").strip().lower()
+    normalized_domain = _normalize_domain_metadata_domain(domain, normalizer=normalize_domain) or str(
+        domain or ""
+    ).strip().lower()
     return f"{normalized_layer}/{normalized_domain}"
 
 
@@ -270,7 +302,9 @@ def _read_cached_domain_metadata_snapshot(
         return None
 
     normalized_layer = normalize_layer(layer) or str(layer or "").strip().lower()
-    normalized_domain = normalize_domain(domain) or str(domain or "").strip().lower()
+    normalized_domain = _normalize_domain_metadata_domain(domain, normalizer=normalize_domain) or str(
+        domain or ""
+    ).strip().lower()
     metadata["layer"] = normalized_layer
     metadata["domain"] = normalized_domain
 
@@ -292,7 +326,9 @@ def _write_cached_domain_metadata_snapshot(layer: str, domain: str, metadata: Di
         raise ValueError("metadata payload must be a JSON object.")
 
     normalized_layer = normalize_layer(layer) or str(layer or "").strip().lower()
-    normalized_domain = normalize_domain(domain) or str(domain or "").strip().lower()
+    normalized_domain = _normalize_domain_metadata_domain(domain, normalizer=normalize_domain) or str(
+        domain or ""
+    ).strip().lower()
     key = _domain_metadata_cache_key(normalized_layer, normalized_domain)
 
     payload = _load_domain_metadata_document()
@@ -350,7 +386,9 @@ def _refresh_domain_metadata_snapshot(layer: str, domain: str) -> Dict[str, Any]
     module_logger = _system_attr("logger", logger)
 
     normalized_layer = normalize_layer(layer) or str(layer or "").strip().lower()
-    normalized_domain = normalize_domain(domain) or str(domain or "").strip().lower()
+    normalized_domain = _normalize_domain_metadata_domain(domain, normalizer=normalize_domain) or str(
+        domain or ""
+    ).strip().lower()
 
     try:
         metadata = collect_domain_metadata_fn(
@@ -425,12 +463,15 @@ def _extract_cached_domain_metadata_snapshots(payload: Dict[str, Any]) -> Dict[s
             continue
 
         layer = normalize_layer(str(metadata.get("layer") or raw_entry.get("layer") or ""))
-        domain = normalize_domain(str(metadata.get("domain") or raw_entry.get("domain") or ""))
+        domain = _normalize_domain_metadata_domain(
+            str(metadata.get("domain") or raw_entry.get("domain") or ""),
+            normalizer=normalize_domain,
+        )
         if not layer or not domain:
             if isinstance(raw_key, str) and "/" in raw_key:
                 prefix, suffix = raw_key.split("/", 1)
                 layer = layer or normalize_layer(prefix)
-                domain = domain or normalize_domain(suffix)
+                domain = domain or _normalize_domain_metadata_domain(suffix, normalizer=normalize_domain)
         if not layer or not domain:
             continue
 
@@ -500,7 +541,8 @@ def _build_domain_metadata_snapshot_payload(
     domain_filter = _parse_domain_metadata_filter(
         domains,
         param_name="domains",
-        normalizer=lambda value: normalize_domain(value),
+        normalizer=lambda value: _normalize_domain_metadata_domain(value, normalizer=normalize_domain),
+        allowed_values=set(_ALLOWED_DOMAINS),
     )
 
     try:
@@ -516,7 +558,10 @@ def _build_domain_metadata_snapshot_payload(
 
     for key, metadata in all_entries.items():
         layer = normalize_layer(str(metadata.get("layer") or ""))
-        domain = normalize_domain(str(metadata.get("domain") or ""))
+        domain = _normalize_domain_metadata_domain(
+            str(metadata.get("domain") or ""),
+            normalizer=normalize_domain,
+        )
         if not layer or not domain:
             continue
         if layer_filter is not None and layer not in layer_filter:
@@ -542,6 +587,11 @@ _extract_domain_metadata_targets_from_entries_impl = _extract_domain_metadata_ta
 _extract_domain_metadata_targets_from_entries = _compat_export(
     "_extract_domain_metadata_targets_from_entries",
     _extract_domain_metadata_targets_from_entries_impl,
+)
+_normalize_domain_metadata_domain_impl = _normalize_domain_metadata_domain
+_normalize_domain_metadata_domain = _compat_export(
+    "_normalize_domain_metadata_domain",
+    _normalize_domain_metadata_domain_impl,
 )
 _emit_domain_metadata_snapshot_changed_impl = _emit_domain_metadata_snapshot_changed
 _emit_domain_metadata_snapshot_changed = _compat_export(
@@ -623,7 +673,7 @@ def build_router(
     def domain_metadata(
         request: Request,
         layer: str = Query(..., description="Medallion layer key (bronze|silver|gold|platinum)"),
-        domain: str = Query(..., description="Domain key (market|finance|earnings|price-target|platinum)"),
+        domain: str = Query(..., description=_DOMAIN_METADATA_DOMAIN_DESCRIPTION),
         refresh: bool = Query(
             default=False,
             description="When true, collect live metadata, persist refreshed snapshot documents, and return the refreshed payload.",
@@ -645,7 +695,7 @@ def build_router(
         validate_auth(request)
         reject_removed_query_params(request, "cacheOnly")
         normalized_layer = normalize_layer(layer)
-        normalized_domain = normalize_domain(domain)
+        normalized_domain = _normalize_domain_metadata_domain(domain, normalizer=normalize_domain)
         if not normalized_layer:
             raise HTTPException(status_code=400, detail="layer is required.")
         if not normalized_domain:
@@ -709,7 +759,7 @@ def build_router(
         ),
         domains: Optional[str] = Query(
             default=None,
-            description="Optional comma-separated domain filter (e.g. market,finance,earnings,price-target).",
+            description=_DOMAIN_METADATA_DOMAIN_FILTER_DESCRIPTION,
         ),
         refresh: bool = Query(
             default=False,

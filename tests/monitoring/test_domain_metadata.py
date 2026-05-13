@@ -63,6 +63,31 @@ def test_blob_prefix_supports_government_signals_env_override(monkeypatch) -> No
     assert domain_metadata._blob_prefix("gold", "government-signals") == "gov-signals/"
 
 
+def test_blob_prefix_supports_event_domain_metadata_paths() -> None:
+    assert domain_metadata._blob_prefix("bronze", "economic-catalyst") == "economic-catalyst/runs/"
+    assert domain_metadata._blob_prefix("silver", "economic-catalyst") == "economic-catalyst/"
+    assert domain_metadata._blob_prefix("gold", "economic-catalyst") == "economic-catalyst/"
+    assert domain_metadata._blob_prefix("bronze", "quiver-data") == "quiver-data/runs/"
+    assert domain_metadata._blob_prefix("silver", "quiver-data") == "quiver-data/"
+    assert domain_metadata._blob_prefix("gold", "quiver-data") == "quiver/"
+
+
+def test_artifact_domain_metadata_payload_falls_back_for_unsupported_artifact_domain(monkeypatch) -> None:
+    def _raise_unsupported(*, layer: str, domain: str) -> None:
+        raise ValueError(f"Unsupported layer/domain for metadata artifacts: layer={layer!r} domain={domain!r}")
+
+    monkeypatch.setattr(domain_metadata.domain_artifacts, "load_domain_artifact", _raise_unsupported)
+
+    assert (
+        domain_metadata._artifact_domain_metadata_payload(
+            layer_key="bronze",
+            domain_key="economic-catalyst",
+            container="bronze-container",
+        )
+        is None
+    )
+
+
 def test_collect_delta_table_metadata_parses_string_date_stats(monkeypatch) -> None:
     class _FakeStructArray:
         def __init__(self, rows: list[dict[str, object]]) -> None:
@@ -449,6 +474,49 @@ def test_collect_domain_metadata_uses_file_count_for_bronze_market_symbols(monke
     assert payload["fileCount"] == 4
     assert payload["symbolCount"] == 2
     assert payload["blacklistedSymbolCount"] == 1
+
+
+def test_collect_domain_metadata_scans_gold_quiver_data_when_artifact_is_unsupported(monkeypatch) -> None:
+    class _Blob:
+        def __init__(self, name: str, size: int) -> None:
+            self.name = name
+            self.size = size
+
+    class _ContainerClient:
+        def list_blobs(self, *, name_starts_with: str):
+            assert name_starts_with == "quiver/"
+            return [
+                _Blob("quiver/domain-metadata.json", 10),
+                _Blob("quiver/manifest.json", 20),
+            ]
+
+    class _FakeBlobStorageClient:
+        def __init__(self, container_name: str, ensure_container_exists: bool = False) -> None:
+            self.container_name = container_name
+            self.ensure_container_exists = ensure_container_exists
+            self.container_client = _ContainerClient()
+
+        def download_data(self, path: str):
+            raise FileNotFoundError(path)
+
+    def _raise_unsupported(*, layer: str, domain: str) -> None:
+        raise ValueError(f"Unsupported layer/domain for metadata artifacts: layer={layer!r} domain={domain!r}")
+
+    monkeypatch.setenv("AZURE_CONTAINER_GOLD", "gold-container")
+    monkeypatch.setenv("DOMAIN_METADATA_CACHE_TTL_SECONDS", "0")
+    monkeypatch.setattr("monitoring.domain_metadata.BlobStorageClient", _FakeBlobStorageClient)
+    monkeypatch.setattr(domain_metadata.domain_artifacts, "load_domain_artifact", _raise_unsupported)
+
+    payload = collect_domain_metadata(layer="gold", domain="quiver-data")
+
+    assert payload["layer"] == "gold"
+    assert payload["domain"] == "quiver-data"
+    assert payload["type"] == "blob"
+    assert payload["prefix"] == "quiver/"
+    assert payload["fileCount"] == 2
+    assert payload["totalBytes"] == 30
+    assert payload["symbolCount"] is None
+    assert payload["metadataSource"] == "scan"
 
 
 def test_collect_domain_metadata_reports_folder_last_modified(monkeypatch) -> None:
