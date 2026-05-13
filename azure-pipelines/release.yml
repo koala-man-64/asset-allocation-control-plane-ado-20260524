@@ -15,13 +15,13 @@ resources:
 
 parameters:
   - name: contracts_version_override
-    displayName: Optional exact contracts version override
+    displayName: Contracts version override, or auto
     type: string
-    default: ""
+    default: auto
   - name: runtime_common_version_override
-    displayName: Optional exact runtime-common version override
+    displayName: Runtime-common version override, or auto
     type: string
-    default: ""
+    default: auto
 
 pool:
   vmImage: ubuntu-latest

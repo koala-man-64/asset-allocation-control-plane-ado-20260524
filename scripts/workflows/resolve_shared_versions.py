@@ -17,6 +17,7 @@ except ModuleNotFoundError:
 
 
 STABLE_SEMVER_PATTERN = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$")
+AUTO_OVERRIDE = "auto"
 SHARED_PACKAGES = (
     "asset-allocation-contracts",
     "asset-allocation-runtime-common",
@@ -26,8 +27,16 @@ SHARED_PACKAGES = (
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Resolve exact shared package versions from supported specs.")
     parser.add_argument("--pyproject", default="pyproject.toml", help="Path to the repo pyproject.toml.")
-    parser.add_argument("--contracts-override", default="", help="Optional exact contracts version override.")
-    parser.add_argument("--runtime-common-override", default="", help="Optional exact runtime-common version override.")
+    parser.add_argument(
+        "--contracts-override",
+        default=AUTO_OVERRIDE,
+        help="Exact contracts version override, or 'auto' to resolve the latest compatible version.",
+    )
+    parser.add_argument(
+        "--runtime-common-override",
+        default=AUTO_OVERRIDE,
+        help="Exact runtime-common version override, or 'auto' to resolve the latest compatible version.",
+    )
     return parser.parse_args()
 
 
@@ -81,8 +90,16 @@ def load_shared_dependency_specs(pyproject_path: Path) -> tuple[str, dict[str, s
     return str(project["version"]), dependencies
 
 
+def normalize_override(override: str) -> str:
+    value = override.strip()
+    if value.lower() == AUTO_OVERRIDE:
+        return ""
+    return value
+
+
 def resolve_version(spec: str, override: str) -> str:
     requirement = Requirement(spec)
+    override = normalize_override(override)
     stable_versions = [
         version for version in list_published_versions(requirement.name) if stable_key(version) is not None
     ]
@@ -112,10 +129,10 @@ def resolve_version(spec: str, override: str) -> str:
 def main() -> None:
     args = parse_args()
     project_version, specs = load_shared_dependency_specs(Path(args.pyproject))
-    contracts_version = resolve_version(specs["asset-allocation-contracts"], args.contracts_override.strip())
+    contracts_version = resolve_version(specs["asset-allocation-contracts"], args.contracts_override)
     runtime_common_version = resolve_version(
         specs["asset-allocation-runtime-common"],
-        args.runtime_common_override.strip(),
+        args.runtime_common_override,
     )
 
     print(f"contracts_version={contracts_version}")

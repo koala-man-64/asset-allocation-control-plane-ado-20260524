@@ -88,6 +88,7 @@ def test_release_workflow_resolves_shared_versions_before_installing_dependencie
     assert "scripts/workflows/resolve_shared_versions.py" in text
     assert "contracts_version_override" in text
     assert "runtime_common_version_override" in text
+    assert text.count("default: auto") == 2
     assert "shared-constraints.txt" in text
     assert "SHARED_CONSTRAINT_PATH" in text
     assert 'export PIP_CONSTRAINT="${SHARED_CONSTRAINT_PATH}"' in text
