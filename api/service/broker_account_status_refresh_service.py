@@ -62,6 +62,21 @@ _CONNECTIVITY_REASON_MARKERS = (
     "session",
     "token",
 )
+_REFRESH_FAILURE_REASON_MARKERS = (
+    "api timeout",
+    "connection reset",
+    "gateway",
+    "internal server error",
+    "provider failure",
+    "read timeout",
+    "request timeout",
+    "service unavailable",
+    "status=",
+    "temporarily unavailable",
+    "timed out",
+    "timeout",
+    "too many requests",
+)
 _KALSHI_REFRESH_PAGE_LIMIT = 1000
 _KALSHI_REFRESH_MAX_PAGES = 25
 
@@ -174,6 +189,17 @@ def _summarize_error(exc: Exception) -> str:
 def _is_connectivity_reason(value: str | None) -> bool:
     text = str(value or "").lower()
     return any(marker in text for marker in _CONNECTIVITY_REASON_MARKERS)
+
+
+def _is_clearable_refresh_failure_reason(value: str | None) -> bool:
+    text = str(value or "").lower()
+    if not text:
+        return False
+    if _is_connectivity_reason(text):
+        return True
+    if any(marker in text for marker in _REFRESH_FAILURE_REASON_MARKERS):
+        return True
+    return "relation " in text and " does not exist" in text
 
 
 def _collect_named_nodes(payload: Any, *names: str) -> list[Mapping[str, Any]]:
@@ -907,7 +933,7 @@ class BrokerAccountStatusRefreshService:
     ) -> TradeAccountSummary:
         readiness = account.readiness
         readiness_reason = account.readinessReason
-        if account.readiness != "blocked" and _is_connectivity_reason(account.readinessReason):
+        if account.readiness != "blocked" and _is_clearable_refresh_failure_reason(account.readinessReason):
             readiness = "ready"
             readiness_reason = None
         elif account.readiness == "review" and not account.readinessReason:

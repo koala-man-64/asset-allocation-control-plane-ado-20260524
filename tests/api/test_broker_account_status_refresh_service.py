@@ -480,6 +480,43 @@ def test_alpaca_refresh_persists_connected_snapshot_positions_and_orders() -> No
     assert saved["activities"][0].eventType == "fill"
 
 
+def test_alpaca_refresh_clears_prior_transient_refresh_failure_reason() -> None:
+    prior_reasons = [
+        "status=502 Timed out while calling Alpaca GET /v2/account.",
+        'relation "core.trade_blotter_activity" does not exist\nLINE 2: INSERT INTO core.trade_blotter_a...',
+    ]
+
+    for index, prior_reason in enumerate(prior_reasons):
+        account_id = f"acct-paper-{index}"
+        account = _account(account_id, can_read=True).model_copy(
+            update={"readiness": "review", "readinessReason": prior_reason}
+        )
+        repo = FakeRepo([_record(account)])
+        service = _service(repo, alpaca_gateway=FakeAlpacaGateway())
+
+        outcome = service.refresh_account(account_id)
+
+        assert outcome.status == "completed"
+        saved_account = repo.saved[0]["account"]
+        assert saved_account.readiness == "ready"
+        assert saved_account.readinessReason is None
+
+
+def test_alpaca_refresh_preserves_manual_review_reason_after_success() -> None:
+    account = _account("acct-paper-review", can_read=True).model_copy(
+        update={"readiness": "review", "readinessReason": "Manual trading approval required."}
+    )
+    repo = FakeRepo([_record(account)])
+    service = _service(repo, alpaca_gateway=FakeAlpacaGateway())
+
+    outcome = service.refresh_account("acct-paper-review")
+
+    assert outcome.status == "completed"
+    saved_account = repo.saved[0]["account"]
+    assert saved_account.readiness == "review"
+    assert saved_account.readinessReason == "Manual trading approval required."
+
+
 def test_oauth_missing_session_is_saved_as_reconnect_required() -> None:
     repo = FakeRepo([_record(_account("acct-live", provider="schwab", environment="live"))])
     service = _service(repo, schwab_gateway=FakeSchwabGateway())
