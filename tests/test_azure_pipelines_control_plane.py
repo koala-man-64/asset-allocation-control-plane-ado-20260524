@@ -196,6 +196,14 @@ def test_azure_deploy_does_not_apply_public_oauth_callback_manifest() -> None:
         assert retired_token not in deploy
 
 
+def test_azure_deploy_names_broker_maintainer_when_creating_container_app() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    assert 'az containerapp create \\\n                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"' in deploy
+    assert 'az containerapp show --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"' in deploy
+    assert 'az containerapp update \\\n                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"' in deploy
+
+
 def test_azure_security_pins_and_verifies_pip_audit() -> None:
     security = read("azure-pipelines/security.yml")
 

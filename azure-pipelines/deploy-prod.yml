@@ -260,6 +260,7 @@ stages:
                           --yaml "${broker_maintainer_manifest_path}"
                       else
                         az containerapp create \
+                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}" \
                           --resource-group "${RESOURCE_GROUP}" \
                           --yaml "${broker_maintainer_manifest_path}"
                       fi
