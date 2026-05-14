@@ -144,6 +144,18 @@ def test_kalshi_account_snapshot_migration_is_provider_native_and_idempotent() -
     assert "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE core.kalshi_account_snapshots" in text
 
 
+def test_intraday_on_demand_refresh_migration_adds_config_table_and_trigger_kind() -> None:
+    repo_root = _repo_root()
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0056_intraday_on_demand_refresh.sql"
+    text = migration.read_text(encoding="utf-8")
+
+    assert "core.intraday_on_demand_symbols" in text
+    assert "PRIMARY KEY REFERENCES core.symbols(symbol)" in text
+    assert "'on_demand'" in text
+    assert "idx_core_intraday_refresh_batches_symbols_gin" in text
+    assert "On-demand intraday refresh" in text
+
+
 def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_renames() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0019_gold_postgres_sync.sql"

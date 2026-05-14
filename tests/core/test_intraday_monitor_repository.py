@@ -144,3 +144,48 @@ def test_append_intraday_watchlist_symbols_adds_symbols_and_queues_non_force_ref
         3,
         '{"queueRun":true,"queuedRunId":"' + run_insert[1][0] + '","runSkippedReason":null}',
     )
+
+
+def test_enqueue_intraday_on_demand_refresh_queues_only_unblocked_symbols(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_results=[
+            (["AAPL", "MSFT", "NVDA"], ["AAPL", "MSFT"], ["NVDA"]),
+        ]
+    )
+    connection = _FakeConnection(cursor)
+
+    monkeypatch.setattr(repo, "connect", lambda _dsn: connection)
+
+    summary = repo.enqueue_intraday_on_demand_refresh(
+        "postgresql://user:pass@localhost/db",
+        execution_name="intraday-on-demand-refresh-job-abc",
+    )
+
+    assert summary.enabledSymbolCount == 3
+    assert summary.enqueuedSymbolCount == 2
+    assert summary.skippedSymbolCount == 1
+    assert summary.batchCount == 2
+    assert summary.queuedSymbols == ["AAPL", "MSFT"]
+    assert summary.skippedSymbols == ["NVDA"]
+
+    run_insert = next(
+        call
+        for call in cursor.execute_calls
+        if f"INSERT INTO {repo._MONITOR_RUNS_TABLE}" in call[0] and "'on_demand'" in call[0]
+    )
+    assert run_insert[1][1:] == (
+        repo._ON_DEMAND_WATCHLIST_ID,
+        "intraday-on-demand-refresh-job-abc",
+        2,
+        2,
+        2,
+    )
+    batch_insert = cursor.executemany_calls[0]
+    assert repo._REFRESH_BATCHES_TABLE in batch_insert[0]
+    assert [row[4] for row in batch_insert[1]] == ['["AAPL"]', '["MSFT"]']
+    status_insert = cursor.executemany_calls[1]
+    assert repo._SYMBOL_STATUS_TABLE in status_insert[0]
+    assert status_insert[1] == [
+        (repo._ON_DEMAND_WATCHLIST_ID, "AAPL", run_insert[1][0]),
+        (repo._ON_DEMAND_WATCHLIST_ID, "MSFT", run_insert[1][0]),
+    ]

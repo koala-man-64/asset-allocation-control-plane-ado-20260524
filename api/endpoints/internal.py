@@ -32,6 +32,7 @@ from api.service.intraday_contracts_compat import (
     IntradayMonitorCompleteRequest,
     IntradayMonitorFailRequest,
     IntradayMonitorRunSummary,
+    IntradayOnDemandEnqueueSummary,
     IntradayRefreshBatchSummary,
     IntradayRefreshClaimRequest,
     IntradayRefreshClaimResponse,
@@ -73,6 +74,7 @@ from core.intraday_monitor_repository import (
     claim_next_intraday_refresh_batch,
     complete_intraday_monitor_run,
     complete_intraday_refresh_batch,
+    enqueue_intraday_on_demand_refresh,
     fail_intraday_monitor_run,
     fail_intraday_refresh_batch,
     list_intraday_symbol_status,
@@ -359,6 +361,21 @@ async def get_symbol_cleanup_run_route(run_id: str, request: Request) -> SymbolC
     if run is None:
         raise _not_found("Symbol cleanup run", run_id)
     return run
+
+
+@router.post("/intraday/on-demand-refresh/enqueue", response_model=IntradayOnDemandEnqueueSummary)
+async def enqueue_intraday_on_demand_refresh_route(request: Request) -> IntradayOnDemandEnqueueSummary:
+    require_intraday_monitor_job_access(request)
+    summary = enqueue_intraday_on_demand_refresh(
+        _require_postgres_dsn(request),
+        execution_name=str(request.headers.get("X-Caller-Execution") or "").strip() or None,
+    )
+    _emit_intraday_realtime(
+        REALTIME_TOPIC_INTRADAY_REFRESH,
+        "refresh.on_demand_enqueued",
+        summary.model_dump(mode="json"),
+    )
+    return summary
 
 
 @router.post("/intraday-monitor/claim", response_model=IntradayMonitorClaimResponse)

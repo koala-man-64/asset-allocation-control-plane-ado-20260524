@@ -11,6 +11,9 @@ from api.service.dependencies import get_settings, require_intraday_operator_acc
 from api.service.intraday_contracts_compat import (
     IntradayMonitorEvent,
     IntradayMonitorRunSummary,
+    IntradayOnDemandSymbolConfig,
+    IntradayOnDemandSymbolListResponse,
+    IntradayOnDemandSymbolUpsertRequest,
     IntradayRefreshBatchSummary,
     IntradaySymbolStatus,
     IntradayWatchlistDetail,
@@ -24,13 +27,16 @@ from core.intraday_monitor_repository import (
     append_intraday_watchlist_symbols,
     delete_intraday_watchlist,
     enqueue_intraday_watchlist_run,
+    delete_intraday_on_demand_symbol,
     get_intraday_health_summary,
+    list_intraday_on_demand_symbols,
     get_intraday_watchlist,
     list_intraday_monitor_events,
     list_intraday_monitor_runs,
     list_intraday_refresh_batches,
     list_intraday_symbol_status,
     list_intraday_watchlists,
+    upsert_intraday_on_demand_symbol,
     upsert_intraday_watchlist,
 )
 
@@ -70,8 +76,7 @@ def _require_postgres_dsn(request: Request) -> str:
 
 def _request_id(request: Request) -> str | None:
     request_id = str(
-        getattr(getattr(request, "state", object()), "request_id", "")
-        or request.headers.get("x-request-id", "")
+        getattr(getattr(request, "state", object()), "request_id", "") or request.headers.get("x-request-id", "")
     ).strip()
     return request_id or None
 
@@ -95,6 +100,63 @@ def _require_watchlist(dsn: str, watchlist_id: str) -> IntradayWatchlistDetail:
     if watchlist is None:
         raise HTTPException(status_code=404, detail=f"Intraday watchlist '{watchlist_id}' not found.")
     return watchlist
+
+
+@router.get("/on-demand-symbols", response_model=IntradayOnDemandSymbolListResponse)
+def list_intraday_on_demand_symbols_endpoint(
+    request: Request,
+    enabledOnly: bool = Query(default=False),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> IntradayOnDemandSymbolListResponse:
+    require_intraday_operator_access(request)
+    total, items = list_intraday_on_demand_symbols(
+        _require_postgres_dsn(request),
+        enabled_only=enabledOnly,
+        limit=limit,
+        offset=offset,
+    )
+    return IntradayOnDemandSymbolListResponse(total=total, items=items)
+
+
+@router.post("/on-demand-symbols", response_model=IntradayOnDemandSymbolConfig)
+def upsert_intraday_on_demand_symbol_endpoint(
+    payload: IntradayOnDemandSymbolUpsertRequest,
+    request: Request,
+) -> IntradayOnDemandSymbolConfig:
+    auth_context = require_intraday_operator_access(request)
+    try:
+        config = upsert_intraday_on_demand_symbol(
+            _require_postgres_dsn(request),
+            payload=payload,
+            actor=getattr(auth_context, "subject", None),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _emit_realtime(
+        REALTIME_TOPIC_INTRADAY_MONITOR,
+        "on_demand_symbol.upserted",
+        {"symbol": config.model_dump(mode="json")},
+    )
+    return config
+
+
+@router.delete("/on-demand-symbols/{symbol}")
+def delete_intraday_on_demand_symbol_endpoint(symbol: str, request: Request) -> dict[str, str]:
+    require_intraday_operator_access(request)
+    try:
+        delete_intraday_on_demand_symbol(_require_postgres_dsn(request), symbol)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    normalized_symbol = str(symbol or "").strip().upper()
+    _emit_realtime(
+        REALTIME_TOPIC_INTRADAY_MONITOR,
+        "on_demand_symbol.deleted",
+        {"symbol": normalized_symbol},
+    )
+    return {"status": "deleted", "symbol": normalized_symbol}
 
 
 @router.get("/watchlists", response_model=list[IntradayWatchlistSummary])
@@ -139,7 +201,9 @@ def update_intraday_watchlist_endpoint(
 ) -> IntradayWatchlistDetail:
     require_intraday_operator_access(request)
     try:
-        watchlist = upsert_intraday_watchlist(_require_postgres_dsn(request), watchlist_id=watchlist_id, payload=payload)
+        watchlist = upsert_intraday_watchlist(
+            _require_postgres_dsn(request), watchlist_id=watchlist_id, payload=payload
+        )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -250,7 +314,9 @@ def list_intraday_runs_endpoint(
     offset: int = Query(default=0, ge=0),
 ) -> list[IntradayMonitorRunSummary]:
     require_intraday_operator_access(request)
-    return list_intraday_monitor_runs(_require_postgres_dsn(request), watchlist_id=watchlistId, limit=limit, offset=offset)
+    return list_intraday_monitor_runs(
+        _require_postgres_dsn(request), watchlist_id=watchlistId, limit=limit, offset=offset
+    )
 
 
 @router.get("/events", response_model=list[IntradayMonitorEvent])

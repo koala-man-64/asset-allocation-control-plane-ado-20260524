@@ -12,6 +12,9 @@ from api.service.intraday_contracts_compat import (
     INTRADAY_WATCHLIST_SYMBOLS_MAX,
     IntradayMonitorEvent,
     IntradayMonitorRunSummary,
+    IntradayOnDemandEnqueueSummary,
+    IntradayOnDemandSymbolConfig,
+    IntradayOnDemandSymbolUpsertRequest,
     IntradayRefreshBatchSummary,
     IntradaySymbolStatus,
     IntradayWatchlistDetail,
@@ -29,7 +32,9 @@ _MONITOR_RUNS_TABLE = "core.intraday_monitor_runs"
 _MONITOR_EVENTS_TABLE = "core.intraday_monitor_events"
 _SYMBOL_STATUS_TABLE = "core.intraday_symbol_status"
 _REFRESH_BATCHES_TABLE = "core.intraday_refresh_batches"
+_ON_DEMAND_SYMBOLS_TABLE = "core.intraday_on_demand_symbols"
 _SYMBOLS_TABLE = "core.symbols"
+_ON_DEMAND_WATCHLIST_ID = "on-demand"
 _NEW_YORK_TZ = ZoneInfo("America/New_York")
 _US_EQUITIES_REGULAR_OPEN = time(9, 30)
 _US_EQUITIES_REGULAR_CLOSE = time(16, 0)
@@ -209,6 +214,21 @@ def _row_to_symbol_status(row: Sequence[Any]) -> IntradaySymbolStatus:
     return IntradaySymbolStatus.model_validate(payload)
 
 
+def _row_to_on_demand_symbol_config(row: Sequence[Any]) -> IntradayOnDemandSymbolConfig:
+    columns = [
+        "symbol",
+        "enabled",
+        "reason",
+        "requestedBy",
+        "createdAt",
+        "updatedAt",
+        "lastEnqueuedAt",
+        "lastRefreshCompletedAt",
+        "lastError",
+    ]
+    return IntradayOnDemandSymbolConfig.model_validate(dict(zip(columns, row)))
+
+
 def _row_to_refresh_batch_summary(row: Sequence[Any]) -> IntradayRefreshBatchSummary:
     columns = [
         "batchId",
@@ -256,6 +276,51 @@ def _assert_symbols_exist(conn, symbols: Sequence[str]) -> None:
     missing = [symbol for symbol in normalized if symbol not in existing]
     if missing:
         raise ValueError(f"Unknown symbols: {', '.join(missing)}.")
+
+
+def _ensure_on_demand_watchlist(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            INSERT INTO {_WATCHLISTS_TABLE} (
+                watchlist_id,
+                name,
+                description,
+                enabled,
+                poll_interval_minutes,
+                refresh_cooldown_minutes,
+                auto_refresh_enabled,
+                market_session,
+                next_due_at,
+                created_at,
+                updated_at
+            )
+            VALUES (
+                %s,
+                'On-demand intraday refresh',
+                'System watchlist used to bridge enabled on-demand symbols into intraday refresh batches.',
+                TRUE,
+                1,
+                1,
+                TRUE,
+                'us_equities_regular',
+                NULL,
+                now(),
+                now()
+            )
+            ON CONFLICT (watchlist_id) DO UPDATE
+            SET
+                name = EXCLUDED.name,
+                description = EXCLUDED.description,
+                poll_interval_minutes = EXCLUDED.poll_interval_minutes,
+                refresh_cooldown_minutes = EXCLUDED.refresh_cooldown_minutes,
+                auto_refresh_enabled = EXCLUDED.auto_refresh_enabled,
+                market_session = EXCLUDED.market_session,
+                next_due_at = NULL,
+                updated_at = now()
+            """,
+            (_ON_DEMAND_WATCHLIST_ID,),
+        )
 
 
 def get_intraday_watchlist(dsn: str, watchlist_id: str) -> IntradayWatchlistDetail | None:
@@ -313,11 +378,12 @@ def list_intraday_watchlists(dsn: str, *, limit: int = 100, offset: int = 0) -> 
                 FROM {_WATCHLISTS_TABLE} AS w
                 LEFT JOIN {_WATCHLIST_SYMBOLS_TABLE} AS ws
                     ON ws.watchlist_id = w.watchlist_id
+                WHERE w.watchlist_id <> %s
                 GROUP BY w.watchlist_id
                 ORDER BY lower(w.name), w.watchlist_id
                 LIMIT %s OFFSET %s
                 """,
-                (limit, offset),
+                (_ON_DEMAND_WATCHLIST_ID, limit, offset),
             )
             rows = cur.fetchall()
     return [_row_to_watchlist_summary(row) for row in rows]
@@ -447,6 +513,300 @@ def delete_intraday_watchlist(dsn: str, watchlist_id: str) -> None:
             cur.execute(f"DELETE FROM {_WATCHLISTS_TABLE} WHERE watchlist_id = %s", (watchlist_id,))
             if cur.rowcount == 0:
                 raise LookupError(f"Intraday watchlist '{watchlist_id}' not found.")
+
+
+def get_intraday_on_demand_symbol(dsn: str, symbol: str) -> IntradayOnDemandSymbolConfig | None:
+    normalized_symbol = _normalize_symbol(symbol)
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT
+                    symbol,
+                    enabled,
+                    reason,
+                    requested_by,
+                    created_at,
+                    updated_at,
+                    last_enqueued_at,
+                    last_refresh_completed_at,
+                    last_error
+                FROM {_ON_DEMAND_SYMBOLS_TABLE}
+                WHERE symbol = %s
+                """,
+                (normalized_symbol,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    return _row_to_on_demand_symbol_config(row)
+
+
+def list_intraday_on_demand_symbols(
+    dsn: str,
+    *,
+    enabled_only: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+) -> tuple[int, list[IntradayOnDemandSymbolConfig]]:
+    where_clause = "WHERE enabled = TRUE" if enabled_only else ""
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) FROM {_ON_DEMAND_SYMBOLS_TABLE} {where_clause}")
+            total = int(cur.fetchone()[0])
+            cur.execute(
+                f"""
+                SELECT
+                    symbol,
+                    enabled,
+                    reason,
+                    requested_by,
+                    created_at,
+                    updated_at,
+                    last_enqueued_at,
+                    last_refresh_completed_at,
+                    last_error
+                FROM {_ON_DEMAND_SYMBOLS_TABLE}
+                {where_clause}
+                ORDER BY enabled DESC, symbol
+                LIMIT %s OFFSET %s
+                """,
+                (limit, offset),
+            )
+            rows = cur.fetchall()
+    return total, [_row_to_on_demand_symbol_config(row) for row in rows]
+
+
+def upsert_intraday_on_demand_symbol(
+    dsn: str,
+    *,
+    payload: IntradayOnDemandSymbolUpsertRequest,
+    actor: str | None = None,
+) -> IntradayOnDemandSymbolConfig:
+    symbol = _normalize_symbol(payload.symbol)
+    requested_by = str(actor or "").strip() or None
+
+    with connect(dsn) as conn:
+        _ensure_on_demand_watchlist(conn)
+        _assert_symbols_exist(conn, [symbol])
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                INSERT INTO {_ON_DEMAND_SYMBOLS_TABLE} (
+                    symbol,
+                    enabled,
+                    reason,
+                    requested_by,
+                    created_at,
+                    updated_at
+                )
+                VALUES (%s, %s, %s, %s, now(), now())
+                ON CONFLICT (symbol) DO UPDATE
+                SET
+                    enabled = EXCLUDED.enabled,
+                    reason = EXCLUDED.reason,
+                    requested_by = COALESCE(EXCLUDED.requested_by, {_ON_DEMAND_SYMBOLS_TABLE}.requested_by),
+                    updated_at = now()
+                """,
+                (symbol, payload.enabled, payload.reason, requested_by),
+            )
+            cur.execute(
+                f"""
+                INSERT INTO {_WATCHLIST_SYMBOLS_TABLE} (watchlist_id, symbol, created_at)
+                VALUES (%s, %s, now())
+                ON CONFLICT (watchlist_id, symbol) DO NOTHING
+                """,
+                (_ON_DEMAND_WATCHLIST_ID, symbol),
+            )
+
+    config = get_intraday_on_demand_symbol(dsn, symbol)
+    if config is None:
+        raise LookupError(f"On-demand intraday symbol '{symbol}' not found after upsert.")
+    return config
+
+
+def delete_intraday_on_demand_symbol(dsn: str, symbol: str) -> None:
+    normalized_symbol = _normalize_symbol(symbol)
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"DELETE FROM {_ON_DEMAND_SYMBOLS_TABLE} WHERE symbol = %s",
+                (normalized_symbol,),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"On-demand intraday symbol '{normalized_symbol}' not found.")
+            cur.execute(
+                f"DELETE FROM {_SYMBOL_STATUS_TABLE} WHERE watchlist_id = %s AND symbol = %s",
+                (_ON_DEMAND_WATCHLIST_ID, normalized_symbol),
+            )
+            cur.execute(
+                f"DELETE FROM {_WATCHLIST_SYMBOLS_TABLE} WHERE watchlist_id = %s AND symbol = %s",
+                (_ON_DEMAND_WATCHLIST_ID, normalized_symbol),
+            )
+
+
+def enqueue_intraday_on_demand_refresh(
+    dsn: str,
+    *,
+    execution_name: str | None = None,
+) -> IntradayOnDemandEnqueueSummary:
+    with connect(dsn) as conn:
+        _ensure_on_demand_watchlist(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                WITH enabled_symbols AS (
+                    SELECT symbol
+                    FROM {_ON_DEMAND_SYMBOLS_TABLE}
+                    WHERE enabled = TRUE
+                    ORDER BY symbol
+                    FOR UPDATE
+                ),
+                blocked_symbols AS (
+                    SELECT DISTINCT enabled_symbols.symbol
+                    FROM enabled_symbols
+                    WHERE EXISTS (
+                        SELECT 1
+                        FROM {_REFRESH_BATCHES_TABLE} AS batches
+                        JOIN {_MONITOR_RUNS_TABLE} AS runs
+                          ON runs.run_id = batches.run_id
+                        WHERE runs.trigger_kind = 'on_demand'
+                          AND batches.status IN ('queued', 'claimed')
+                          AND batches.symbols ? enabled_symbols.symbol
+                    )
+                ),
+                queue_symbols AS (
+                    SELECT enabled_symbols.symbol
+                    FROM enabled_symbols
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM blocked_symbols
+                        WHERE blocked_symbols.symbol = enabled_symbols.symbol
+                    )
+                )
+                SELECT
+                    COALESCE((SELECT array_agg(symbol ORDER BY symbol) FROM enabled_symbols), ARRAY[]::text[]),
+                    COALESCE((SELECT array_agg(symbol ORDER BY symbol) FROM queue_symbols), ARRAY[]::text[]),
+                    COALESCE((SELECT array_agg(symbol ORDER BY symbol) FROM blocked_symbols), ARRAY[]::text[])
+                """
+            )
+            enabled_symbols, queued_symbols, skipped_symbols = cur.fetchone()
+
+            enabled_symbols = [str(symbol).upper() for symbol in (enabled_symbols or [])]
+            queued_symbols = [str(symbol).upper() for symbol in (queued_symbols or [])]
+            skipped_symbols = [str(symbol).upper() for symbol in (skipped_symbols or [])]
+
+            if not queued_symbols:
+                return IntradayOnDemandEnqueueSummary(
+                    enabledSymbolCount=len(enabled_symbols),
+                    enqueuedSymbolCount=0,
+                    skippedSymbolCount=len(skipped_symbols),
+                    batchCount=0,
+                    queuedSymbols=[],
+                    skippedSymbols=skipped_symbols,
+                )
+
+            run_id = uuid.uuid4().hex
+            bucketed: dict[str, list[str]] = {}
+            for symbol in queued_symbols:
+                bucketed.setdefault(bucket_letter(symbol), []).append(symbol)
+
+            cur.execute(
+                f"""
+                INSERT INTO {_MONITOR_RUNS_TABLE} (
+                    run_id,
+                    watchlist_id,
+                    trigger_kind,
+                    status,
+                    force_refresh,
+                    execution_name,
+                    symbol_count,
+                    observed_symbol_count,
+                    eligible_refresh_count,
+                    refresh_batch_count,
+                    due_at,
+                    queued_at,
+                    completed_at,
+                    created_at,
+                    updated_at
+                )
+                VALUES (%s, %s, 'on_demand', 'completed', TRUE, %s, %s, 0, %s, %s, now(), now(), now(), now(), now())
+                """,
+                (
+                    run_id,
+                    _ON_DEMAND_WATCHLIST_ID,
+                    execution_name,
+                    len(queued_symbols),
+                    len(queued_symbols),
+                    len(bucketed),
+                ),
+            )
+            cur.executemany(
+                f"""
+                INSERT INTO {_REFRESH_BATCHES_TABLE} (
+                    batch_id,
+                    run_id,
+                    watchlist_id,
+                    domain,
+                    bucket_letter,
+                    status,
+                    symbols,
+                    symbol_count,
+                    created_at,
+                    updated_at
+                )
+                VALUES (%s, %s, %s, 'market', %s, 'queued', %s::jsonb, %s, now(), now())
+                """,
+                [
+                    (
+                        uuid.uuid4().hex,
+                        run_id,
+                        _ON_DEMAND_WATCHLIST_ID,
+                        bucket,
+                        _json_dumps(symbols),
+                        len(symbols),
+                    )
+                    for bucket, symbols in sorted(bucketed.items())
+                ],
+            )
+            cur.executemany(
+                f"""
+                INSERT INTO {_SYMBOL_STATUS_TABLE} (
+                    watchlist_id,
+                    symbol,
+                    monitor_status,
+                    last_run_id,
+                    updated_at
+                )
+                VALUES (%s, %s, 'refresh_queued', %s, now())
+                ON CONFLICT (watchlist_id, symbol) DO UPDATE
+                SET
+                    monitor_status = 'refresh_queued',
+                    last_run_id = EXCLUDED.last_run_id,
+                    updated_at = now()
+                """,
+                [(_ON_DEMAND_WATCHLIST_ID, symbol, run_id) for symbol in queued_symbols],
+            )
+            cur.execute(
+                f"""
+                UPDATE {_ON_DEMAND_SYMBOLS_TABLE}
+                SET
+                    last_enqueued_at = now(),
+                    last_error = NULL,
+                    updated_at = now()
+                WHERE symbol = ANY(%s)
+                """,
+                (queued_symbols,),
+            )
+
+    return IntradayOnDemandEnqueueSummary(
+        enabledSymbolCount=len(enabled_symbols),
+        enqueuedSymbolCount=len(queued_symbols),
+        skippedSymbolCount=len(skipped_symbols),
+        batchCount=len(bucketed),
+        queuedSymbols=queued_symbols,
+        skippedSymbols=skipped_symbols,
+    )
 
 
 def _insert_intraday_watchlist_run(
@@ -859,9 +1219,18 @@ def list_intraday_symbol_status(
                 JOIN {_WATCHLISTS_TABLE} AS watchlists
                     ON watchlists.watchlist_id = ws.watchlist_id
                 WHERE (%s IS NULL OR ws.watchlist_id = %s)
+                  AND (%s IS NOT NULL OR ws.watchlist_id <> %s)
                   AND (%s IS NULL OR ws.symbol LIKE %s OR upper(watchlists.name) LIKE %s)
                 """,
-                (watchlist_id, watchlist_id, like_query, like_query, like_query),
+                (
+                    watchlist_id,
+                    watchlist_id,
+                    watchlist_id,
+                    _ON_DEMAND_WATCHLIST_ID,
+                    like_query,
+                    like_query,
+                    like_query,
+                ),
             )
             total = int(cur.fetchone()[0])
             cur.execute(
@@ -883,11 +1252,22 @@ def list_intraday_symbol_status(
                     ON status.watchlist_id = ws.watchlist_id
                    AND status.symbol = ws.symbol
                 WHERE (%s IS NULL OR ws.watchlist_id = %s)
+                  AND (%s IS NOT NULL OR ws.watchlist_id <> %s)
                   AND (%s IS NULL OR ws.symbol LIKE %s OR upper(watchlists.name) LIKE %s)
                 ORDER BY COALESCE(status.updated_at, watchlists.updated_at) DESC NULLS LAST, ws.symbol
                 LIMIT %s OFFSET %s
                 """,
-                (watchlist_id, watchlist_id, like_query, like_query, like_query, limit, offset),
+                (
+                    watchlist_id,
+                    watchlist_id,
+                    watchlist_id,
+                    _ON_DEMAND_WATCHLIST_ID,
+                    like_query,
+                    like_query,
+                    like_query,
+                    limit,
+                    offset,
+                ),
             )
             rows = cur.fetchall()
     return total, [_row_to_symbol_status(row) for row in rows]
@@ -939,7 +1319,9 @@ def claim_next_intraday_monitor_run(
     return run, watchlist, claim_token
 
 
-def _upsert_symbol_statuses(conn, *, run_id: str, watchlist_id: str, symbol_statuses: Sequence[IntradaySymbolStatus]) -> None:
+def _upsert_symbol_statuses(
+    conn, *, run_id: str, watchlist_id: str, symbol_statuses: Sequence[IntradaySymbolStatus]
+) -> None:
     if not symbol_statuses:
         return
 
@@ -1350,10 +1732,12 @@ def complete_intraday_refresh_batch(
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT watchlist_id, symbols, status
-                FROM {_REFRESH_BATCHES_TABLE}
-                WHERE batch_id = %s
-                  AND claim_token = %s
+                SELECT batches.watchlist_id, batches.symbols, batches.status, runs.trigger_kind
+                FROM {_REFRESH_BATCHES_TABLE} AS batches
+                JOIN {_MONITOR_RUNS_TABLE} AS runs
+                  ON runs.run_id = batches.run_id
+                WHERE batches.batch_id = %s
+                  AND batches.claim_token = %s
                 FOR UPDATE
                 """,
                 (batch_id, claim_token),
@@ -1362,8 +1746,9 @@ def complete_intraday_refresh_batch(
             if row is None:
                 raise LookupError("Intraday refresh batch claim token is invalid.")
             watchlist_id = str(row[0])
-            symbols = list(row[1] or [])
+            symbols = [_normalize_symbol(symbol) for symbol in list(row[1] or [])]
             status = str(row[2])
+            trigger_kind = str(row[3])
             if status != "claimed":
                 raise LookupError(f"Intraday refresh batch '{batch_id}' is not currently claimed.")
 
@@ -1397,8 +1782,20 @@ def complete_intraday_refresh_batch(
                     last_error = NULL,
                     updated_at = now()
                 """,
-                [(watchlist_id, _normalize_symbol(symbol)) for symbol in symbols],
+                [(watchlist_id, symbol) for symbol in symbols],
             )
+            if trigger_kind == "on_demand" and symbols:
+                cur.execute(
+                    f"""
+                    UPDATE {_ON_DEMAND_SYMBOLS_TABLE}
+                    SET
+                        last_refresh_completed_at = now(),
+                        last_error = NULL,
+                        updated_at = now()
+                    WHERE symbol = ANY(%s)
+                    """,
+                    (symbols,),
+                )
 
     batch = get_intraday_refresh_batch(dsn, batch_id)
     if batch is None:
@@ -1417,10 +1814,12 @@ def fail_intraday_refresh_batch(
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT watchlist_id, symbols, status
-                FROM {_REFRESH_BATCHES_TABLE}
-                WHERE batch_id = %s
-                  AND claim_token = %s
+                SELECT batches.watchlist_id, batches.symbols, batches.status, runs.trigger_kind
+                FROM {_REFRESH_BATCHES_TABLE} AS batches
+                JOIN {_MONITOR_RUNS_TABLE} AS runs
+                  ON runs.run_id = batches.run_id
+                WHERE batches.batch_id = %s
+                  AND batches.claim_token = %s
                 FOR UPDATE
                 """,
                 (batch_id, claim_token),
@@ -1429,8 +1828,9 @@ def fail_intraday_refresh_batch(
             if row is None:
                 raise LookupError("Intraday refresh batch claim token is invalid.")
             watchlist_id = str(row[0])
-            symbols = list(row[1] or [])
+            symbols = [_normalize_symbol(symbol) for symbol in list(row[1] or [])]
             status = str(row[2])
+            trigger_kind = str(row[3])
             if status != "claimed":
                 raise LookupError(f"Intraday refresh batch '{batch_id}' is not currently claimed.")
 
@@ -1462,8 +1862,19 @@ def fail_intraday_refresh_batch(
                     last_error = %s,
                     updated_at = now()
                 """,
-                [(watchlist_id, _normalize_symbol(symbol), error, error) for symbol in symbols],
+                [(watchlist_id, symbol, error, error) for symbol in symbols],
             )
+            if trigger_kind == "on_demand" and symbols:
+                cur.execute(
+                    f"""
+                    UPDATE {_ON_DEMAND_SYMBOLS_TABLE}
+                    SET
+                        last_error = %s,
+                        updated_at = now()
+                    WHERE symbol = ANY(%s)
+                    """,
+                    (error, symbols),
+                )
 
     batch = get_intraday_refresh_batch(dsn, batch_id)
     if batch is None:
@@ -1474,7 +1885,14 @@ def fail_intraday_refresh_batch(
 def get_intraday_health_summary(dsn: str) -> dict[str, Any]:
     with connect(dsn) as conn:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled) FROM {_WATCHLISTS_TABLE}")
+            cur.execute(
+                f"""
+                SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled)
+                FROM {_WATCHLISTS_TABLE}
+                WHERE watchlist_id <> %s
+                """,
+                (_ON_DEMAND_WATCHLIST_ID,),
+            )
             watchlist_count, enabled_watchlist_count = cur.fetchone()
             cur.execute(
                 f"""

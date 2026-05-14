@@ -10,6 +10,7 @@ from asset_allocation_contracts.symbol_enrichment import (
 )
 from api.service.intraday_contracts_compat import (
     IntradayMonitorRunSummary,
+    IntradayOnDemandEnqueueSummary,
     IntradaySymbolStatus,
     IntradayRefreshBatchSummary,
     IntradayWatchlistDetail,
@@ -80,7 +81,9 @@ async def test_internal_regime_current_uses_query_params(monkeypatch: pytest.Mon
 
     app = create_app()
     async with get_test_client(app) as client:
-        response = await client.get("/api/internal/regimes/current", params={"modelName": "fast-regime", "modelVersion": 3})
+        response = await client.get(
+            "/api/internal/regimes/current", params={"modelName": "fast-regime", "modelVersion": 3}
+        )
 
     assert response.status_code == 200
     assert response.json()["model_name"] == "fast-regime"
@@ -104,7 +107,6 @@ async def test_internal_backtest_claim_and_missing_run(monkeypatch: pytest.Monke
     assert claim.status_code == 200
     assert claim.json()["run"]["run_id"] == "run-123"
     assert missing.status_code == 404
-
 
 
 async def test_internal_complete_backtest_run_returns_409_when_results_not_ready(
@@ -326,10 +328,13 @@ async def test_internal_ranking_refresh_routes_delegate_to_freshness_service(
     monkeypatch.setattr(
         internal_routes,
         "complete_ranking_refresh",
-        lambda dsn, *, strategy_name, claim_token, run_id=None, dependency_fingerprint=None, dependency_state=None: complete_calls.append(
-            (strategy_name, claim_token, run_id)
-        )
-        or {"status": "ok"},
+        lambda dsn,
+        *,
+        strategy_name,
+        claim_token,
+        run_id=None,
+        dependency_fingerprint=None,
+        dependency_state=None: complete_calls.append((strategy_name, claim_token, run_id)) or {"status": "ok"},
     )
     monkeypatch.setattr(
         internal_routes,
@@ -410,7 +415,9 @@ async def test_internal_symbol_cleanup_routes_delegate_to_repository(monkeypatch
     app = create_app()
     headers = {"X-Caller-Job": "symbol-cleanup-job"}
     async with get_test_client(app) as client:
-        claim_response = await client.post("/api/internal/symbol-cleanup/claim", json={"executionName": "exec-1"}, headers=headers)
+        claim_response = await client.post(
+            "/api/internal/symbol-cleanup/claim", json={"executionName": "exec-1"}, headers=headers
+        )
         complete_response = await client.post(
             "/api/internal/symbol-cleanup/work-1/complete",
             json={
@@ -560,9 +567,18 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
         symbols=["AAPL"],
         symbolCount=1,
     )
+    on_demand_summary = IntradayOnDemandEnqueueSummary(
+        enabledSymbolCount=2,
+        enqueuedSymbolCount=1,
+        skippedSymbolCount=1,
+        batchCount=1,
+        queuedSymbols=["AAPL"],
+        skippedSymbols=["MSFT"],
+    )
 
     monitor_claim_calls: list[str | None] = []
     refresh_claim_calls: list[str | None] = []
+    on_demand_enqueue_calls: list[str | None] = []
     realtime_events: list[tuple[str, str, dict[str, object] | None]] = []
 
     monkeypatch.setattr(
@@ -602,6 +618,11 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     )
     monkeypatch.setattr(
         internal_routes,
+        "enqueue_intraday_on_demand_refresh",
+        lambda dsn, execution_name=None: on_demand_enqueue_calls.append(execution_name) or on_demand_summary,
+    )
+    monkeypatch.setattr(
+        internal_routes,
         "complete_intraday_refresh_batch",
         lambda dsn, *, batch_id, claim_token: batch,
     )
@@ -619,7 +640,15 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     app = create_app()
     monitor_headers = {"X-Caller-Job": "intraday-monitor-job"}
     refresh_headers = {"X-Caller-Job": "intraday-market-refresh-job"}
+    on_demand_headers = {
+        "X-Caller-Job": "intraday-on-demand-refresh-job",
+        "X-Caller-Execution": "on-demand-exec-1",
+    }
     async with get_test_client(app) as client:
+        on_demand_response = await client.post(
+            "/api/internal/intraday/on-demand-refresh/enqueue",
+            headers=on_demand_headers,
+        )
         claim_response = await client.post(
             "/api/internal/intraday-monitor/claim",
             json={"executionName": "monitor-exec-1"},
@@ -669,6 +698,8 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
             headers=refresh_headers,
         )
 
+    assert on_demand_response.status_code == 200
+    assert on_demand_response.json()["queuedSymbols"] == ["AAPL"]
     assert claim_response.status_code == 200
     assert claim_response.json()["claimToken"] == "claim-1"
     assert claim_response.json()["watchlist"]["symbols"] == ["AAPL", "MSFT"]
@@ -680,8 +711,14 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     assert refresh_complete_response.status_code == 200
     assert refresh_fail_response.status_code == 200
     assert monitor_claim_calls == ["monitor-exec-1"]
+    assert on_demand_enqueue_calls == ["on-demand-exec-1"]
     assert refresh_claim_calls == ["refresh-exec-1"]
     assert realtime_events == [
+        (
+            "intraday-refresh",
+            "refresh.on_demand_enqueued",
+            on_demand_summary.model_dump(mode="json"),
+        ),
         (
             "intraday-monitor",
             "run.claimed",

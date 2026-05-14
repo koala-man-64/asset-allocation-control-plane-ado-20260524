@@ -16,12 +16,13 @@ from api.service.settings import ServiceSettings
 logger = logging.getLogger("asset-allocation.api.auth")
 _SYMBOL_ENRICHMENT_CALLER_JOB = "symbol-cleanup-job"
 _RESULTS_RECONCILE_CALLER_JOB = "results-reconcile-job"
-_INTRADAY_CALLER_JOBS = frozenset({"intraday-monitor-job", "intraday-market-refresh-job"})
+_INTRADAY_CALLER_JOBS = frozenset(
+    {"intraday-monitor-job", "intraday-market-refresh-job", "intraday-on-demand-refresh-job"}
+)
+
 
 def get_settings(request: Request) -> ServiceSettings:
     return request.app.state.settings
-
-
 
 
 def get_auth_manager(request: Request) -> AuthManager:
@@ -61,9 +62,7 @@ from api.service.auth import AuthError
 
 def _request_id(request: Request) -> str:
     return str(
-        getattr(getattr(request, "state", object()), "request_id", "")
-        or request.headers.get("x-request-id", "")
-        or "-"
+        getattr(getattr(request, "state", object()), "request_id", "") or request.headers.get("x-request-id", "") or "-"
     )
 
 
@@ -90,8 +89,7 @@ def _authenticate_headers(
         parameters = ()
 
     supports_request_context = any(
-        parameter.kind == Parameter.VAR_KEYWORD or parameter.name == "request_context"
-        for parameter in parameters
+        parameter.kind == Parameter.VAR_KEYWORD or parameter.name == "request_context" for parameter in parameters
     )
 
     if supports_request_context:
@@ -179,11 +177,7 @@ def _require_configured_roles(
         granted_roles,
         request.url.path,
     )
-    missing = sorted(
-        role
-        for role in configured_roles
-        if role not in granted_roles
-    )
+    missing = sorted(role for role in configured_roles if role not in granted_roles)
     if missing:
         logger.warning(
             "%s authz failed: request_id=%s subject=%s missing_roles=%s granted_roles=%s path=%s",
@@ -640,4 +634,3 @@ def require_notification_write_access(request: Request) -> AuthContext:
         log_prefix="Notifications write",
     )
     return auth_context
-

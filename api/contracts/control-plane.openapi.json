@@ -9346,6 +9346,209 @@
         "title": "IntradayMonitorRunSummary",
         "type": "object"
       },
+      "IntradayOnDemandEnqueueSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "batchCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Batchcount",
+            "type": "integer"
+          },
+          "enabledSymbolCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Enabledsymbolcount",
+            "type": "integer"
+          },
+          "enqueuedSymbolCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Enqueuedsymbolcount",
+            "type": "integer"
+          },
+          "queuedSymbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Queuedsymbols",
+            "type": "array"
+          },
+          "skippedSymbolCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Skippedsymbolcount",
+            "type": "integer"
+          },
+          "skippedSymbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skippedsymbols",
+            "type": "array"
+          }
+        },
+        "title": "IntradayOnDemandEnqueueSummary",
+        "type": "object"
+      },
+      "IntradayOnDemandSymbolConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "lastEnqueuedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastenqueuedat"
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lasterror"
+          },
+          "lastRefreshCompletedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrefreshcompletedat"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requestedBy": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestedby"
+          },
+          "symbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "IntradayOnDemandSymbolConfig",
+        "type": "object"
+      },
+      "IntradayOnDemandSymbolListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IntradayOnDemandSymbolConfig"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "IntradayOnDemandSymbolListResponse",
+        "type": "object"
+      },
+      "IntradayOnDemandSymbolUpsertRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "symbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "IntradayOnDemandSymbolUpsertRequest",
+        "type": "object"
+      },
       "IntradayRefreshBatchSummary": {
         "additionalProperties": false,
         "properties": {
@@ -34839,6 +35042,27 @@
         ]
       }
     },
+    "/api/internal/intraday/on-demand-refresh/enqueue": {
+      "post": {
+        "operationId": "enqueue_intraday_on_demand_refresh_route_api_internal_intraday_on_demand_refresh_enqueue_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntradayOnDemandEnqueueSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Enqueue Intraday On Demand Refresh Route",
+        "tags": [
+          "Internal"
+        ]
+      }
+    },
     "/api/internal/intraday/ready": {
       "get": {
         "operationId": "ready_intraday_api_internal_intraday_ready_get",
@@ -36981,6 +37205,157 @@
           }
         },
         "summary": "List Intraday Events Endpoint",
+        "tags": [
+          "Intraday"
+        ]
+      }
+    },
+    "/api/intraday/on-demand-symbols": {
+      "get": {
+        "operationId": "list_intraday_on_demand_symbols_endpoint_api_intraday_on_demand_symbols_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "enabledOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Enabledonly",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntradayOnDemandSymbolListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Intraday On Demand Symbols Endpoint",
+        "tags": [
+          "Intraday"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_intraday_on_demand_symbol_endpoint_api_intraday_on_demand_symbols_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntradayOnDemandSymbolUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntradayOnDemandSymbolConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Intraday On Demand Symbol Endpoint",
+        "tags": [
+          "Intraday"
+        ]
+      }
+    },
+    "/api/intraday/on-demand-symbols/{symbol}": {
+      "delete": {
+        "operationId": "delete_intraday_on_demand_symbol_endpoint_api_intraday_on_demand_symbols__symbol__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Delete Intraday On Demand Symbol Endpoint Api Intraday On Demand Symbols  Symbol  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Intraday On Demand Symbol Endpoint",
         "tags": [
           "Intraday"
         ]

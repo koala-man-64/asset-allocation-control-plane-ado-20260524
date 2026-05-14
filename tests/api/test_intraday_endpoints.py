@@ -7,6 +7,7 @@ from api.service.app import create_app
 from api.service.intraday_contracts_compat import (
     IntradayMonitorEvent,
     IntradayMonitorRunSummary,
+    IntradayOnDemandSymbolConfig,
     IntradayRefreshBatchSummary,
     IntradaySymbolStatus,
     IntradayWatchlistDetail,
@@ -104,9 +105,39 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
     emitted: list[tuple[str, str]] = []
     deleted_watchlists: list[str] = []
     append_calls: list[dict[str, object]] = []
+    deleted_on_demand_symbols: list[str] = []
+    on_demand_upsert_calls: list[dict[str, object]] = []
+    on_demand_symbol = IntradayOnDemandSymbolConfig(
+        symbol="AAPL",
+        enabled=True,
+        reason="earnings desk watch",
+        requestedBy="operator@example.com",
+    )
 
-    monkeypatch.setattr(intraday_routes, "list_intraday_watchlists", lambda dsn, limit=100, offset=0: [watchlist_summary])
-    monkeypatch.setattr(intraday_routes, "upsert_intraday_watchlist", lambda dsn, watchlist_id=None, payload=None: watchlist_detail)
+    monkeypatch.setattr(
+        intraday_routes, "list_intraday_watchlists", lambda dsn, limit=100, offset=0: [watchlist_summary]
+    )
+    monkeypatch.setattr(
+        intraday_routes,
+        "list_intraday_on_demand_symbols",
+        lambda dsn, enabled_only=False, limit=100, offset=0: (1, [on_demand_symbol]),
+    )
+    monkeypatch.setattr(
+        intraday_routes,
+        "upsert_intraday_on_demand_symbol",
+        lambda dsn, payload, actor=None: on_demand_upsert_calls.append(
+            {"symbol": payload.symbol, "enabled": payload.enabled, "reason": payload.reason, "actor": actor}
+        )
+        or on_demand_symbol,
+    )
+    monkeypatch.setattr(
+        intraday_routes,
+        "delete_intraday_on_demand_symbol",
+        lambda dsn, symbol: deleted_on_demand_symbols.append(symbol),
+    )
+    monkeypatch.setattr(
+        intraday_routes, "upsert_intraday_watchlist", lambda dsn, watchlist_id=None, payload=None: watchlist_detail
+    )
     monkeypatch.setattr(intraday_routes, "get_intraday_watchlist", lambda dsn, watchlist_id: watchlist_detail)
     monkeypatch.setattr(intraday_routes, "enqueue_intraday_watchlist_run", lambda dsn, watchlist_id: run)
     monkeypatch.setattr(
@@ -124,7 +155,11 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
         )
         or append_response,
     )
-    monkeypatch.setattr(intraday_routes, "list_intraday_symbol_status", lambda dsn, watchlist_id=None, q=None, limit=100, offset=0: (1, [status_item]))
+    monkeypatch.setattr(
+        intraday_routes,
+        "list_intraday_symbol_status",
+        lambda dsn, watchlist_id=None, q=None, limit=100, offset=0: (1, [status_item]),
+    )
     monkeypatch.setattr(
         intraday_routes,
         "get_intraday_health_summary",
@@ -139,7 +174,9 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
             "latestRefreshBatch": batch.model_dump(mode="json"),
         },
     )
-    monkeypatch.setattr(intraday_routes, "list_intraday_monitor_runs", lambda dsn, watchlist_id=None, limit=100, offset=0: [run])
+    monkeypatch.setattr(
+        intraday_routes, "list_intraday_monitor_runs", lambda dsn, watchlist_id=None, limit=100, offset=0: [run]
+    )
     monkeypatch.setattr(
         intraday_routes,
         "list_intraday_monitor_events",
@@ -163,6 +200,11 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
 
     app = create_app()
     async with get_test_client(app) as client:
+        on_demand_list_response = await client.get("/api/intraday/on-demand-symbols")
+        on_demand_upsert_response = await client.post(
+            "/api/intraday/on-demand-symbols",
+            json={"symbol": " aapl ", "enabled": True, "reason": " earnings desk watch "},
+        )
         list_response = await client.get("/api/intraday/watchlists")
         create_response = await client.post(
             "/api/intraday/watchlists",
@@ -201,8 +243,13 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
         runs_response = await client.get("/api/intraday/runs")
         events_response = await client.get("/api/intraday/events")
         batches_response = await client.get("/api/intraday/refresh-batches")
+        on_demand_delete_response = await client.delete("/api/intraday/on-demand-symbols/AAPL")
         delete_response = await client.delete("/api/intraday/watchlists/watch-1")
 
+    assert on_demand_list_response.status_code == 200
+    assert on_demand_list_response.json()["items"][0]["symbol"] == "AAPL"
+    assert on_demand_upsert_response.status_code == 200
+    assert on_demand_upsert_response.json()["reason"] == "earnings desk watch"
     assert list_response.status_code == 200
     assert list_response.json()[0]["watchlistId"] == "watch-1"
     assert create_response.status_code == 200
@@ -220,8 +267,18 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
     assert runs_response.status_code == 200
     assert events_response.status_code == 200
     assert batches_response.status_code == 200
+    assert on_demand_delete_response.status_code == 200
     assert delete_response.status_code == 200
+    assert deleted_on_demand_symbols == ["AAPL"]
     assert deleted_watchlists == ["watch-1"]
+    assert on_demand_upsert_calls == [
+        {
+            "symbol": "AAPL",
+            "enabled": True,
+            "reason": "earnings desk watch",
+            "actor": None,
+        }
+    ]
     assert append_calls == [
         {
             "watchlist_id": "watch-1",
@@ -233,9 +290,11 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
         }
     ]
     assert emitted == [
+        (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "on_demand_symbol.upserted"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.created"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.updated"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.symbols_added"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "run.enqueued"),
+        (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "on_demand_symbol.deleted"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.deleted"),
     ]
