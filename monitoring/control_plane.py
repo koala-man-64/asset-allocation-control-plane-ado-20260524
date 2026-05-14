@@ -272,6 +272,17 @@ def _extract_resource_last_modified_at(payload: Dict[str, Any]) -> Optional[str]
     return last_modified or None
 
 
+def _extract_resource_tags(payload: Dict[str, Any]) -> Tuple[Tuple[str, str], ...]:
+    raw_tags = payload.get("tags") if isinstance(payload.get("tags"), dict) else {}
+    tags: list[tuple[str, str]] = []
+    for raw_key, raw_value in raw_tags.items():
+        key = str(raw_key or "").strip()
+        if not key or raw_value is None:
+            continue
+        tags.append((key, str(raw_value)))
+    return tuple(sorted(tags, key=lambda item: item[0].lower()))
+
+
 def _parse_positive_float(value: Any) -> Optional[float]:
     if value is None or isinstance(value, bool):
         return None
@@ -360,6 +371,7 @@ class ResourceHealthItem:
     running_state: Optional[str] = None
     last_modified_at: Optional[str] = None
     signals: Tuple[Dict[str, Any], ...] = ()
+    tags: Tuple[Tuple[str, str], ...] = ()
     cpu_limit_cores: Optional[float] = None
     memory_limit_bytes: Optional[float] = None
 
@@ -379,6 +391,8 @@ class ResourceHealthItem:
             payload["lastModifiedAt"] = self.last_modified_at
         if self.signals:
             payload["signals"] = list(self.signals)
+        if self.tags:
+            payload["tags"] = {key: value for key, value in self.tags}
         return payload
 
 
@@ -404,6 +418,7 @@ def collect_container_apps(
             )
             resource_id = str(payload.get("id") or "") or None
             last_modified_at = _extract_resource_last_modified_at(payload if isinstance(payload, dict) else {})
+            tags = _extract_resource_tags(payload if isinstance(payload, dict) else {})
             details = f"provisioningState={state_text}"
             if latest_ready:
                 details += f", latestReadyRevision={latest_ready}"
@@ -424,6 +439,7 @@ def collect_container_apps(
                     details=details,
                     azure_id=resource_id,
                     last_modified_at=last_modified_at,
+                    tags=tags,
                 )
             )
         except Exception as exc:
@@ -464,6 +480,7 @@ def collect_jobs_and_executions(
             cpu_limit_cores, memory_limit_bytes = _extract_job_resource_limits(job_props)
 
             resource_id = str(job_payload.get("id") or "") or None
+            tags = _extract_resource_tags(job_payload if isinstance(job_payload, dict) else {})
             last_modified_at = _extract_resource_last_modified_at(
                 job_payload if isinstance(job_payload, dict) else {}
             )
@@ -489,6 +506,7 @@ def collect_jobs_and_executions(
                     azure_id=resource_id,
                     running_state=running_state,
                     last_modified_at=last_modified_at,
+                    tags=tags,
                     cpu_limit_cores=cpu_limit_cores,
                     memory_limit_bytes=memory_limit_bytes,
                 )

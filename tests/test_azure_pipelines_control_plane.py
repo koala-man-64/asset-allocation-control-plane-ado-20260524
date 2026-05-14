@@ -212,6 +212,21 @@ def test_azure_deploy_does_not_apply_broker_connection_maintainer_manifest() -> 
         assert retired_token not in deploy
 
 
+def test_azure_deploy_stamps_container_app_release_provenance_tags() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    assert 'release_pipeline_name="${RESOURCES_PIPELINE_CONTROLPLANERELEASE_DEFINITIONNAME:-asset-allocation-control-plane-release}"' in deploy
+    assert 'provenance_tags=(' in deploy
+    assert '"aa_repo=asset-allocation-control-plane"' in deploy
+    assert '"aa_source_sha=${RELEASE_SOURCE_SHA}"' in deploy
+    assert '"aa_image_digest=${IMAGE_DIGEST}"' in deploy
+    assert "az tag update \\" in deploy
+    assert "--operation Merge \\" in deploy
+    assert 'apply_containerapp_provenance_tags "${API_APP_NAME}"' in deploy
+    assert '"release_run_id": os.environ["DEPLOY_RELEASE_RUN_ID"]' in deploy
+    assert '"deploy_run_id": os.environ["DEPLOY_DEPLOY_RUN_ID"]' in deploy
+
+
 def test_azure_security_pins_and_verifies_pip_audit() -> None:
     security = read("azure-pipelines/security.yml")
 

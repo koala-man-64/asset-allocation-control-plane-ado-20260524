@@ -9314,7 +9314,8 @@
             "default": "scheduled",
             "enum": [
               "scheduled",
-              "manual"
+              "manual",
+              "on_demand"
             ],
             "title": "Triggerkind",
             "type": "string"
@@ -24451,6 +24452,11 @@
       },
       "SystemStatusViewResponse": {
         "properties": {
+          "deploymentProvenance": {
+            "additionalProperties": true,
+            "title": "Deploymentprovenance",
+            "type": "object"
+          },
           "generatedAt": {
             "title": "Generatedat",
             "type": "string"
@@ -24481,6 +24487,14 @@
       },
       "SystemStatusViewSources": {
         "properties": {
+          "deploymentProvenance": {
+            "enum": [
+              "cache",
+              "live-refresh"
+            ],
+            "title": "Deploymentprovenance",
+            "type": "string"
+          },
           "metadataSnapshot": {
             "const": "persisted-snapshot",
             "default": "persisted-snapshot",
@@ -24497,7 +24511,8 @@
           }
         },
         "required": [
-          "systemHealth"
+          "systemHealth",
+          "deploymentProvenance"
         ],
         "title": "SystemStatusViewSources",
         "type": "object"

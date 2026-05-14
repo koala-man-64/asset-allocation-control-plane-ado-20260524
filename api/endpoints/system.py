@@ -41,6 +41,7 @@ from api.service.dependencies import (
 from api.service.realtime import manager as realtime_manager
 from monitoring.arm_client import ArmConfig, AzureArmClient
 from monitoring.control_plane import collect_jobs_and_executions, resolve_container_app_job_names
+from monitoring.deployment_provenance import collect_deployment_provenance
 from monitoring.domain_metadata import collect_domain_metadata
 from monitoring.log_analytics import AzureLogAnalyticsClient, extract_first_table_rows
 from monitoring.system_health import collect_system_health_snapshot
@@ -94,6 +95,7 @@ _LEGACY_EXPORTS = (
     AzureArmClient,
     collect_jobs_and_executions,
     resolve_container_app_job_names,
+    collect_deployment_provenance,
     collect_domain_metadata,
     AzureLogAnalyticsClient,
     extract_first_table_rows,
@@ -308,6 +310,8 @@ _status_view_domain_job_names = status_read._status_view_domain_job_names
 _merge_live_job_resources = status_read._merge_live_job_resources
 _same_job_run = status_read._same_job_run
 _merge_live_job_runs = status_read._merge_live_job_runs
+get_deployment_provenance_cache = status_read.get_deployment_provenance_cache
+_resolve_deployment_provenance_payload = status_read._resolve_deployment_provenance_payload
 _overlay_live_domain_job_runtime = status_read._overlay_live_domain_job_runtime
 build_system_status_view = status_read.build_system_status_view
 

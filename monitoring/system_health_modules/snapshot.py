@@ -780,6 +780,9 @@ def _collect_control_plane_snapshot(
                     running_state=item.running_state,
                     last_modified_at=item.last_modified_at,
                     signals=tuple(signals),
+                    tags=item.tags,
+                    cpu_limit_cores=item.cpu_limit_cores,
+                    memory_limit_bytes=item.memory_limit_bytes,
                 )
 
             def _record_resource(item: Any, *, title: str) -> None:

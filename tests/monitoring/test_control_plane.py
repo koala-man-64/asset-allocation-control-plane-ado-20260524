@@ -25,6 +25,7 @@ def test_collect_jobs_and_executions_maps_status_sorts_and_limits() -> None:
             "https://example.test/Microsoft.App/jobs/my-backtest-job": {
                 "id": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/my-backtest-job",
                 "systemData": {"lastModifiedAt": "2024-01-05T00:00:00Z"},
+                "tags": {"aa_repo": "asset-allocation-jobs", "aa_source_sha": "abc1234"},
                 "properties": {"provisioningState": "Succeeded"},
             },
             "https://example.test/Microsoft.App/jobs/my-backtest-job/executions": {
@@ -73,6 +74,10 @@ def test_collect_jobs_and_executions_maps_status_sorts_and_limits() -> None:
     assert resources[0].status == "healthy"
     assert resources[0].last_modified_at == "2024-01-05T00:00:00Z"
     assert resources[0].to_dict(include_ids=False)["lastModifiedAt"] == "2024-01-05T00:00:00Z"
+    assert resources[0].to_dict(include_ids=False)["tags"] == {
+        "aa_repo": "asset-allocation-jobs",
+        "aa_source_sha": "abc1234",
+    }
 
     # Limit applies after sorting (most recent executions).
     assert len(runs) == 3
