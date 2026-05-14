@@ -39,3 +39,36 @@ def test_deploy_is_triggered_by_control_plane_release_only() -> None:
     assert deploy.count(MAIN_PIPELINE_TRIGGER) == 1
     assert "source: asset-allocation-control-plane-release" in pipeline_resource_block(deploy, "controlPlaneRelease")
     assert MAIN_PIPELINE_TRIGGER in pipeline_resource_block(deploy, "controlPlaneRelease")
+
+
+def test_shared_package_prerequisite_stages_precede_dependent_workflows() -> None:
+    workflows = {
+        "azure-pipelines/ci.yml": "Validate",
+        "azure-pipelines/security.yml": "Security",
+        "azure-pipelines/release.yml": "Release",
+    }
+
+    for path, dependent_stage in workflows.items():
+        text = read(path)
+        assert "- stage: ContractsPrerequisite" in text
+        assert "- stage: RuntimeCommonPrerequisite" in text
+        assert f"- stage: {dependent_stage}" in text
+        assert "dependsOn: ContractsPrerequisite" in text
+        assert "dependsOn: RuntimeCommonPrerequisite" in text
+        assert "asset-allocation-contracts" in text
+        assert "asset-allocation-runtime-common" in text
+        assert text.index("- stage: ContractsPrerequisite") < text.index("- stage: RuntimeCommonPrerequisite")
+        assert text.index("- stage: RuntimeCommonPrerequisite") < text.index(f"- stage: {dependent_stage}")
+
+
+def test_deploy_prerequisite_stages_validate_release_manifest_before_prod_environment() -> None:
+    deploy = read("azure-pipelines/deploy-prod.yml")
+
+    assert "- stage: ContractsPrerequisite" in deploy
+    assert "- stage: RuntimeCommonPrerequisite" in deploy
+    assert "- stage: DeployProd" in deploy
+    assert "version_matrix.contracts" in deploy
+    assert "version_matrix.runtime_common" in deploy
+    assert deploy.index("- stage: ContractsPrerequisite") < deploy.index("- stage: RuntimeCommonPrerequisite")
+    assert deploy.index("- stage: RuntimeCommonPrerequisite") < deploy.index("- stage: DeployProd")
+    assert deploy.index("- stage: DeployProd") < deploy.index("environment: prod-control-plane")

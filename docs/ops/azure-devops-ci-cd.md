@@ -54,3 +54,11 @@ Use `-ProvisionAzureResources -CreatePipelines` when running the finalize script
 Release publishes an immutable image digest in `release-manifest.json`. Deploy pipelines read the manifest, deploy by digest, capture the previous image, verify the live image digest, run health checks, and publish deployment evidence.
 
 Control-plane release is driven only by the `asset-allocation-control-plane-ci` pipeline resource after successful `main` CI. Production deploy is driven by the `asset-allocation-control-plane-release` resource.
+
+## Package Prerequisites
+
+Control-plane depends on both `asset-allocation-contracts` and `asset-allocation-runtime-common`. CI, security, and release now expose `ContractsPrerequisite` followed by `RuntimeCommonPrerequisite` before validation or image publication.
+
+Deploy keeps production approval separate. The deploy pipeline validates the retained `control-plane-release` manifest has `version_matrix.contracts` and `version_matrix.runtime_common` before entering `prod-control-plane`; it does not resolve new package versions during deployment.
+
+Recovery order for prerequisite failures is upstream-first: publish contracts first, then runtime-common, then rerun the blocked control-plane workflow. Do not bypass this by changing release or deploy trigger sources.

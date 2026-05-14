@@ -28,8 +28,82 @@ variables:
   PYTHON_VERSION: "3.14"
 
 stages:
+  - stage: ContractsPrerequisite
+    displayName: Contracts package prerequisite
+    jobs:
+      - job: VerifyContractsPackage
+        displayName: Verify asset-allocation-contracts package
+        steps:
+          - checkout: self
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python - <<'PY' > package-prerequisite.env
+              import tomllib
+              from pathlib import Path
+
+              package = "asset-allocation-contracts"
+              pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+              for dependency in pyproject["project"]["dependencies"]:
+                  if dependency.startswith(f"{package}=="):
+                      print(f"PACKAGE_SPEC={dependency}")
+                      break
+              else:
+                  raise SystemExit(f"{package} must be pinned in pyproject.toml.")
+              PY
+              package_spec="$(cut -d= -f2- package-prerequisite.env)"
+              package_dir="$(Pipeline.Workspace)/package-prerequisites/contracts"
+              mkdir -p "${package_dir}"
+              python -m pip download --disable-pip-version-check --no-deps \
+                --dest "${package_dir}" \
+                "${package_spec}"
+            displayName: Verify contracts package availability
+
+  - stage: RuntimeCommonPrerequisite
+    displayName: Runtime-common package prerequisite
+    dependsOn: ContractsPrerequisite
+    jobs:
+      - job: VerifyRuntimeCommonPackage
+        displayName: Verify asset-allocation-runtime-common package
+        steps:
+          - checkout: self
+
+          - task: PipAuthenticate@1
+            inputs:
+              artifactFeeds: "$(AZURE_ARTIFACTS_PROJECT_FEED)"
+              onlyAddExtraIndex: true
+
+          - script: |
+              set -euo pipefail
+              python - <<'PY' > package-prerequisite.env
+              import tomllib
+              from pathlib import Path
+
+              package = "asset-allocation-runtime-common"
+              pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+              for dependency in pyproject["project"]["dependencies"]:
+                  if dependency.startswith(f"{package}=="):
+                      print(f"PACKAGE_SPEC={dependency}")
+                      break
+              else:
+                  raise SystemExit(f"{package} must be pinned in pyproject.toml.")
+              PY
+              package_spec="$(cut -d= -f2- package-prerequisite.env)"
+              package_dir="$(Pipeline.Workspace)/package-prerequisites/runtime-common"
+              mkdir -p "${package_dir}"
+              python -m pip download --disable-pip-version-check --no-deps \
+                --dest "${package_dir}" \
+                "${package_spec}"
+            displayName: Verify runtime-common package availability
+
   - stage: Security
     displayName: Security scans
+    dependsOn: RuntimeCommonPrerequisite
     jobs:
       - job: PythonAudit
         displayName: Python dependency audit

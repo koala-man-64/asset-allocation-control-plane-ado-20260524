@@ -26,8 +26,64 @@ variables:
     value: "3.14"
 
 stages:
+  - stage: ContractsPrerequisite
+    displayName: Contracts package prerequisite
+    jobs:
+      - job: VerifyContractsVersion
+        displayName: Verify release manifest contracts version
+        steps:
+          - checkout: self
+
+          - download: controlPlaneRelease
+            artifact: control-plane-release
+
+          - script: |
+              set -euo pipefail
+              manifest="$(Pipeline.Workspace)/controlPlaneRelease/control-plane-release/release-manifest.json"
+              python - <<'PY' "${manifest}"
+              import json
+              import sys
+              from pathlib import Path
+
+              manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+              contracts_version = str(manifest.get("version_matrix", {}).get("contracts") or "")
+              if not contracts_version:
+                  raise SystemExit("release-manifest.json is missing version_matrix.contracts.")
+              print(f"Verified contracts release prerequisite version: {contracts_version}")
+              PY
+            displayName: Verify release manifest contracts version
+
+  - stage: RuntimeCommonPrerequisite
+    displayName: Runtime-common package prerequisite
+    dependsOn: ContractsPrerequisite
+    jobs:
+      - job: VerifyRuntimeCommonVersion
+        displayName: Verify release manifest runtime-common version
+        steps:
+          - checkout: self
+
+          - download: controlPlaneRelease
+            artifact: control-plane-release
+
+          - script: |
+              set -euo pipefail
+              manifest="$(Pipeline.Workspace)/controlPlaneRelease/control-plane-release/release-manifest.json"
+              python - <<'PY' "${manifest}"
+              import json
+              import sys
+              from pathlib import Path
+
+              manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+              runtime_common_version = str(manifest.get("version_matrix", {}).get("runtime_common") or "")
+              if not runtime_common_version:
+                  raise SystemExit("release-manifest.json is missing version_matrix.runtime_common.")
+              print(f"Verified runtime-common release prerequisite version: {runtime_common_version}")
+              PY
+            displayName: Verify release manifest runtime-common version
+
   - stage: DeployProd
     displayName: Deploy control-plane production
+    dependsOn: RuntimeCommonPrerequisite
     jobs:
       - deployment: DeployControlPlane
         displayName: Deploy API Container App by digest
