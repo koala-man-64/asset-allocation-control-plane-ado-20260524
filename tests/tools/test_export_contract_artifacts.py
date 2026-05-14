@@ -6,15 +6,10 @@ import json
 import os
 from pathlib import Path
 import sys
+import tomllib
 from types import ModuleType, SimpleNamespace
 
 import pytest
-
-
-_SHARED_PINS = {
-    "asset-allocation-contracts": "3.24.0",
-    "asset-allocation-runtime-common": "3.9.0",
-}
 
 
 def _load_export_module():
@@ -27,15 +22,27 @@ def _load_export_module():
     return module
 
 
+def _repo_shared_dependency_pins() -> dict[str, str]:
+    pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    pins: dict[str, str] = {}
+    for dependency in pyproject["project"]["dependencies"]:
+        if dependency.startswith("asset-allocation-"):
+            name, version = dependency.split("==", 1)
+            pins[name] = version
+    return pins
+
+
 def _patch_shared_versions(export, monkeypatch: pytest.MonkeyPatch, versions: dict[str, str]) -> None:
     original_version = export.importlib.metadata.version
+    pins = _repo_shared_dependency_pins()
 
     def version(name: str) -> str:
         if name in versions:
             return versions[name]
         return original_version(name)
 
-    monkeypatch.setattr(export, "_shared_dependency_pins", lambda: dict(_SHARED_PINS))
+    monkeypatch.setattr(export, "_shared_dependency_pins", lambda: dict(pins))
     monkeypatch.setattr(export.importlib.metadata, "version", version)
 
 
@@ -146,9 +153,16 @@ def test_check_mode_reports_format_only_json_drift(tmp_path: Path, monkeypatch, 
     assert "Semantic JSON matches; drift is formatting-only." in captured.err
 
 
+def test_shared_dependency_guard_reads_pins_from_pyproject() -> None:
+    export = _load_export_module()
+
+    assert export._shared_dependency_pins() == _repo_shared_dependency_pins()
+
+
 def test_shared_dependency_guard_allows_matching_versions(tmp_path: Path, monkeypatch) -> None:
     export = _load_export_module()
-    _patch_shared_versions(export, monkeypatch, dict(_SHARED_PINS))
+    pins = _repo_shared_dependency_pins()
+    _patch_shared_versions(export, monkeypatch, dict(pins))
     _install_fake_export_dependencies(monkeypatch)
     monkeypatch.setattr(export, "ENV_WEB_PATH", tmp_path / ".env.web")
 
@@ -162,12 +176,13 @@ def test_shared_dependency_guard_allows_matching_versions(tmp_path: Path, monkey
 
 def test_shared_dependency_guard_rejects_mismatch_before_app_import(monkeypatch) -> None:
     export = _load_export_module()
+    pins = _repo_shared_dependency_pins()
     _patch_shared_versions(
         export,
         monkeypatch,
         {
             "asset-allocation-contracts": "3.11.0",
-            "asset-allocation-runtime-common": "3.9.0",
+            "asset-allocation-runtime-common": pins["asset-allocation-runtime-common"],
         },
     )
     imported_app = False
@@ -185,20 +200,21 @@ def test_shared_dependency_guard_rejects_mismatch_before_app_import(monkeypatch)
         export._render_artifact_texts()
 
     message = str(exc_info.value)
-    assert "asset-allocation-contracts: required 3.24.0, installed 3.11.0" in message
-    assert "python -m pip install asset-allocation-contracts==3.24.0" in message
-    assert "asset-allocation-runtime-common==3.9.0 --no-deps" in message
+    assert f"asset-allocation-contracts: required {pins['asset-allocation-contracts']}, installed 3.11.0" in message
+    assert f"python -m pip install asset-allocation-contracts=={pins['asset-allocation-contracts']}" in message
+    assert f"asset-allocation-runtime-common=={pins['asset-allocation-runtime-common']} --no-deps" in message
     assert imported_app is False
 
 
 def test_shared_dependency_guard_rejects_missing_package(monkeypatch) -> None:
     export = _load_export_module()
-    monkeypatch.setattr(export, "_shared_dependency_pins", lambda: dict(_SHARED_PINS))
+    pins = _repo_shared_dependency_pins()
+    monkeypatch.setattr(export, "_shared_dependency_pins", lambda: dict(pins))
 
     def version(name: str) -> str:
         if name == "asset-allocation-contracts":
             raise export.importlib.metadata.PackageNotFoundError(name)
-        return _SHARED_PINS[name]
+        return pins[name]
 
     monkeypatch.setattr(export.importlib.metadata, "version", version)
 
@@ -206,14 +222,14 @@ def test_shared_dependency_guard_rejects_missing_package(monkeypatch) -> None:
         export._assert_shared_dependency_versions_current()
 
     message = str(exc_info.value)
-    assert "asset-allocation-contracts: required 3.24.0, installed not installed" in message
-    assert "python -m pip install asset-allocation-contracts==3.24.0" in message
+    assert f"asset-allocation-contracts: required {pins['asset-allocation-contracts']}, installed not installed" in message
+    assert f"python -m pip install asset-allocation-contracts=={pins['asset-allocation-contracts']}" in message
 
 
 def test_openapi_export_uses_canonical_unprefixed_api_surface(monkeypatch) -> None:
     monkeypatch.setenv("API_ROOT_PREFIX", "asset-allocation")
     export = _load_export_module()
-    _patch_shared_versions(export, monkeypatch, dict(_SHARED_PINS))
+    _patch_shared_versions(export, monkeypatch, _repo_shared_dependency_pins())
 
     artifacts = export._render_artifact_texts()
     openapi = json.loads(artifacts[export.OUTPUT_DIR / "control-plane.openapi.json"])
