@@ -201,7 +201,9 @@ def test_api_manifests_default_to_internal_parameterized_split_identity_runtime(
             for entry in doc["properties"]["template"]["containers"][0]["env"]
         }
         assert env["AZURE_CLIENT_ID"]["value"] == "${API_RUNTIME_IDENTITY_CLIENT_ID}"
+        assert env["SYSTEM_HEALTH_ARM_CONTAINERAPPS"]["value"] == "asset-allocation-api,asset-allocation-ui"
         assert "${ACR_PULL_IDENTITY_CLIENT_ID}" not in str(doc)
+        assert "BROKER_CONNECTION_MAINTAINER_APP_NAME" not in str(doc)
 
         for name in {
             "SYSTEM_READ_REQUIRED_ROLES",

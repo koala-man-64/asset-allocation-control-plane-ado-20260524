@@ -315,7 +315,7 @@ properties:
       - name: SYSTEM_HEALTH_ARM_TIMEOUT_SECONDS
         value: "${SYSTEM_HEALTH_ARM_TIMEOUT_SECONDS}"
       - name: SYSTEM_HEALTH_ARM_CONTAINERAPPS
-        value: "asset-allocation-api,asset-allocation-ui,${BROKER_CONNECTION_MAINTAINER_APP_NAME}"
+        value: "asset-allocation-api,asset-allocation-ui"
       - name: BACKTEST_ACA_JOB_NAME
         value: "backtests-job"
       - name: REGIME_ACA_JOB_NAME

@@ -116,7 +116,6 @@ stages:
                       export SCHWAB_TOKEN_STORE_BLOB_NAME="${SCHWAB_TOKEN_STORE_BLOB_NAME:-tokens.json}"
                       export SCHWAB_REAUTH_NOTIFY_TO="${SCHWAB_REAUTH_NOTIFY_TO:-rdprokes@gmail.com}"
                       export GMAIL_FROM_ADDRESS="${GMAIL_FROM_ADDRESS:-rdprokes@gmail.com}"
-                      export BROKER_CONNECTION_MAINTAINER_APP_NAME="${BROKER_CONNECTION_MAINTAINER_APP_NAME:-asset-allocation-broker-connection-maintainer}"
                       export ui_public_origin=""
                       if [ -n "${UI_PUBLIC_HOSTNAME:-}" ]; then
                         ui_public_host="${UI_PUBLIC_HOSTNAME#https://}"
@@ -130,13 +129,7 @@ stages:
                         export ETRADE_CALLBACK_URL="${ETRADE_CALLBACK_URL:-${broker_callback_origin}/api/providers/etrade/connect/callback}"
                         export SCHWAB_APP_CALLBACK_URL="${SCHWAB_APP_CALLBACK_URL:-${broker_callback_origin}/api/providers/schwab/connect/callback}"
                       fi
-                      export BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS="${BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS:-60}"
-                      export BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS="${BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS:-900}"
-                      export BROKER_CONNECTION_MAINTAINER_BATCH_SIZE="${BROKER_CONNECTION_MAINTAINER_BATCH_SIZE:-500}"
-                      export BROKER_CONNECTION_NOTIFY_TO="${BROKER_CONNECTION_NOTIFY_TO:-${SCHWAB_REAUTH_NOTIFY_TO:-}}"
-                      export ETRADE_AUTH_NOTIFY_TO="${ETRADE_AUTH_NOTIFY_TO:-${BROKER_CONNECTION_NOTIFY_TO:-}}"
-                      export BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER="${BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER:-broker-connection-maintainer}"
-                      export BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME="${BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME:-state.json}"
+                      export ETRADE_AUTH_NOTIFY_TO="${ETRADE_AUTH_NOTIFY_TO:-${SCHWAB_REAUTH_NOTIFY_TO:-}}"
                       export NOTIFICATIONS_DELIVERY_PROVIDER="${NOTIFICATIONS_DELIVERY_PROVIDER:-log}"
                       export NOTIFICATIONS_ACS_CONNECTION_STRING="${NOTIFICATIONS_ACS_CONNECTION_STRING:-}"
                       export NOTIFICATIONS_ACS_EMAIL_SENDER="${NOTIFICATIONS_ACS_EMAIL_SENDER:-}"
@@ -249,28 +242,6 @@ stages:
                       else
                         echo "Skipping external endpoint smoke for private ingress (${fqdn}); revision readiness and ACA health probes verified ${latest_revision}." >&2
                       fi
-                      broker_maintainer_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/app_broker_connection_maintainer.rendered.yaml"
-                      python scripts/automation/render_control_plane_manifest.py \
-                        --template deploy/app_broker_connection_maintainer.yaml \
-                        --output "${broker_maintainer_manifest_path}"
-                      if az containerapp show --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query name -o tsv >/dev/null 2>&1; then
-                        az containerapp update \
-                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}" \
-                          --resource-group "${RESOURCE_GROUP}" \
-                          --yaml "${broker_maintainer_manifest_path}"
-                      else
-                        az containerapp create \
-                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}" \
-                          --resource-group "${RESOURCE_GROUP}" \
-                          --yaml "${broker_maintainer_manifest_path}"
-                      fi
-                      broker_maintainer_image="$(az containerapp show --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
-                      test "${broker_maintainer_image}" = "${IMAGE_DIGEST}"
-                      broker_maintainer_ingress="$(az containerapp show --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.ingress" -o json)"
-                      if [ "${broker_maintainer_ingress}" != "null" ] && [ "${broker_maintainer_ingress}" != "{}" ]; then
-                        echo "Broker connection maintainer must not expose ingress; found ${broker_maintainer_ingress}." >&2
-                        exit 1
-                      fi
                       export DEPLOY_PREVIOUS_IMAGE="${previous_image}"
                       export DEPLOY_ACTUAL_IMAGE="${actual_image}"
                       export DEPLOY_READY_REVISION_IMAGE="${ready_revision_image}"
@@ -280,8 +251,6 @@ stages:
                       export DEPLOY_INGRESS_EXTERNAL="${ingress_external}"
                       export DEPLOY_FQDN="${fqdn}"
                       export DEPLOY_SMOKE_MODE="${smoke_mode}"
-                      export DEPLOY_BROKER_MAINTAINER_IMAGE="${broker_maintainer_image}"
-                      export DEPLOY_BROKER_MAINTAINER_INGRESS="${broker_maintainer_ingress}"
                       python - <<'PY'
                       import json
                       import os
@@ -302,8 +271,6 @@ stages:
                           "ingress_external": os.environ["DEPLOY_INGRESS_EXTERNAL"],
                           "fqdn": os.environ.get("DEPLOY_FQDN") or "",
                           "smoke_mode": os.environ["DEPLOY_SMOKE_MODE"],
-                          "broker_maintainer_image": os.environ["DEPLOY_BROKER_MAINTAINER_IMAGE"],
-                          "broker_maintainer_ingress": os.environ["DEPLOY_BROKER_MAINTAINER_INGRESS"],
                       }
                       Path("artifacts/deploy-support/deploy-provenance.json").write_text(
                           json.dumps(payload, indent=2) + "\n",

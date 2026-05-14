@@ -158,7 +158,7 @@ def test_azure_deploy_sets_optional_manifest_defaults() -> None:
         'export ETRADE_TOKEN_STORE_BLOB_NAME="${ETRADE_TOKEN_STORE_BLOB_NAME:-tokens.json}"',
         'export ETRADE_REQUIRED_ROLES="${ETRADE_REQUIRED_ROLES:-}"',
         'export ETRADE_AUTH_LINK_BASE_URL="${ETRADE_AUTH_LINK_BASE_URL:-${BROKER_CONNECTION_AUTH_LINK_BASE_URL:-}}"',
-        'export ETRADE_AUTH_NOTIFY_TO="${ETRADE_AUTH_NOTIFY_TO:-${BROKER_CONNECTION_NOTIFY_TO:-}}"',
+        'export ETRADE_AUTH_NOTIFY_TO="${ETRADE_AUTH_NOTIFY_TO:-${SCHWAB_REAUTH_NOTIFY_TO:-}}"',
         'export SCHWAB_PENDING_AUTH_TTL_SECONDS="${SCHWAB_PENDING_AUTH_TTL_SECONDS:-600}"',
         'export SCHWAB_REQUIRED_ROLES="${SCHWAB_REQUIRED_ROLES:-}"',
         'export SCHWAB_TOKEN_STORE_CONTAINER="${SCHWAB_TOKEN_STORE_CONTAINER:-schwab-oauth}"',
@@ -196,12 +196,20 @@ def test_azure_deploy_does_not_apply_public_oauth_callback_manifest() -> None:
         assert retired_token not in deploy
 
 
-def test_azure_deploy_names_broker_maintainer_when_creating_container_app() -> None:
+def test_azure_deploy_does_not_apply_broker_connection_maintainer_manifest() -> None:
     deploy = read("azure-pipelines/deploy-prod.yml")
 
-    assert 'az containerapp create \\\n                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"' in deploy
-    assert 'az containerapp show --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"' in deploy
-    assert 'az containerapp update \\\n                          --name "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"' in deploy
+    retired_tokens = (
+        "BROKER_CONNECTION_MAINTAINER_APP_NAME",
+        "deploy/app_broker_connection_maintainer.yaml",
+        "app_broker_connection_maintainer.rendered.yaml",
+        "broker_maintainer_",
+        "DEPLOY_BROKER_MAINTAINER_",
+        '"broker_maintainer_image"',
+        '"broker_maintainer_ingress"',
+    )
+    for retired_token in retired_tokens:
+        assert retired_token not in deploy
 
 
 def test_azure_security_pins_and_verifies_pip_audit() -> None:
