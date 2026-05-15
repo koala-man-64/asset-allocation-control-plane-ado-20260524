@@ -42,9 +42,13 @@ If you change FastAPI request or response models, including imported shared Pyda
 - Shared Azure provision: `pwsh ./scripts/ops/provision/provision_azure.ps1`
 - Entra OIDC provision: `pwsh ./scripts/ops/provision/provision_entra_oidc.ps1`
 - Postgres migrations: `pwsh ./scripts/ops/data/apply_postgres_migrations.ps1`
+- Preset configuration provision: `pwsh ./scripts/ops/provision/provision_configurations.ps1`
 
 `provision_entra_oidc.ps1` keeps app roles user-only unless a role explicitly needs service-principal assignment.
 By default it grants the operator baseline/read-oriented roles only. Add `-GrantOperatorAdminRoles` for
 operational write roles, and add `-GrantOperatorDestructiveRoles` only for purge-approved operator accounts.
+
+Run `provision_configurations.ps1` after Postgres migrations. It is safe to rerun when preset configs are unchanged;
+same-name rows with different config hashes fail instead of overwriting user-edited configuration rows.
 
 `scripts/setup-env.ps1` always validates the AI relay provider surface. With `AI_RELAY_PROVIDER=openai`, it requires `AI_RELAY_API_KEY` unless the repo already has that GitHub secret configured. With `AI_RELAY_PROVIDER=azure_openai`, it requires `AZURE_OPENAI_ENDPOINT` and leaves `AI_RELAY_API_KEY` optional. `scripts/sync-all-to-azure-devops.ps1` preserves existing remote secrets when the local `.env.web` entry is blank.

@@ -16,6 +16,16 @@ def _stable_config_hash(config: dict[str, Any]) -> str:
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
 
+def _coerce_config_payload(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("Universe config payload must be a JSON object.")
+
+
 class UniverseRepository:
     def __init__(self, dsn: Optional[str] = None):
         self.dsn = dsn or os.environ.get("POSTGRES_DSN")
@@ -100,6 +110,76 @@ class UniverseRepository:
                     (name, next_version, description, payload, config_hash),
                 )
         return {"name": name, "version": next_version, "description": description, "config": config}
+
+    def create_universe_config_if_missing(
+        self,
+        *,
+        name: str,
+        config: dict[str, Any],
+        description: str = "",
+    ) -> dict[str, Any]:
+        if not self.dsn:
+            raise ValueError("Database connection not configured")
+
+        payload = json.dumps(config)
+        config_hash = _stable_config_hash(config)
+        with connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT version, description, config
+                    FROM {UNIVERSE_CONFIGS_TABLE}
+                    WHERE name = %s
+                    """,
+                    (name,),
+                )
+                row = cur.fetchone()
+                if row:
+                    existing_config = _coerce_config_payload(row[2])
+                    if _stable_config_hash(existing_config) != config_hash:
+                        raise ValueError(
+                            f"Universe config '{name}' already exists with different config. "
+                            "Rename the preset or reconcile the existing row before provisioning."
+                        )
+                    return {
+                        "name": name,
+                        "version": int(row[0]),
+                        "description": str(row[1] or ""),
+                        "config": existing_config,
+                        "created": False,
+                    }
+
+                cur.execute(
+                    f"""
+                    INSERT INTO {UNIVERSE_CONFIGS_TABLE} (
+                        name,
+                        description,
+                        version,
+                        config,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES (%s, %s, 1, %s, NOW(), NOW())
+                    """,
+                    (name, description, payload),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO core.universe_config_revisions (
+                        universe_name,
+                        version,
+                        description,
+                        config,
+                        status,
+                        config_hash,
+                        published_at,
+                        created_at
+                    )
+                    VALUES (%s, 1, %s, %s, 'published', %s, NOW(), NOW())
+                    """,
+                    (name, description, payload, config_hash),
+                )
+        return {"name": name, "version": 1, "description": description, "config": config, "created": True}
 
     def get_universe_config_revision(self, name: str, version: int | None = None) -> Optional[dict[str, Any]]:
         if not self.dsn:

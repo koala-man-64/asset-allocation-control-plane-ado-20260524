@@ -51,8 +51,12 @@ Run shared Azure bootstrap from this repo. Do not bootstrap shared Azure runtime
 1. `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`
 2. `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`
 3. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1 -ProvisionPostgres`
-4. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_entra_oidc.ps1`
-5. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate\validate_azure_permissions.ps1`
+4. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1`
+5. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_entra_oidc.ps1`
+6. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate\validate_azure_permissions.ps1`
+
+`provision_configurations.ps1` seeds reusable preset configuration rows after Postgres migrations. It is idempotent
+for unchanged presets and fails rather than overwriting same-name user-edited configs.
 
 `provision_entra_oidc.ps1` grants the operator only baseline/read-oriented roles by default. Use
 `-GrantOperatorAdminRoles` only when the operator account should receive operational write roles such as
@@ -61,17 +65,17 @@ purge operations.
 
 AI relay configuration after bootstrap:
 
-6. Set these in `.env.web` before rerunning `scripts/sync-all-to-azure-devops.ps1`:
+7. Set these in `.env.web` before rerunning `scripts/sync-all-to-azure-devops.ps1`:
    - `AI_RELAY_PROVIDER=azure_openai`
    - `AZURE_OPENAI_ENDPOINT=<Azure OpenAI endpoint>`; leave blank when `deploy-prod.yml` should resolve it from `AZURE_OPENAI_ACCOUNT_NAME`
    - `AI_RELAY_REQUIRED_ROLES=AssetAllocation.AiRelay.Use`
    - For the legacy direct OpenAI path only, set `AI_RELAY_PROVIDER=openai` and `AI_RELAY_API_KEY=<real OpenAI API key>`.
-7. Optionally add AI relay deploy-smoke tokens:
+8. Optionally add AI relay deploy-smoke tokens:
    - `AI_RELAY_SMOKE_BEARER_TOKEN=<authorized bearer token>`
    - `AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN=<authenticated token without AssetAllocation.AiRelay.Use>`
-8. Symbol cleanup enrichment is active by default. Only `symbol-cleanup-job` is authorized to call the internal symbol enrichment routes. Keep the selected AI relay provider configured; deploy validation fails fast when AI relay credentials are missing.
-9. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`.
-10. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1` to push the AI relay secret and runtime env vars onto the existing API Container App.
+9. Symbol cleanup enrichment is active by default. Only `symbol-cleanup-job` is authorized to call the internal symbol enrichment routes. Keep the selected AI relay provider configured; deploy validation fails fast when AI relay credentials are missing.
+10. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`.
+11. Rerun `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1` to push the AI relay secret and runtime env vars onto the existing API Container App.
 
 Protected docs and OpenAPI deploy smoke no longer use a stored GitHub bearer token. `deploy-prod.yml` now mints that token from the Azure login identity using `API_OIDC_AUDIENCE`, and `scripts/ops/provision/provision_entra_oidc.ps1` grants `AssetAllocation.Access` to the `AZURE_CLIENT_ID` service principal.
 
