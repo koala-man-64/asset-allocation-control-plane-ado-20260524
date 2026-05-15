@@ -326,12 +326,7 @@ def _normalize_universe_definition(universe: Any) -> UniverseDefinition:
 
 
 def _publicize_universe_definition(universe: Any) -> dict[str, Any]:
-    payload = _normalize_universe_definition(universe).model_dump(exclude_none=True)
-    root = payload.get("root")
-    if isinstance(root, dict) and "field" in root:
-        return payload
-    payload["root"] = _publicize_universe_node(root)
-    return payload
+    return _normalize_universe_definition(universe).model_dump(exclude_none=True)
 
 
 def _normalize_universe_node(node: Any) -> tuple[dict[str, Any], set[str]]:
@@ -418,6 +413,7 @@ def _publicize_universe_node(node: Any) -> dict[str, Any]:
 
 
 def _publicize_universe_condition(node: dict[str, Any]) -> dict[str, Any]:
+    public_field_id = str(node.get("field") or "").strip()
     table_name = str(node.get("table") or "").strip()
     column_name = str(node.get("column") or "").strip()
     field_id = _UNIVERSE_TABLE_COLUMN_TO_FIELD.get(
@@ -427,7 +423,9 @@ def _publicize_universe_condition(node: dict[str, Any]) -> dict[str, Any]:
         "kind": "condition",
         "operator": node.get("operator"),
     }
-    if field_id:
+    if public_field_id:
+        public_node["field"] = _normalize_field_id(public_field_id)
+    elif field_id:
         public_node["field"] = field_id
     elif table_name and column_name:
         public_node["table"] = table_name

@@ -260,6 +260,62 @@ def test_preview_gold_universe_rejects_unknown_field_id() -> None:
         assert "Unknown universe field 'unknown.metric'." in str(exc)
 
 
+def test_publicize_universe_definition_preserves_public_field_conditions() -> None:
+    universe = {
+        "source": "postgres_gold",
+        "root": {
+            "kind": "group",
+            "operator": "and",
+            "clauses": [
+                {
+                    "kind": "condition",
+                    "field": "security.is_active",
+                    "operator": "eq",
+                    "value": True,
+                },
+                {
+                    "kind": "condition",
+                    "field": "market.close",
+                    "operator": "gte",
+                    "value": 5,
+                },
+            ],
+        },
+    }
+
+    publicized = universe_service._publicize_universe_definition(universe)
+
+    assert publicized == universe
+
+
+def test_publicize_universe_definition_converts_legacy_table_column_conditions() -> None:
+    universe = {
+        "source": "postgres_gold",
+        "root": {
+            "kind": "group",
+            "operator": "and",
+            "clauses": [
+                {
+                    "kind": "condition",
+                    "table": "market_data",
+                    "column": "close",
+                    "operator": "gte",
+                    "value": 5,
+                }
+            ],
+        },
+    }
+
+    publicized = universe_service._publicize_universe_definition(universe)
+
+    assert publicized["root"]["clauses"][0] == {
+        "kind": "condition",
+        "operator": "gte",
+        "field": "market.close",
+        "value": 5,
+    }
+
+
 def test_validate_universe_definition_support_rejects_unavailable_contract_field(monkeypatch) -> None:
     universe = {
         "source": "postgres_gold",

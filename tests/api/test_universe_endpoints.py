@@ -9,6 +9,7 @@ from api.service import universe_config_draft_generator as generator_service
 from api.service.app import create_app
 from api.service.auth import AuthContext
 from api.service.openai_responses_gateway import AiRelayGatewayError
+from core.configuration_presets import UNIVERSE_PRESETS
 from core.universe_repository import UniverseRepository
 from tests.api._auth import install_auth_stub
 from tests.api._client import get_test_client
@@ -98,6 +99,40 @@ async def test_preview_universe_accepts_draft_config(monkeypatch: pytest.MonkeyP
     assert response.status_code == 200
     assert response.json()["symbolCount"] == 2
     assert response.json()["fieldsUsed"] == ["market.close"]
+
+
+@pytest.mark.asyncio
+async def test_get_universe_config_detail_returns_public_field_preset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    preset = next(item for item in UNIVERSE_PRESETS if item.name == "u01_us_liquid_core")
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {
+            "name": name,
+            "description": preset.description,
+            "version": 1,
+            "updated_at": "2026-05-15T17:37:08Z",
+            "config": preset.config,
+        },
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/universes/u01_us_liquid_core/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["name"] == "u01_us_liquid_core"
+    first_clause = body["config"]["root"]["clauses"][0]
+    assert first_clause["kind"] == "condition"
+    assert first_clause["field"] == "security.is_active"
+    assert first_clause["operator"] == "eq"
+    assert first_clause["value"] is True
+    assert all("field" in clause for clause in body["config"]["root"]["clauses"])
+    assert all("table" not in clause and "column" not in clause for clause in body["config"]["root"]["clauses"])
 
 
 @pytest.mark.asyncio
