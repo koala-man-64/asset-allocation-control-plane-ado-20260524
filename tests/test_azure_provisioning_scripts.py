@@ -110,6 +110,12 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     )
     assert "user_impersonation" in text, "Entra provisioner must expose the delegated user_impersonation scope"
     assert "AssetAllocation.AiRelay.Use" in text, "Entra provisioner must create the dedicated AI relay app role"
+    assert "AssetAllocation.ResultsReconcile.Run" in text, (
+        "Entra provisioner must create the results reconcile service app role"
+    )
+    assert "AssetAllocation.StrategyPublication.Signal" in text, (
+        "Entra provisioner must create the strategy publication signal service app role"
+    )
     assert "admin-consent" in text, "Entra provisioner must grant admin consent for the UI delegated permission"
     assert "ASSET_ALLOCATION_API_SCOPE" in text, (
         "Entra provisioner must write the managed-identity API scope back into the env file"
@@ -141,6 +147,9 @@ def test_entra_oidc_provisioner_covers_app_registrations_permissions_and_env_upd
     )
     assert "Set AZURE_CLIENT_ID to the GitHub Actions Azure app registration client id" in text, (
         "Entra provisioner should explain how to fix an ACR-pull-versus-deploy-client-id mismatch"
+    )
+    assert 'Get-EnvValueFirst -Keys @("JOB_CONTROL_IDENTITY_NAME", "JOB_RUNTIME_IDENTITY_NAME")' in text, (
+        "Entra provisioner must resolve the job-control managed identity separately from the ACR pull identity"
     )
     assert "logoutUrl = $PublicPostLogoutRedirectUri" in text, (
         "Entra provisioner must register the logout-complete landing route on the UI app registration"
@@ -188,16 +197,29 @@ def test_entra_oidc_provisioner_defaults_app_roles_to_user_only() -> None:
         "omitted AllowedMemberTypes must not make a role application-assignable"
     )
 
-    application_assignable_roles = set(
-        re.findall(
-            r'Value = "(AssetAllocation\.[^"]+)";[^\n]*AllowedMemberTypes = @\("User", "Application"\)',
+    application_assignable_roles = {
+        role_value
+        for role_value, member_types in re.findall(
+            r'Value = "(AssetAllocation\.[^"]+)";[^\n]*AllowedMemberTypes = @\(([^)]*)\)',
             text,
         )
-    )
+        if "Application" in member_types
+    }
     assert application_assignable_roles == {
         "AssetAllocation.Access",
         "AssetAllocation.AiRelay.Use",
+        "AssetAllocation.ResultsReconcile.Run",
+        "AssetAllocation.StrategyPublication.Signal",
     }, "only deploy/runtime-required roles should be application-assignable"
+
+    for role_value in {"AssetAllocation.ResultsReconcile.Run", "AssetAllocation.StrategyPublication.Signal"}:
+        line = _role_definition_line(text, role_value)
+        assert 'AllowedMemberTypes = @("Application")' in line, (
+            f"{role_value} must be application-only so it cannot be assigned to operator users"
+        )
+        assert 'OperatorGrantTier = "None"' in line, (
+            f"{role_value} must not be granted as a baseline, admin, or destructive operator role"
+        )
 
 
 def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
@@ -234,15 +256,23 @@ def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
         line = _role_definition_line(text, role_value)
         assert f'OperatorGrantTier = "{expected_tier}"' in line, f"{role_value} has the wrong operator grant tier"
 
+    service_only_roles = {"AssetAllocation.ResultsReconcile.Run", "AssetAllocation.StrategyPublication.Signal"}
     role_lines = re.findall(
         r'^\s*\[pscustomobject\]@\{[^\n]*Value = "AssetAllocation\.[^"]+"[^\n]*$',
         text,
         flags=re.MULTILINE,
     )
     assert role_lines
-    assert all('OperatorGrantTier = "None"' not in line for line in role_lines), (
-        "defined Asset Allocation app roles must be assignable through an explicit operator tier"
-    )
+    for line in role_lines:
+        role_value = re.search(r'Value = "(AssetAllocation\.[^"]+)"', line).group(1)
+        if role_value in service_only_roles:
+            assert 'OperatorGrantTier = "None"' in line, (
+                f"{role_value} must be intentionally skipped for operator role assignment"
+            )
+        else:
+            assert 'OperatorGrantTier = "None"' not in line, (
+                "operator-grantable Asset Allocation app roles must declare an explicit grant tier"
+            )
 
     assert "[switch]$GrantOperatorAdminRoles" in text, (
         "admin operator roles must require an explicit provisioning switch"
@@ -261,6 +291,23 @@ def test_entra_oidc_provisioner_operator_high_power_roles_are_opt_in() -> None:
     assert "AssignToOperator" not in text, (
         "boolean operator grants should not obscure baseline/admin/destructive intent"
     )
+
+
+def test_entra_oidc_provisioner_assigns_results_reconcile_roles_to_job_control_identity() -> None:
+    text = _provisioner_text()
+
+    assert "[string]$JobControlIdentityName" in text, (
+        "results reconcile service roles must target the job-control managed identity"
+    )
+    assert "$jobControlIdentityPrincipalId = Resolve-ManagedIdentityPrincipalId -IdentityName $JobControlIdentityName" in text
+    assert "-PrincipalObjectId $jobControlIdentityPrincipalId `" in text
+    assert "$apiConfig.ResultsReconcileAppRoleId" in text
+    assert "$apiConfig.StrategyPublicationSignalAppRoleId" in text
+    assert "$managedIdentityPrincipalId = Resolve-ManagedIdentityPrincipalId -IdentityName $AcrPullIdentityName" not in text, (
+        "the ACR pull identity must not be treated as the runtime API caller"
+    )
+    assert "jobControlResultsReconcileRoleAssignmentCreated" in text
+    assert "jobControlStrategyPublicationSignalRoleAssignmentCreated" in text
 
 
 def test_entra_oidc_provisioner_pages_app_role_assignment_lookup() -> None:

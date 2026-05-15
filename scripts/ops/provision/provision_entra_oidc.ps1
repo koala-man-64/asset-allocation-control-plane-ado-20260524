@@ -8,6 +8,7 @@ param(
   [string]$UiContainerAppName = "",
   [string]$UiPublicHostname = "",
   [string]$AcrPullIdentityName = "",
+  [string]$JobControlIdentityName = "",
   [string]$OperatorUserObjectId = "",
   [string]$LocalUiRedirectUri = "http://localhost:5174/auth/callback",
   [switch]$GrantOperatorAdminRoles,
@@ -529,6 +530,8 @@ function Get-AssetAllocationAppRoleDefinitions {
   return @(
     [pscustomobject]@{ Value = "AssetAllocation.Access";               Description = "Access the Asset Allocation operator API and UI.";                  OperatorGrantTier = "Baseline"; AllowedMemberTypes = @("User", "Application") },
     [pscustomobject]@{ Value = "AssetAllocation.AiRelay.Use";          Description = "Use the Asset Allocation AI relay endpoint.";                       OperatorGrantTier = "Baseline"; AllowedMemberTypes = @("User", "Application") },
+    [pscustomobject]@{ Value = "AssetAllocation.ResultsReconcile.Run"; Description = "Run results reconciliation from scheduled operational jobs.";       OperatorGrantTier = "None";     AllowedMemberTypes = @("Application") },
+    [pscustomobject]@{ Value = "AssetAllocation.StrategyPublication.Signal"; Description = "Record strategy publication reconcile signals from jobs.";  OperatorGrantTier = "None";     AllowedMemberTypes = @("Application") },
     [pscustomobject]@{ Value = "AssetAllocation.System.Read";          Description = "Read system status, runtime config, and operational metadata.";     OperatorGrantTier = "Baseline" },
     [pscustomobject]@{ Value = "AssetAllocation.System.Logs.Read";     Description = "Stream and read live job logs.";                                     OperatorGrantTier = "Baseline" },
     [pscustomobject]@{ Value = "AssetAllocation.System.Operate";       Description = "Trigger system maintenance and operational actions.";               OperatorGrantTier = "Admin" },
@@ -641,10 +644,12 @@ function Ensure-ApiApplicationConfiguration {
 
   Invoke-GraphJson -Method PATCH -Url "https://graph.microsoft.com/v1.0/applications/$($Application.id)" -Body $patch | Out-Null
   return [pscustomobject]@{
-    ScopeId          = $scopeId
-    AccessAppRoleId  = [string]$roleIdsByValue["AssetAllocation.Access"]
-    AiRelayAppRoleId = [string]$roleIdsByValue["AssetAllocation.AiRelay.Use"]
-    RoleIdsByValue   = $roleIdsByValue
+    ScopeId                            = $scopeId
+    AccessAppRoleId                    = [string]$roleIdsByValue["AssetAllocation.Access"]
+    AiRelayAppRoleId                   = [string]$roleIdsByValue["AssetAllocation.AiRelay.Use"]
+    ResultsReconcileAppRoleId          = [string]$roleIdsByValue["AssetAllocation.ResultsReconcile.Run"]
+    StrategyPublicationSignalAppRoleId = [string]$roleIdsByValue["AssetAllocation.StrategyPublication.Signal"]
+    RoleIdsByValue                     = $roleIdsByValue
   }
 }
 
@@ -956,6 +961,13 @@ if ([string]::IsNullOrWhiteSpace($AcrPullIdentityName)) {
   $AcrPullIdentityName = "asset-allocation-acr-pull-mi"
 }
 
+if ([string]::IsNullOrWhiteSpace($JobControlIdentityName)) {
+  $JobControlIdentityName = Get-EnvValueFirst -Keys @("JOB_CONTROL_IDENTITY_NAME", "JOB_RUNTIME_IDENTITY_NAME") -Lines $envLines
+}
+if ([string]::IsNullOrWhiteSpace($JobControlIdentityName)) {
+  $JobControlIdentityName = "asset-allocation-job-control-mi"
+}
+
 $operatorUserAssignment = Resolve-OperatorUserAssignment `
   -ExplicitObjectId $OperatorUserObjectId `
   -EnvLines $envLines `
@@ -989,7 +1001,8 @@ Write-Host "UI app display name: $UiAppDisplayName"
 Write-Host "API container app: $ApiContainerAppName"
 Write-Host "UI container app: $UiContainerAppName"
 Write-Host "UI public hostname: $(if ([string]::IsNullOrWhiteSpace($UiPublicHostname)) { '<container-app-fqdn>' } else { $UiPublicHostname })"
-Write-Host "Managed identity: $AcrPullIdentityName"
+Write-Host "ACR pull managed identity: $AcrPullIdentityName"
+Write-Host "Job control managed identity: $JobControlIdentityName"
 Write-Host "Deploy Azure client ID: $deployAzureClientId"
 Write-Host "Operator user source: $($operatorUserAssignment.Source)"
 Write-Host "Grant operator admin roles: $([bool]$GrantOperatorAdminRoles)"
@@ -1023,7 +1036,7 @@ Ensure-UiDelegatedPermission -UiAppId $uiApp.appId -ApiAppId $apiApp.appId -Scop
 
 $deploySpResult = Ensure-ServicePrincipal -AppId $deployAzureClientId
 $deployServicePrincipal = $deploySpResult.ServicePrincipal
-$managedIdentityPrincipalId = Resolve-ManagedIdentityPrincipalId -IdentityName $AcrPullIdentityName -ResourceGroupName $ResourceGroup
+$jobControlIdentityPrincipalId = Resolve-ManagedIdentityPrincipalId -IdentityName $JobControlIdentityName -ResourceGroupName $ResourceGroup
 $deployAssignmentCreated = Ensure-AppRoleAssignment `
   -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
   -PrincipalObjectId $deployServicePrincipal.id `
@@ -1032,10 +1045,18 @@ $deployAiRelayAssignmentCreated = Ensure-AppRoleAssignment `
   -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
   -PrincipalObjectId $deployServicePrincipal.id `
   -AppRoleId $apiConfig.AiRelayAppRoleId
-$runtimeAssignmentCreated = Ensure-AppRoleAssignment `
+$jobControlAccessAssignmentCreated = Ensure-AppRoleAssignment `
   -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
-  -PrincipalObjectId $managedIdentityPrincipalId `
+  -PrincipalObjectId $jobControlIdentityPrincipalId `
   -AppRoleId $apiConfig.AccessAppRoleId
+$jobControlResultsReconcileAssignmentCreated = Ensure-AppRoleAssignment `
+  -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
+  -PrincipalObjectId $jobControlIdentityPrincipalId `
+  -AppRoleId $apiConfig.ResultsReconcileAppRoleId
+$jobControlStrategyPublicationSignalAssignmentCreated = Ensure-AppRoleAssignment `
+  -ResourceServicePrincipalObjectId $apiServicePrincipal.id `
+  -PrincipalObjectId $jobControlIdentityPrincipalId `
+  -AppRoleId $apiConfig.StrategyPublicationSignalAppRoleId
 
 $operatorRoleAssignmentsCreated = [ordered]@{}
 $operatorRoleAssignmentsSkipped = @()
@@ -1100,16 +1121,23 @@ $outputs = [ordered]@{
   apiAppRoleId                        = $apiConfig.AccessAppRoleId
   apiAccessAppRoleId                  = $apiConfig.AccessAppRoleId
   apiAiRelayAppRoleId                 = $apiConfig.AiRelayAppRoleId
+  apiResultsReconcileAppRoleId        = $apiConfig.ResultsReconcileAppRoleId
+  apiStrategyPublicationSignalAppRoleId = $apiConfig.StrategyPublicationSignalAppRoleId
   apiAppRoleIds                       = $apiConfig.RoleIdsByValue
   operatorUserObjectId                = $OperatorUserObjectId
   operatorUserPrincipalName           = $operatorUserAssignment.UserPrincipalName
   operatorUserResolutionSource        = $operatorUserAssignment.Source
-  managedIdentityPrincipalId          = $managedIdentityPrincipalId
+  managedIdentityPrincipalId          = $jobControlIdentityPrincipalId
+  jobControlIdentityName              = $JobControlIdentityName
+  jobControlIdentityPrincipalId       = $jobControlIdentityPrincipalId
   operatorRoleAssignmentCreated       = [bool]$operatorAssignmentCreated
   deployPrincipalRoleAssignmentCreated = [bool]$deployAssignmentCreated
   deployPrincipalAiRelayRoleAssignmentCreated = [bool]$deployAiRelayAssignmentCreated
   operatorAiRelayRoleAssignmentCreated = [bool]$operatorAiRelayAssignmentCreated
-  managedIdentityRoleAssignmentCreated = [bool]$runtimeAssignmentCreated
+  managedIdentityRoleAssignmentCreated = [bool]$jobControlAccessAssignmentCreated
+  jobControlAccessRoleAssignmentCreated = [bool]$jobControlAccessAssignmentCreated
+  jobControlResultsReconcileRoleAssignmentCreated = [bool]$jobControlResultsReconcileAssignmentCreated
+  jobControlStrategyPublicationSignalRoleAssignmentCreated = [bool]$jobControlStrategyPublicationSignalAssignmentCreated
   operatorAdminRoleAssignmentsEnabled = [bool]$GrantOperatorAdminRoles
   operatorDestructiveRoleAssignmentsEnabled = [bool]$GrantOperatorDestructiveRoles
   operatorRoleAssignmentsCreated      = $operatorRoleAssignmentsCreated
