@@ -15,6 +15,9 @@ def test_configuration_provisioner_wrapper_resolves_dsn_and_delegates_to_python_
     assert '[string[]]$Family = @("universe")' in text
     assert "POSTGRES_DSN" in text
     assert '".env", ".env.web"' in text
+    assert "Import-EnvFile" in text
+    assert "[Environment]::SetEnvironmentVariable" in text
+    assert "$env:POSTGRES_DSN = $resolvedDsn" in text
     assert "provision_configurations.py" in text
     assert '"--family"' in text
     assert "Preset configuration provisioning failed." in text

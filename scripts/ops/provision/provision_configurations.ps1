@@ -41,6 +41,31 @@ function Get-EnvValue {
   return $null
 }
 
+function Import-EnvFile {
+  param(
+    [Parameter(Mandatory = $true)][string]$Path
+  )
+
+  if (-not (Test-Path -LiteralPath $Path)) {
+    return
+  }
+
+  foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
+    if ($line -match "^\s*#" -or [string]::IsNullOrWhiteSpace($line)) {
+      continue
+    }
+    if ($line -notmatch "^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$") {
+      continue
+    }
+
+    $key = $Matches[1]
+    $value = $Matches[2].Trim().Trim('"').Trim("'")
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) {
+      [Environment]::SetEnvironmentVariable($key, $value, "Process")
+    }
+  }
+}
+
 function Resolve-PostgresDsn {
   param([Parameter(Mandatory = $true)][string]$RepoRoot)
 
@@ -71,6 +96,10 @@ if ($Family.Count -eq 0) {
 
 $repoRoot = Resolve-RepoRoot
 $resolvedDsn = Resolve-PostgresDsn -RepoRoot $repoRoot
+$env:POSTGRES_DSN = $resolvedDsn
+foreach ($envFileName in @(".env", ".env.web")) {
+  Import-EnvFile -Path (Join-Path $repoRoot $envFileName)
+}
 $helper = Join-Path $repoRoot "scripts\ops\provision\provision_configurations.py"
 if (-not (Test-Path -LiteralPath $helper)) {
   throw "Preset configuration helper not found: $helper"
