@@ -1,6 +1,6 @@
 param(
   [string]$Dsn = "",
-  [string[]]$Family = @("universe"),
+  [string[]]$Family = @(),
   [string]$Python = "python"
 )
 
@@ -90,10 +90,6 @@ function Resolve-PostgresDsn {
   throw "POSTGRES_DSN is not configured. Set POSTGRES_DSN, add it to .env or .env.web, or pass -Dsn."
 }
 
-if ($Family.Count -eq 0) {
-  throw "At least one configuration family is required."
-}
-
 $repoRoot = Resolve-RepoRoot
 $resolvedDsn = Resolve-PostgresDsn -RepoRoot $repoRoot
 $env:POSTGRES_DSN = $resolvedDsn
@@ -113,7 +109,11 @@ foreach ($familyName in $Family) {
   $args += @("--family", $familyName.Trim())
 }
 
-Write-Host "Provisioning preset configurations: $($Family -join ', ')"
+if ($Family.Count -eq 0) {
+  Write-Host "Provisioning preset configurations: all registered families"
+} else {
+  Write-Host "Provisioning preset configurations: $($Family -join ', ')"
+}
 & $Python @args
 if (-not $?) {
   throw "Preset configuration provisioning failed."

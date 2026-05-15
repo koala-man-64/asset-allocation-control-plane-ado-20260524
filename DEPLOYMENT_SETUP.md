@@ -56,7 +56,13 @@ Run shared Azure bootstrap from this repo. Do not bootstrap shared Azure runtime
 6. `powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate\validate_azure_permissions.ps1`
 
 `provision_configurations.ps1` seeds reusable preset configuration rows after Postgres migrations. It is idempotent
-for unchanged presets and fails rather than overwriting same-name user-edited configs.
+for unchanged presets and fails rather than overwriting same-name user-edited configs. With no `-Family` argument it
+provisions all registered preset families, currently universe and rebalance-policy configs. To seed only rebalance
+policies, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family rebalancePolicy
+```
 
 `provision_entra_oidc.ps1` grants the operator only baseline/read-oriented roles by default. Use
 `-GrantOperatorAdminRoles` only when the operator account should receive operational write roles such as

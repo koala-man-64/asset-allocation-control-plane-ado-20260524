@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from core.configuration_presets import UNIVERSE_PRESETS, iter_presets
-from core.strategy_engine.contracts import UniverseDefinition
+from core.configuration_presets import REBALANCE_POLICY_PRESETS, UNIVERSE_PRESETS, iter_presets
+from core.strategy_engine.contracts import RebalancePolicy, UniverseDefinition
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP
 
 
@@ -32,6 +32,29 @@ EXPECTED_UNIVERSE_PRESET_NAMES = [
     "u20_cyclical_participation",
 ]
 
+EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
+    "rp01_monthly_core_close",
+    "rp02_monthly_core_next_open",
+    "rp03_monthly_first_day_refresh",
+    "rp04_monthly_low_turnover_quality",
+    "rp05_monthly_tight_drift_control",
+    "rp06_monthly_momentum_rotation",
+    "rp07_monthly_capacity_sensitive",
+    "rp08_monthly_event_risk_buffer",
+    "rp09_monthly_tax_turnover_sensitive",
+    "rp10_monthly_research_agile",
+    "rp11_quarterly_core_close",
+    "rp12_quarterly_core_next_open",
+    "rp13_quarterly_first_day_refresh",
+    "rp14_quarterly_low_turnover_quality",
+    "rp15_quarterly_deep_value",
+    "rp16_quarterly_capacity_sensitive",
+    "rp17_quarterly_sector_rotation",
+    "rp18_quarterly_defensive_control",
+    "rp19_quarterly_model_validation",
+    "rp20_quarterly_index_aligned",
+]
+
 
 def _walk(value: Any):
     if isinstance(value, dict):
@@ -53,11 +76,28 @@ def test_universe_presets_have_expected_unique_names() -> None:
     assert len(set(names)) == len(names)
 
 
+def test_rebalance_policy_presets_have_expected_unique_names() -> None:
+    names = [preset.name for preset in REBALANCE_POLICY_PRESETS]
+
+    assert names == EXPECTED_REBALANCE_POLICY_PRESET_NAMES
+    assert len(names) == 20
+    assert len(set(names)) == len(names)
+
+
 def test_universe_presets_validate_against_universe_definition() -> None:
     for preset in UNIVERSE_PRESETS:
         assert preset.family == "universe"
         assert preset.config["source"] == "postgres_gold"
         UniverseDefinition.model_validate(preset.config)
+
+
+def test_rebalance_policy_presets_validate_against_rebalance_policy() -> None:
+    for preset in REBALANCE_POLICY_PRESETS:
+        assert preset.family == "rebalancePolicy"
+        validated = RebalancePolicy.model_validate(preset.config)
+        assert validated.cadence in {"monthly", "quarterly"}
+        assert validated.dayRule in {"first_trading_day", "last_trading_day"}
+        assert validated.anchor in {"close", "next_open"}
 
 
 def test_universe_presets_only_use_supported_fields_and_literal_values() -> None:
@@ -73,6 +113,29 @@ def test_universe_presets_only_use_supported_fields_and_literal_values() -> None
         assert not any(
             isinstance(value, str) and ("${" in value or "}" in value)
             for value in _walk(preset.config)
+        ), preset.name
+
+
+def test_rebalance_policy_presets_use_static_supported_values() -> None:
+    for preset in REBALANCE_POLICY_PRESETS:
+        config = preset.config
+        assert set(config) == {
+            "cadence",
+            "dayRule",
+            "anchor",
+            "tradeDelayBars",
+            "driftThresholdBps",
+            "maxTurnoverPerRebalance",
+        }
+        assert config["cadence"] in {"monthly", "quarterly"}
+        assert config["dayRule"] in {"first_trading_day", "last_trading_day"}
+        assert config["anchor"] in {"close", "next_open"}
+        assert isinstance(config["tradeDelayBars"], int)
+        assert isinstance(config["driftThresholdBps"], int)
+        assert 0 <= config["maxTurnoverPerRebalance"] <= 1
+        assert not any(
+            isinstance(value, str) and ("${" in value or "}" in value)
+            for value in _walk(config)
         ), preset.name
 
 
@@ -92,8 +155,9 @@ def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
     assert all(abs(value) < 1 for value in thresholds)
 
 
-def test_iter_presets_defaults_to_universe_and_rejects_unknown_family() -> None:
-    assert iter_presets() == UNIVERSE_PRESETS
+def test_iter_presets_defaults_to_all_registered_families_and_rejects_unknown_family() -> None:
+    assert iter_presets() == (*UNIVERSE_PRESETS, *REBALANCE_POLICY_PRESETS)
+    assert iter_presets(["rebalancePolicy"]) == REBALANCE_POLICY_PRESETS
 
     with pytest.raises(ValueError, match="Unknown preset configuration family"):
         iter_presets(["universe", "ranking"])

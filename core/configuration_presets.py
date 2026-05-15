@@ -42,6 +42,25 @@ def _universe(clauses: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _rebalance_policy(
+    *,
+    cadence: str,
+    day_rule: str,
+    anchor: str,
+    trade_delay_bars: int,
+    drift_threshold_bps: int,
+    max_turnover_per_rebalance: float,
+) -> dict[str, Any]:
+    return {
+        "cadence": cadence,
+        "dayRule": day_rule,
+        "anchor": anchor,
+        "tradeDelayBars": trade_delay_bars,
+        "driftThresholdBps": drift_threshold_bps,
+        "maxTurnoverPerRebalance": max_turnover_per_rebalance,
+    }
+
+
 def _live_current_clauses() -> list[dict[str, Any]]:
     return [
         _condition("security.is_active", "eq", value=True),
@@ -392,13 +411,277 @@ UNIVERSE_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
 )
 
+REBALANCE_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp01_monthly_core_close",
+        description="Default monthly production rebalance with moderate drift tolerance and turnover control.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=100,
+            max_turnover_per_rebalance=0.25,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp02_monthly_core_next_open",
+        description="Monthly core rebalance anchored to next open for cleaner execution timing.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="last_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=100,
+            max_turnover_per_rebalance=0.25,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp03_monthly_first_day_refresh",
+        description="Month-start refresh after prior-month data, corporate actions, and holdings settle.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="first_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=75,
+            max_turnover_per_rebalance=0.30,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp04_monthly_low_turnover_quality",
+        description="Low-turnover monthly rebalance for quality or stable compounder portfolios.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=200,
+            max_turnover_per_rebalance=0.15,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp05_monthly_tight_drift_control",
+        description="Tight monthly drift control for model portfolios where tracking discipline matters.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="last_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=50,
+            max_turnover_per_rebalance=0.20,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp06_monthly_momentum_rotation",
+        description="Higher-turnover monthly rebalance for momentum or fast factor rotation research.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="first_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=50,
+            max_turnover_per_rebalance=0.45,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp07_monthly_capacity_sensitive",
+        description="Capacity-aware monthly rebalance that suppresses unnecessary churn.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=150,
+            max_turnover_per_rebalance=0.20,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp08_monthly_event_risk_buffer",
+        description="Month-start rebalance intended to reduce crowding around month-end event windows.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="first_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=125,
+            max_turnover_per_rebalance=0.20,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp09_monthly_tax_turnover_sensitive",
+        description="Very low-turnover monthly policy for taxable or high-friction sleeves.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=300,
+            max_turnover_per_rebalance=0.10,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp10_monthly_research_agile",
+        description="Agile monthly research refresh with no drift gate; not a production default.",
+        config=_rebalance_policy(
+            cadence="monthly",
+            day_rule="first_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=0,
+            max_turnover_per_rebalance=0.60,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp11_quarterly_core_close",
+        description="Default quarterly allocation rebalance with moderate turnover capacity.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=150,
+            max_turnover_per_rebalance=0.35,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp12_quarterly_core_next_open",
+        description="Quarterly core rebalance anchored to next open for cleaner execution.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="last_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=150,
+            max_turnover_per_rebalance=0.35,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp13_quarterly_first_day_refresh",
+        description="Quarter-start refresh after quarter-end holdings, index, and reference data settle.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="first_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=125,
+            max_turnover_per_rebalance=0.40,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp14_quarterly_low_turnover_quality",
+        description="Slow quality/core rebalance with wider drift tolerance and lower churn.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=250,
+            max_turnover_per_rebalance=0.20,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp15_quarterly_deep_value",
+        description="Quarterly deep-value or mean-reversion refresh with room for larger rotation.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=200,
+            max_turnover_per_rebalance=0.45,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp16_quarterly_capacity_sensitive",
+        description="High-capacity institutional rebalance with wide drift tolerance and capped turnover.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="first_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=250,
+            max_turnover_per_rebalance=0.25,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp17_quarterly_sector_rotation",
+        description="Quarterly sector or style rotation policy with higher turnover allowance.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="first_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=100,
+            max_turnover_per_rebalance=0.50,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp18_quarterly_defensive_control",
+        description="Defensive quarterly policy prioritizing low turnover and drift tolerance.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="last_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=300,
+            max_turnover_per_rebalance=0.15,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp19_quarterly_model_validation",
+        description="Validation/control policy with scheduled rebalance and no drift gate.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="first_trading_day",
+            anchor="close",
+            trade_delay_bars=1,
+            drift_threshold_bps=0,
+            max_turnover_per_rebalance=0.35,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp20_quarterly_index_aligned",
+        description="Quarter-end benchmark-aware rebalance with moderate drift and turnover limits.",
+        config=_rebalance_policy(
+            cadence="quarterly",
+            day_rule="last_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=100,
+            max_turnover_per_rebalance=0.30,
+        ),
+    ),
+)
+
 PRESETS_BY_FAMILY: dict[str, tuple[PresetConfiguration, ...]] = {
     "universe": UNIVERSE_PRESETS,
+    "rebalancePolicy": REBALANCE_POLICY_PRESETS,
 }
 
 
 def iter_presets(families: Iterable[str] | None = None) -> tuple[PresetConfiguration, ...]:
-    requested = tuple(families or ("universe",))
+    requested = tuple(families or PRESETS_BY_FAMILY)
     presets: list[PresetConfiguration] = []
     unknown = sorted(set(requested) - set(PRESETS_BY_FAMILY))
     if unknown:

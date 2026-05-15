@@ -17,6 +17,25 @@ def stable_config_hash(config: dict[str, Any]) -> str:
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
 
+def _coerce_config_payload(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("Config library payload must be a JSON object.")
+
+
+def _coerce_monitor_payload(value: Any) -> list[str]:
+    if value is None:
+        return []
+    parsed = json.loads(value) if isinstance(value, str) else value
+    if not isinstance(parsed, list):
+        return []
+    return [str(item) for item in parsed]
+
+
 @dataclass(frozen=True)
 class ConfigFamily:
     key: str
@@ -279,6 +298,111 @@ class ConfigLibraryRepository:
             "thesis": thesis,
             "whatToMonitor": what_to_monitor or [],
             "config": config,
+        }
+
+    def create_config_if_missing(
+        self,
+        family_key: str,
+        *,
+        name: str,
+        config: dict[str, Any],
+        description: str = "",
+        status: str = "active",
+        intended_use: str = "research",
+        thesis: str = "",
+        what_to_monitor: list[str] | None = None,
+    ) -> dict[str, Any]:
+        family = self._family(family_key)
+        payload = json.dumps(config)
+        monitor_payload = json.dumps(what_to_monitor or [])
+        config_hash = stable_config_hash(config)
+        with connect(self._require_dsn()) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT
+                        version,
+                        description,
+                        config,
+                        status,
+                        intended_use,
+                        thesis,
+                        what_to_monitor
+                    FROM {family.table}
+                    WHERE name = %s
+                    """,
+                    (name,),
+                )
+                row = cur.fetchone()
+                if row:
+                    existing_config = _coerce_config_payload(row[2])
+                    if stable_config_hash(existing_config) != config_hash:
+                        raise ValueError(
+                            f"{family.key} config '{name}' already exists with different config. "
+                            "Rename the preset or reconcile the existing row before provisioning."
+                        )
+                    return {
+                        "name": name,
+                        "description": str(row[1] or ""),
+                        "version": int(row[0]),
+                        "archived": False,
+                        "status": str(row[3] or ""),
+                        "intendedUse": str(row[4] or ""),
+                        "thesis": str(row[5] or ""),
+                        "whatToMonitor": _coerce_monitor_payload(row[6]),
+                        "config": existing_config,
+                        "created": False,
+                    }
+
+                cur.execute(
+                    f"""
+                    INSERT INTO {family.table} (
+                        name,
+                        description,
+                        version,
+                        config,
+                        archived,
+                        status,
+                        intended_use,
+                        thesis,
+                        what_to_monitor,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES (%s, %s, 1, %s, FALSE, %s, %s, %s, %s, NOW(), NOW())
+                    """,
+                    (name, description, payload, status, intended_use, thesis, monitor_payload),
+                )
+                cur.execute(
+                    f"""
+                    INSERT INTO {family.revision_table} (
+                        {family.revision_name_column},
+                        version,
+                        description,
+                        config,
+                        status,
+                        intended_use,
+                        thesis,
+                        what_to_monitor,
+                        config_hash,
+                        published_at,
+                        created_at
+                    )
+                    VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
+                    """,
+                    (name, description, payload, status, intended_use, thesis, monitor_payload, config_hash),
+                )
+        return {
+            "name": name,
+            "description": description,
+            "version": 1,
+            "archived": False,
+            "status": status,
+            "intendedUse": intended_use,
+            "thesis": thesis,
+            "whatToMonitor": what_to_monitor or [],
+            "config": config,
+            "created": True,
         }
 
     def get_revision(self, family_key: str, name: str, version: int | None = None) -> dict[str, Any] | None:

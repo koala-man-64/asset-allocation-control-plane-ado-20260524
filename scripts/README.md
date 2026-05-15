@@ -35,20 +35,22 @@ Provisioning scripts under `ops/provision/` also mutate shared Azure resources a
 - Contract export: `python scripts/automation/export_contract_artifacts.py`
 - Contract drift check: `python scripts/automation/run_quality_gate.py contract-artifacts`
 - Quality gates: `python scripts/automation/run_quality_gate.py <gate>`
-- Env bootstrap: `pwsh ./scripts/setup-env.ps1`
+- Env bootstrap: `powershell -ExecutionPolicy Bypass -File .\scripts\setup-env.ps1`
 - Git hook installer: `python scripts/dev/install_git_hooks.py`
 If you change FastAPI request or response models, including imported shared Pydantic models, treat that as an OpenAPI contract change. Regenerate `api/contracts/*` and keep the regenerated files in the same commit as the route or model change.
-- GitHub sync: `pwsh ./scripts/sync-all-to-azure-devops.ps1`
-- Shared Azure provision: `pwsh ./scripts/ops/provision/provision_azure.ps1`
-- Entra OIDC provision: `pwsh ./scripts/ops/provision/provision_entra_oidc.ps1`
-- Postgres migrations: `pwsh ./scripts/ops/data/apply_postgres_migrations.ps1`
-- Preset configuration provision: `pwsh ./scripts/ops/provision/provision_configurations.ps1`
+- GitHub sync: `powershell -ExecutionPolicy Bypass -File .\scripts\sync-all-to-azure-devops.ps1`
+- Shared Azure provision: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_azure.ps1`
+- Entra OIDC provision: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_entra_oidc.ps1`
+- Postgres migrations: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\data\apply_postgres_migrations.ps1`
+- Preset configuration provision: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1`
+- Rebalance-policy preset provision only: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family rebalancePolicy`
 
 `provision_entra_oidc.ps1` keeps app roles user-only unless a role explicitly needs service-principal assignment.
 By default it grants the operator baseline/read-oriented roles only. Add `-GrantOperatorAdminRoles` for
 operational write roles, and add `-GrantOperatorDestructiveRoles` only for purge-approved operator accounts.
 
-Run `provision_configurations.ps1` after Postgres migrations. It is safe to rerun when preset configs are unchanged;
+Run `provision_configurations.ps1` after Postgres migrations. With no `-Family` argument it provisions all registered
+preset families, currently universe and rebalance-policy configs. It is safe to rerun when preset configs are unchanged;
 same-name rows with different config hashes fail instead of overwriting user-edited configuration rows.
 
 `scripts/setup-env.ps1` always validates the AI relay provider surface. With `AI_RELAY_PROVIDER=openai`, it requires `AI_RELAY_API_KEY` unless the repo already has that GitHub secret configured. With `AI_RELAY_PROVIDER=azure_openai`, it requires `AZURE_OPENAI_ENDPOINT` and leaves `AI_RELAY_API_KEY` optional. `scripts/sync-all-to-azure-devops.ps1` preserves existing remote secrets when the local `.env.web` entry is blank.
