@@ -24,6 +24,7 @@ from monitoring.control_plane import (
     merge_container_app_job_names,
 )
 from monitoring.deployment_provenance import collect_deployment_provenance
+from monitoring.pull_request_sync import collect_pull_request_sync
 from monitoring.system_health import collect_system_health_snapshot
 from monitoring.ttl_cache import TtlCache
 
@@ -31,6 +32,7 @@ from .domain_metadata import DomainMetadataSnapshotResponse, _build_domain_metad
 
 logger = logging.getLogger("asset-allocation.api.system.status_read")
 _DEPLOYMENT_PROVENANCE_CACHE = TtlCache[Dict[str, Any]](ttl_seconds=60.0)
+_PULL_REQUEST_SYNC_CACHE = TtlCache[Dict[str, Any]](ttl_seconds=60.0)
 
 
 def _runtime_attr(runtime: ModuleType, name: str) -> Any:
@@ -339,6 +341,20 @@ def get_deployment_provenance_cache() -> TtlCache[Dict[str, Any]]:
     return _DEPLOYMENT_PROVENANCE_CACHE
 
 
+def _pull_request_sync_ttl_seconds() -> float:
+    raw = os.environ.get("SYSTEM_STATUS_PULL_REQUEST_SYNC_TTL_SECONDS")
+    try:
+        ttl = float(raw.strip()) if raw else 60.0
+    except ValueError:
+        ttl = 60.0
+    return max(5.0, min(ttl, 600.0))
+
+
+def get_pull_request_sync_cache() -> TtlCache[Dict[str, Any]]:
+    _PULL_REQUEST_SYNC_CACHE.set_ttl_seconds(_pull_request_sync_ttl_seconds())
+    return _PULL_REQUEST_SYNC_CACHE
+
+
 def _resolve_deployment_provenance_payload(
     system_health_payload: Dict[str, Any],
     *,
@@ -367,6 +383,34 @@ def _resolve_deployment_provenance_payload(
     if result.refresh_error:
         warnings = list(payload.get("warnings") or [])
         warnings.append(f"Deployment provenance refresh failed; serving cached payload: {result.refresh_error}")
+        payload["warnings"] = warnings
+    return payload, bool(result.cache_hit), bool(result.refresh_error)
+
+
+def _resolve_pull_request_sync_payload(
+    *,
+    refresh: bool,
+) -> tuple[Dict[str, Any], bool, bool]:
+    collect_pull_request_sync_fn = _system_attr(
+        "collect_pull_request_sync",
+        collect_pull_request_sync,
+    )
+    utc_timestamp = _system_attr("_utc_timestamp", lambda: datetime.now(timezone.utc).isoformat())
+    pull_request_sync_cache_fn = _system_attr(
+        "get_pull_request_sync_cache",
+        get_pull_request_sync_cache,
+    )
+
+    cache = pull_request_sync_cache_fn()
+
+    def _refresh() -> Dict[str, Any]:
+        return collect_pull_request_sync_fn(checked_at=utc_timestamp())
+
+    result = cache.get(_refresh, force_refresh=bool(refresh))
+    payload = dict(result.value or {})
+    if result.refresh_error:
+        warnings = list(payload.get("warnings") or [])
+        warnings.append(f"Pull request sync refresh failed; serving cached payload: {result.refresh_error}")
         payload["warnings"] = warnings
     return payload, bool(result.cache_hit), bool(result.refresh_error)
 
@@ -470,16 +514,21 @@ def build_system_status_view(request: Request, refresh: bool = False) -> Dict[st
     deployment_provenance_payload, deployment_provenance_cache_hit, _deployment_refresh_error = (
         _resolve_deployment_provenance_payload(system_health_payload, refresh=bool(refresh))
     )
+    pull_request_sync_payload, pull_request_sync_cache_hit, _pull_request_refresh_error = (
+        _resolve_pull_request_sync_payload(refresh=bool(refresh))
+    )
     metadata_snapshot_payload = build_domain_metadata_snapshot_payload_fn(refresh=bool(refresh))
     return {
         "version": 1,
         "generatedAt": utc_timestamp(),
         "systemHealth": system_health_payload,
         "deploymentProvenance": deployment_provenance_payload,
+        "pullRequestSync": pull_request_sync_payload,
         "metadataSnapshot": metadata_snapshot_payload,
         "sources": {
             "systemHealth": "cache" if system_health_cache_hit else "live-refresh",
             "deploymentProvenance": "cache" if deployment_provenance_cache_hit else "live-refresh",
+            "pullRequestSync": "cache" if pull_request_sync_cache_hit else "live-refresh",
             "metadataSnapshot": "persisted-snapshot",
         },
     }
@@ -495,6 +544,7 @@ class SymbolSyncStateResponse(BaseModel):
 class SystemStatusViewSources(BaseModel):
     systemHealth: Literal["cache", "live-refresh"]
     deploymentProvenance: Literal["cache", "live-refresh"]
+    pullRequestSync: Literal["cache", "live-refresh"]
     metadataSnapshot: Literal["persisted-snapshot"] = "persisted-snapshot"
 
 
@@ -503,6 +553,7 @@ class SystemStatusViewResponse(BaseModel):
     generatedAt: str
     systemHealth: Dict[str, Any] = Field(default_factory=dict)
     deploymentProvenance: Dict[str, Any] = Field(default_factory=dict)
+    pullRequestSync: Dict[str, Any] = Field(default_factory=dict)
     metadataSnapshot: DomainMetadataSnapshotResponse = Field(default_factory=DomainMetadataSnapshotResponse)
     sources: SystemStatusViewSources
 
@@ -537,10 +588,20 @@ get_deployment_provenance_cache = _compat_export(
     "get_deployment_provenance_cache",
     get_deployment_provenance_cache_impl,
 )
+get_pull_request_sync_cache_impl = get_pull_request_sync_cache
+get_pull_request_sync_cache = _compat_export(
+    "get_pull_request_sync_cache",
+    get_pull_request_sync_cache_impl,
+)
 _resolve_deployment_provenance_payload_impl = _resolve_deployment_provenance_payload
 _resolve_deployment_provenance_payload = _compat_export(
     "_resolve_deployment_provenance_payload",
     _resolve_deployment_provenance_payload_impl,
+)
+_resolve_pull_request_sync_payload_impl = _resolve_pull_request_sync_payload
+_resolve_pull_request_sync_payload = _compat_export(
+    "_resolve_pull_request_sync_payload",
+    _resolve_pull_request_sync_payload_impl,
 )
 _overlay_live_domain_job_runtime_impl = _overlay_live_domain_job_runtime
 _overlay_live_domain_job_runtime = _compat_export(
@@ -643,11 +704,12 @@ def build_router(
         validate_auth(request)
         payload = build_system_status_view(request, refresh=bool(refresh))
         route_logger.info(
-            "System status-view route completed: refresh=%s request_id=%s system_health_source=%s deployment_provenance_source=%s metadata_snapshot_source=%s",
+            "System status-view route completed: refresh=%s request_id=%s system_health_source=%s deployment_provenance_source=%s pull_request_sync_source=%s metadata_snapshot_source=%s",
             refresh,
             request_id,
             payload.get("sources", {}).get("systemHealth"),
             payload.get("sources", {}).get("deploymentProvenance"),
+            payload.get("sources", {}).get("pullRequestSync"),
             payload.get("sources", {}).get("metadataSnapshot"),
         )
         return JSONResponse(

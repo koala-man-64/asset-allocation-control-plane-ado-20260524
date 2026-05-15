@@ -24,3 +24,17 @@
 - Required ARM settings: `SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID` and `SYSTEM_HEALTH_ARM_RESOURCE_GROUP`.
 - Required Azure DevOps settings: `SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL`, `SYSTEM_STATUS_AZURE_DEVOPS_PROJECT`, and `SYSTEM_STATUS_AZURE_DEVOPS_PAT`. The generic `AZURE_DEVOPS_*` equivalents are accepted for local/operator reuse.
 - Missing or failing ARM/Azure DevOps credentials must appear as explicit payload warnings/errors while the rest of System Status remains usable.
+
+## Pull Request Sync
+
+- `pullRequestSync` in the status-view payload reports active Azure DevOps pull requests across the project and the commit/work-item lineage tied to each PR.
+- Azure DevOps PR merge metadata is comparison evidence. The collector also reads current source and target ref heads so operators can see whether the source or target branch moved after the last merge evaluation.
+- Sync values are:
+  - `synced`: the current source and target heads match the last merge evaluation and Azure DevOps reports a succeeded merge evaluation.
+  - `target-stale`: the target branch moved after the last merge evaluation.
+  - `source-stale`: the source branch moved after the last merge evaluation.
+  - `conflict`: Azure DevOps reports a merge conflict or merge failure.
+  - `unknown`: required PR, commit, or ref evidence is incomplete.
+  - `unavailable` / `error`: Azure DevOps evidence could not be collected or was rejected by policy.
+- Required Azure DevOps settings: `SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL`, `SYSTEM_STATUS_AZURE_DEVOPS_PROJECT`, and `SYSTEM_STATUS_AZURE_DEVOPS_PAT`. The generic `AZURE_DEVOPS_*` equivalents are accepted for local/operator reuse.
+- Missing or failing Azure DevOps credentials must appear as explicit payload warnings/errors while the rest of System Status remains usable.

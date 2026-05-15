@@ -24882,6 +24882,11 @@
           "metadataSnapshot": {
             "$ref": "#/components/schemas/DomainMetadataSnapshotResponse-Output"
           },
+          "pullRequestSync": {
+            "additionalProperties": true,
+            "title": "Pullrequestsync",
+            "type": "object"
+          },
           "sources": {
             "$ref": "#/components/schemas/SystemStatusViewSources"
           },
@@ -24919,6 +24924,14 @@
             "title": "Metadatasnapshot",
             "type": "string"
           },
+          "pullRequestSync": {
+            "enum": [
+              "cache",
+              "live-refresh"
+            ],
+            "title": "Pullrequestsync",
+            "type": "string"
+          },
           "systemHealth": {
             "enum": [
               "cache",
@@ -24930,7 +24943,8 @@
         },
         "required": [
           "systemHealth",
-          "deploymentProvenance"
+          "deploymentProvenance",
+          "pullRequestSync"
         ],
         "title": "SystemStatusViewSources",
         "type": "object"

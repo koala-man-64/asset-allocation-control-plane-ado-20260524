@@ -273,6 +273,24 @@ async def test_system_status_view_returns_system_health_and_metadata_snapshot(
             False,
         ),
     )
+    monkeypatch.setattr(
+        system,
+        "_resolve_pull_request_sync_payload",
+        lambda refresh=False: (
+            {
+                "checkedAt": "2026-03-17T12:00:00+00:00",
+                "status": "available",
+                "result": "synced",
+                "summary": {"totalPullRequests": 0},
+                "pullRequests": [],
+                "links": [],
+                "warnings": [],
+                "errors": [],
+            },
+            False,
+            False,
+        ),
+    )
 
     app = create_app()
     async with get_test_client(app) as client:
@@ -290,9 +308,11 @@ async def test_system_status_view_returns_system_health_and_metadata_snapshot(
     ]
     assert payload["metadataSnapshot"]["entries"]["gold/quiver-data"]["domain"] == "quiver-data"
     assert payload["deploymentProvenance"]["status"] == "available"
+    assert payload["pullRequestSync"]["status"] == "available"
     assert payload["sources"] == {
         "systemHealth": "live-refresh",
         "deploymentProvenance": "live-refresh",
+        "pullRequestSync": "live-refresh",
         "metadataSnapshot": "persisted-snapshot",
     }
     assert response.headers.get("X-System-Health-Cache") == "miss"

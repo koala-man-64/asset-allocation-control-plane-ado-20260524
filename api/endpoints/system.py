@@ -44,6 +44,7 @@ from monitoring.control_plane import collect_jobs_and_executions, resolve_contai
 from monitoring.deployment_provenance import collect_deployment_provenance
 from monitoring.domain_metadata import collect_domain_metadata
 from monitoring.log_analytics import AzureLogAnalyticsClient, extract_first_table_rows
+from monitoring.pull_request_sync import collect_pull_request_sync
 from monitoring.system_health import collect_system_health_snapshot
 from monitoring.ttl_cache import TtlCache
 from asset_allocation_runtime_common.market_data import core as mdc
@@ -97,6 +98,7 @@ _LEGACY_EXPORTS = (
     collect_jobs_and_executions,
     resolve_container_app_job_names,
     collect_deployment_provenance,
+    collect_pull_request_sync,
     collect_domain_metadata,
     AzureLogAnalyticsClient,
     extract_first_table_rows,
@@ -313,7 +315,9 @@ _merge_live_job_resources = status_read._merge_live_job_resources
 _same_job_run = status_read._same_job_run
 _merge_live_job_runs = status_read._merge_live_job_runs
 get_deployment_provenance_cache = status_read.get_deployment_provenance_cache
+get_pull_request_sync_cache = status_read.get_pull_request_sync_cache
 _resolve_deployment_provenance_payload = status_read._resolve_deployment_provenance_payload
+_resolve_pull_request_sync_payload = status_read._resolve_pull_request_sync_payload
 _overlay_live_domain_job_runtime = status_read._overlay_live_domain_job_runtime
 build_system_status_view = status_read.build_system_status_view
 

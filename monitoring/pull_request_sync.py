@@ -1,0 +1,559 @@
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Mapping, Sequence
+from urllib.parse import quote
+
+import httpx
+
+
+DEFAULT_AZURE_DEVOPS_API_VERSION = "7.1"
+DEFAULT_AZURE_DEVOPS_TIMEOUT_SECONDS = 5.0
+DEFAULT_ACTIVE_PULL_REQUEST_TOP = 100
+
+_HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+
+
+@dataclass(frozen=True)
+class AzureDevOpsPullRequestConfig:
+    org_url: str
+    project: str
+    pat: str
+    api_version: str = DEFAULT_AZURE_DEVOPS_API_VERSION
+    timeout_seconds: float = DEFAULT_AZURE_DEVOPS_TIMEOUT_SECONDS
+
+
+class AzureDevOpsPullRequestClient:
+    def __init__(
+        self,
+        config: AzureDevOpsPullRequestConfig,
+        *,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self._config = config
+        self._client = http_client
+
+    def _request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        json_body: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        url = f"{self._config.org_url.rstrip('/')}/{self._config.project}{path}"
+        request_params = dict(params or {})
+        request_params["api-version"] = self._config.api_version
+        client = self._client or httpx.Client(
+            timeout=httpx.Timeout(self._config.timeout_seconds),
+            trust_env=False,
+            auth=httpx.BasicAuth("", self._config.pat),
+        )
+        close_client = self._client is None
+        try:
+            response = client.request(method, url, params=request_params, json=json_body)
+            response.raise_for_status()
+            payload = response.json()
+        finally:
+            if close_client:
+                client.close()
+        return payload if isinstance(payload, dict) else {}
+
+    def list_active_pull_requests(self, *, top: int = DEFAULT_ACTIVE_PULL_REQUEST_TOP) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            "GET",
+            "/_apis/git/pullrequests",
+            params={
+                "searchCriteria.status": "active",
+                "$top": str(max(1, min(int(top), 250))),
+            },
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def list_pull_request_commits(self, *, repository_id: str, pull_request_id: int) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            "GET",
+            f"/_apis/git/repositories/{quote(repository_id, safe='')}/pullRequests/{pull_request_id}/commits",
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def list_pull_request_work_items(self, *, repository_id: str, pull_request_id: int) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            "GET",
+            f"/_apis/git/repositories/{quote(repository_id, safe='')}/pullRequests/{pull_request_id}/workitems",
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def list_work_items(self, ids: Sequence[int]) -> list[dict[str, Any]]:
+        cleaned_ids = [int(item) for item in ids if int(item) > 0]
+        if not cleaned_ids:
+            return []
+        payload = self._request_json(
+            "POST",
+            "/_apis/wit/workitemsbatch",
+            json_body={
+                "ids": cleaned_ids,
+                "fields": ["System.Id", "System.Title", "System.WorkItemType", "System.State"],
+            },
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def get_ref_head(self, *, repository_id: str, ref_name: str) -> str:
+        filter_name = _ref_filter(ref_name)
+        if not filter_name:
+            return ""
+        payload = self._request_json(
+            "GET",
+            f"/_apis/git/repositories/{quote(repository_id, safe='')}/refs",
+            params={"filter": filter_name},
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        if not isinstance(values, list):
+            return ""
+        for item in values:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            if name == ref_name:
+                return _normalize_sha(item.get("objectId"))
+        return ""
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _env_value(env: Mapping[str, str], *names: str) -> str:
+    for name in names:
+        value = str(env.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def azure_devops_pull_request_config_from_env(
+    env: Mapping[str, str] = os.environ,
+) -> AzureDevOpsPullRequestConfig | None:
+    org_url = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL", "AZURE_DEVOPS_ORG_URL")
+    project = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT", "AZURE_DEVOPS_PROJECT")
+    pat = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_PAT", "AZURE_DEVOPS_EXT_PAT", "AZURE_DEVOPS_PAT")
+    if not (org_url and project and pat):
+        return None
+
+    timeout_raw = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS")
+    try:
+        timeout_seconds = float(timeout_raw) if timeout_raw else DEFAULT_AZURE_DEVOPS_TIMEOUT_SECONDS
+    except ValueError:
+        timeout_seconds = DEFAULT_AZURE_DEVOPS_TIMEOUT_SECONDS
+
+    api_version = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION") or DEFAULT_AZURE_DEVOPS_API_VERSION
+    return AzureDevOpsPullRequestConfig(
+        org_url=org_url,
+        project=project,
+        pat=pat,
+        api_version=api_version,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def _normalize_sha(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if _HEX_SHA_RE.fullmatch(text) else ""
+
+
+def _to_int_or_none(value: Any) -> int | None:
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _ref_filter(ref_name: str) -> str:
+    text = str(ref_name or "").strip()
+    return text.removeprefix("refs/") if text.startswith("refs/") else text
+
+
+def _normalize_pull_request_status(value: Any) -> str:
+    text = str(value or "").strip()
+    return text if text in {"active", "abandoned", "completed"} else "unknown"
+
+
+def _normalize_merge_status(value: Any) -> str:
+    text = str(value or "").strip()
+    return text if text in {"notSet", "queued", "conflicts", "succeeded", "rejectedByPolicy", "failure"} else "unknown"
+
+
+def _commit_id(container: Mapping[str, Any] | None) -> str:
+    if not isinstance(container, Mapping):
+        return ""
+    return _normalize_sha(container.get("commitId"))
+
+
+def _repo_info(pr: Mapping[str, Any]) -> tuple[str, str]:
+    repository = pr.get("repository") if isinstance(pr.get("repository"), dict) else {}
+    repo_name = str(repository.get("name") or "").strip()
+    repo_id = str(repository.get("id") or "").strip()
+    return repo_name or repo_id or "unknown", repo_id
+
+
+def _link(label: str, href: str) -> dict[str, str]:
+    text = str(href or "").strip()
+    return {"label": label, "href": text} if text else {}
+
+
+def _web_href(item: Mapping[str, Any]) -> str:
+    links = item.get("_links") if isinstance(item.get("_links"), dict) else {}
+    web = links.get("web") if isinstance(links.get("web"), dict) else {}
+    return str(web.get("href") or "").strip()
+
+
+def _project_web_url(env: Mapping[str, str]) -> str:
+    org_url = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL", "AZURE_DEVOPS_ORG_URL")
+    project = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT", "AZURE_DEVOPS_PROJECT")
+    if not (org_url and project):
+        return ""
+    return f"{org_url.rstrip('/')}/{quote(project, safe='')}"
+
+
+def _pr_web_url(pr: Mapping[str, Any], *, repo_name: str, env: Mapping[str, str]) -> str:
+    existing = _web_href(pr)
+    if existing:
+        return existing
+    project_url = _project_web_url(env)
+    pull_request_id = _to_int_or_none(pr.get("pullRequestId"))
+    if not (project_url and repo_name and pull_request_id):
+        return ""
+    return f"{project_url}/_git/{quote(repo_name, safe='')}/pullrequest/{pull_request_id}"
+
+
+def _commit_web_url(*, repo_name: str, commit_id: str, env: Mapping[str, str]) -> str:
+    project_url = _project_web_url(env)
+    if not (project_url and repo_name and commit_id):
+        return ""
+    return f"{project_url}/_git/{quote(repo_name, safe='')}/commit/{commit_id}"
+
+
+def _work_item_web_url(*, work_item_id: int, env: Mapping[str, str]) -> str:
+    project_url = _project_web_url(env)
+    return f"{project_url}/_workitems/edit/{work_item_id}" if project_url and work_item_id > 0 else ""
+
+
+def _commit_summary(commit: Mapping[str, Any], *, repo_name: str, env: Mapping[str, str]) -> dict[str, Any] | None:
+    commit_id = _normalize_sha(commit.get("commitId"))
+    if not commit_id:
+        return None
+    author = commit.get("author") if isinstance(commit.get("author"), dict) else {}
+    links = []
+    commit_href = _web_href(commit) or _commit_web_url(repo_name=repo_name, commit_id=commit_id, env=env)
+    if commit_href:
+        links.append({"label": "Commit", "href": commit_href})
+    return {
+        "commitId": commit_id,
+        "comment": str(commit.get("comment") or "").strip() or None,
+        "authorName": str(author.get("name") or "").strip() or None,
+        "authorEmail": str(author.get("email") or "").strip() or None,
+        "authoredAt": str(author.get("date") or "").strip() or None,
+        "links": links,
+        "warnings": [],
+    }
+
+
+def _work_item_refs(
+    refs: Sequence[Mapping[str, Any]],
+    *,
+    details_by_id: Mapping[int, Mapping[str, Any]],
+    env: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for ref in refs:
+        work_item_id = _to_int_or_none(ref.get("id"))
+        if work_item_id is None or work_item_id in seen:
+            continue
+        seen.add(work_item_id)
+        detail = details_by_id.get(work_item_id, {})
+        fields = detail.get("fields") if isinstance(detail.get("fields"), dict) else {}
+        links = []
+        href = _work_item_web_url(work_item_id=work_item_id, env=env)
+        if href:
+            links.append({"label": "Work item", "href": href})
+        rows.append(
+            {
+                "id": work_item_id,
+                "title": str(fields.get("System.Title") or "").strip() or None,
+                "workItemType": str(fields.get("System.WorkItemType") or "").strip() or None,
+                "state": str(fields.get("System.State") or "").strip() or None,
+                "links": links,
+            }
+        )
+    return rows
+
+
+def _result_for_pr(
+    *,
+    merge_status: str,
+    source_head_sha: str,
+    target_head_sha: str,
+    last_merge_source_commit: str,
+    last_merge_target_commit: str,
+) -> tuple[str, list[str], list[str]]:
+    warnings: list[str] = []
+    errors: list[str] = []
+    if merge_status in {"conflicts", "failure"}:
+        warnings.append(f"Azure DevOps merge evaluation is {merge_status}.")
+        return "conflict", warnings, errors
+    if merge_status == "rejectedByPolicy":
+        errors.append("Azure DevOps rejected the pull request by policy.")
+        return "error", warnings, errors
+    if not (source_head_sha and target_head_sha and last_merge_source_commit and last_merge_target_commit):
+        warnings.append("Pull request head or merge-basis evidence is incomplete.")
+        return "unknown", warnings, errors
+    if source_head_sha != last_merge_source_commit:
+        warnings.append("Source branch moved after the last merge evaluation.")
+        return "source-stale", warnings, errors
+    if target_head_sha != last_merge_target_commit:
+        warnings.append("Target branch moved after the last merge evaluation.")
+        return "target-stale", warnings, errors
+    if merge_status == "succeeded":
+        return "synced", warnings, errors
+    warnings.append(f"Azure DevOps merge evaluation is {merge_status}.")
+    return "unknown", warnings, errors
+
+
+def _empty_summary() -> dict[str, int]:
+    return {
+        "totalPullRequests": 0,
+        "drafts": 0,
+        "ready": 0,
+        "synced": 0,
+        "targetStale": 0,
+        "sourceStale": 0,
+        "conflicts": 0,
+        "unknown": 0,
+        "unavailable": 0,
+        "error": 0,
+    }
+
+
+def _summary_for(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    summary = _empty_summary()
+    summary["totalPullRequests"] = len(rows)
+    for row in rows:
+        if bool(row.get("isDraft")):
+            summary["drafts"] += 1
+        else:
+            summary["ready"] += 1
+        result = str(row.get("result") or "unknown")
+        if result == "synced":
+            summary["synced"] += 1
+        elif result == "target-stale":
+            summary["targetStale"] += 1
+        elif result == "source-stale":
+            summary["sourceStale"] += 1
+        elif result == "conflict":
+            summary["conflicts"] += 1
+        elif result in {"unavailable", "error", "unknown"}:
+            summary[result] += 1
+        else:
+            summary["unknown"] += 1
+    return summary
+
+
+def _aggregate_result(summary: Mapping[str, int]) -> str:
+    if summary.get("error", 0) > 0:
+        return "error"
+    if summary.get("conflicts", 0) > 0:
+        return "conflict"
+    if summary.get("sourceStale", 0) > 0:
+        return "source-stale"
+    if summary.get("targetStale", 0) > 0:
+        return "target-stale"
+    if summary.get("unavailable", 0) > 0:
+        return "unavailable"
+    if summary.get("unknown", 0) > 0:
+        return "unknown"
+    return "synced"
+
+
+def collect_pull_request_sync(
+    *,
+    checked_at: str | None = None,
+    env: Mapping[str, str] = os.environ,
+    ado_client: Any | None = None,
+) -> dict[str, Any]:
+    checked_at_value = checked_at or _utc_now_iso()
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    if ado_client is None:
+        ado_config = azure_devops_pull_request_config_from_env(env)
+        if ado_config is None:
+            return {
+                "checkedAt": checked_at_value,
+                "status": "unavailable",
+                "result": "unavailable",
+                "summary": _empty_summary(),
+                "pullRequests": [],
+                "links": [],
+                "warnings": [],
+                "errors": [
+                    "Azure DevOps pull request state is unavailable: set "
+                    "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL, SYSTEM_STATUS_AZURE_DEVOPS_PROJECT, "
+                    "and SYSTEM_STATUS_AZURE_DEVOPS_PAT."
+                ],
+            }
+        ado_client = AzureDevOpsPullRequestClient(ado_config)
+
+    try:
+        pull_requests = ado_client.list_active_pull_requests(top=DEFAULT_ACTIVE_PULL_REQUEST_TOP)
+    except Exception as exc:
+        return {
+            "checkedAt": checked_at_value,
+            "status": "unavailable",
+            "result": "unavailable",
+            "summary": _empty_summary(),
+            "pullRequests": [],
+            "links": [],
+            "warnings": [],
+            "errors": [f"Azure DevOps pull request state is unavailable: {exc}"],
+        }
+
+    rows: list[dict[str, Any]] = []
+    for pr in pull_requests:
+        repo_name, repository_id = _repo_info(pr)
+        pull_request_id = _to_int_or_none(pr.get("pullRequestId"))
+        if not (repository_id and pull_request_id):
+            warnings.append("Skipped a pull request without repository id or pull request id.")
+            continue
+
+        source_ref_name = str(pr.get("sourceRefName") or "").strip()
+        target_ref_name = str(pr.get("targetRefName") or "").strip()
+        merge_status = _normalize_merge_status(pr.get("mergeStatus"))
+        source_head_sha = ""
+        target_head_sha = ""
+        commits: list[dict[str, Any]] = []
+        work_item_refs: list[dict[str, Any]] = []
+        row_warnings: list[str] = []
+        row_errors: list[str] = []
+
+        try:
+            source_head_sha = ado_client.get_ref_head(repository_id=repository_id, ref_name=source_ref_name)
+        except Exception as exc:
+            row_warnings.append(f"Source branch head is unavailable: {exc}")
+        try:
+            target_head_sha = ado_client.get_ref_head(repository_id=repository_id, ref_name=target_ref_name)
+        except Exception as exc:
+            row_warnings.append(f"Target branch head is unavailable: {exc}")
+        try:
+            raw_commits = ado_client.list_pull_request_commits(
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+            )
+            commits = [
+                item
+                for item in (
+                    _commit_summary(commit, repo_name=repo_name, env=env)
+                    for commit in raw_commits[:20]
+                    if isinstance(commit, dict)
+                )
+                if item is not None
+            ]
+            if not source_head_sha and commits:
+                source_head_sha = commits[0]["commitId"]
+        except Exception as exc:
+            row_warnings.append(f"Pull request commits are unavailable: {exc}")
+        try:
+            raw_work_items = ado_client.list_pull_request_work_items(
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+            )
+            work_item_ids = [
+                item
+                for item in (_to_int_or_none(ref.get("id")) for ref in raw_work_items if isinstance(ref, dict))
+                if item is not None
+            ]
+            work_item_details = ado_client.list_work_items(work_item_ids)
+            details_by_id = {
+                int(item["id"]): item
+                for item in work_item_details
+                if isinstance(item, dict) and _to_int_or_none(item.get("id")) is not None
+            }
+            work_item_refs = _work_item_refs(raw_work_items, details_by_id=details_by_id, env=env)
+        except Exception as exc:
+            row_warnings.append(f"Linked work items are unavailable: {exc}")
+
+        last_merge_source_commit = _commit_id(pr.get("lastMergeSourceCommit"))
+        last_merge_target_commit = _commit_id(pr.get("lastMergeTargetCommit"))
+        result, sync_warnings, sync_errors = _result_for_pr(
+            merge_status=merge_status,
+            source_head_sha=source_head_sha,
+            target_head_sha=target_head_sha,
+            last_merge_source_commit=last_merge_source_commit,
+            last_merge_target_commit=last_merge_target_commit,
+        )
+        row_warnings.extend(sync_warnings)
+        row_errors.extend(sync_errors)
+
+        pr_links = []
+        href = _pr_web_url(pr, repo_name=repo_name, env=env)
+        if href:
+            pr_links.append({"label": "Pull request", "href": href})
+
+        created_by = pr.get("createdBy") if isinstance(pr.get("createdBy"), dict) else {}
+        rows.append(
+            {
+                "repo": repo_name,
+                "repositoryId": repository_id,
+                "pullRequestId": pull_request_id,
+                "title": str(pr.get("title") or f"PR {pull_request_id}").strip(),
+                "status": _normalize_pull_request_status(pr.get("status")),
+                "isDraft": bool(pr.get("isDraft")),
+                "createdByDisplayName": str(created_by.get("displayName") or "").strip() or None,
+                "sourceRefName": source_ref_name,
+                "targetRefName": target_ref_name,
+                "sourceHeadSha": source_head_sha or None,
+                "targetHeadSha": target_head_sha or None,
+                "lastMergeSourceCommit": last_merge_source_commit or None,
+                "lastMergeTargetCommit": last_merge_target_commit or None,
+                "lastMergeCommit": _commit_id(pr.get("lastMergeCommit")) or None,
+                "mergeStatus": merge_status,
+                "result": result,
+                "createdAt": str(pr.get("creationDate") or "").strip() or None,
+                "updatedAt": str(pr.get("closedDate") or "").strip() or None,
+                "workItems": work_item_refs,
+                "commits": commits,
+                "links": pr_links,
+                "warnings": row_warnings,
+                "errors": row_errors,
+            }
+        )
+
+    summary = _summary_for(rows)
+    result = _aggregate_result(summary)
+    status = "available"
+    if errors and not rows:
+        status = "unavailable"
+        result = "unavailable"
+    elif errors or any(row.get("errors") for row in rows):
+        status = "partial"
+    elif any(row.get("warnings") for row in rows):
+        status = "partial"
+
+    return {
+        "checkedAt": checked_at_value,
+        "status": status,
+        "result": result,
+        "summary": summary,
+        "pullRequests": rows,
+        "links": [],
+        "warnings": warnings,
+        "errors": errors,
+    }
