@@ -3395,6 +3395,7 @@
               "resume_sync",
               "refresh",
               "acknowledge_alert",
+              "remove_account",
               "update_trading_policy",
               "update_allocation"
             ],
@@ -3503,6 +3504,7 @@
               "resume_sync",
               "refresh",
               "acknowledge_alert",
+              "remove_account",
               "update_trading_policy",
               "update_allocation"
             ],
@@ -19076,6 +19078,60 @@
         "title": "RegimePublicationReconcileMetadata",
         "type": "object"
       },
+      "RemoveBrokerAccountRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RemoveBrokerAccountRequest",
+        "type": "object"
+      },
+      "RemoveBrokerAccountResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Accountid",
+            "type": "string"
+          },
+          "generatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generatedat"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "removed": {
+            "default": true,
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accountId"
+        ],
+        "title": "RemoveBrokerAccountResponse",
+        "type": "object"
+      },
       "ResultsReconcileResponse": {
         "additionalProperties": false,
         "properties": {
@@ -31595,6 +31651,56 @@
       }
     },
     "/api/broker-accounts/{account_id}": {
+      "delete": {
+        "operationId": "remove_broker_account_api_broker_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveBrokerAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveBrokerAccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Broker Account",
+        "tags": [
+          "Broker Accounts"
+        ]
+      },
       "get": {
         "operationId": "get_broker_account_api_broker_accounts__account_id__get",
         "parameters": [

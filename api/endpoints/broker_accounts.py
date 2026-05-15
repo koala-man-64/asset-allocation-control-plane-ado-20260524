@@ -15,6 +15,8 @@ from asset_allocation_contracts.broker_accounts import (
     BrokerTradingPolicyUpdateRequest,
     PauseBrokerSyncRequest,
     ReconnectBrokerAccountRequest,
+    RemoveBrokerAccountRequest,
+    RemoveBrokerAccountResponse,
     RefreshBrokerAccountRequest,
 )
 from asset_allocation_contracts.kalshi_accounts import KalshiAccountSnapshot
@@ -73,6 +75,7 @@ def _operations_service(request: Request) -> BrokerAccountOperationsService:
             headers={"Cache-Control": "no-store"},
         )
     trade_repo = TradeDeskRepository(dsn)
+    configuration_repo = BrokerAccountConfigurationRepository(dsn)
     refresh_service = BrokerAccountStatusRefreshService(
         trade_repo,
         request.app.state.settings.broker_account_status_refresh,
@@ -85,11 +88,12 @@ def _operations_service(request: Request) -> BrokerAccountOperationsService:
         trade_repo,
         request.app.state.settings.trade_desk,
         BrokerAccountConfigurationService(
-            BrokerAccountConfigurationRepository(dsn),
+            configuration_repo,
             trade_repo,
             PortfolioRepository(dsn),
         ),
         refresh_service,
+        configuration_repo=configuration_repo,
     )
 
 
@@ -258,6 +262,28 @@ async def get_broker_account(
     _set_no_store(response)
     try:
         return _operations_service(request).get_account(account_id)
+    except BrokerAccountOperationsError as exc:
+        _handle_operations_error(exc)
+        raise
+
+
+@router.delete("/broker-accounts/{account_id}", response_model=RemoveBrokerAccountResponse)
+async def remove_broker_account(
+    account_id: str,
+    payload: RemoveBrokerAccountRequest,
+    request: Request,
+    response: Response,
+    auth_context: AuthContext = Depends(require_account_policy_write_access),
+) -> RemoveBrokerAccountResponse:
+    _set_no_store(response)
+    try:
+        return _operations_service(request).remove_account(
+            account_id,
+            payload,
+            actor=_actor(auth_context),
+            request_id=_request_id(request),
+            granted_roles=_granted_roles(auth_context),
+        )
     except BrokerAccountOperationsError as exc:
         _handle_operations_error(exc)
         raise

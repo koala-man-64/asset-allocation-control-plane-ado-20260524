@@ -11,6 +11,7 @@ from asset_allocation_contracts.broker_accounts import (
     BrokerAccountSummary,
     BrokerCapabilityFlags,
     BrokerConnectionHealth,
+    RemoveBrokerAccountResponse,
 )
 from asset_allocation_contracts.kalshi_accounts import KalshiAccountSnapshot
 from asset_allocation_contracts.trade_desk import (
@@ -194,6 +195,38 @@ async def test_broker_account_detail_unknown_account_returns_404(monkeypatch: py
 
 
 @pytest.mark.asyncio
+async def test_broker_account_remove_endpoint_returns_contract_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    def remove_account(self, account_id, payload, *, actor, request_id, granted_roles):
+        assert account_id == "acct-paper"
+        assert payload.reason == "Remove duplicate paper account."
+        return RemoveBrokerAccountResponse(
+            accountId=account_id,
+            removed=True,
+            message="Broker account removed.",
+            generatedAt=_now(),
+        )
+
+    monkeypatch.setattr(BrokerAccountOperationsService, "remove_account", remove_account)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.request(
+            "DELETE",
+            "/api/broker-accounts/acct-paper",
+            json={"reason": "Remove duplicate paper account."},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    payload = response.json()
+    assert payload["accountId"] == "acct-paper"
+    assert payload["removed"] is True
+    assert payload["message"] == "Broker account removed."
+
+
+@pytest.mark.asyncio
 async def test_kalshi_snapshot_endpoint_returns_provider_native_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
     account = _trade_account()
@@ -322,6 +355,11 @@ async def test_broker_account_routes_exist_before_auth_and_return_401(monkeypatc
         responses = [
             await client.get("/api/broker-accounts"),
             await client.get("/api/broker-accounts/acct-paper"),
+            await client.request(
+                "DELETE",
+                "/api/broker-accounts/acct-paper",
+                json={"reason": "operator request"},
+            ),
             await client.post(
                 "/api/broker-accounts/acct-paper/refresh",
                 json={"scope": "full", "force": True, "reason": "operator request"},
@@ -350,3 +388,4 @@ def test_broker_account_openapi_includes_operations_routes() -> None:
         "/api/broker-accounts/{account_id}/alerts/{alert_id}/acknowledge",
     ):
         assert path in paths
+    assert "delete" in paths["/api/broker-accounts/{account_id}"]

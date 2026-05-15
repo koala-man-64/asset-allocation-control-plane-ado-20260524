@@ -19,6 +19,7 @@ API Root
     |-- /ws/updates [WebSocket] (realtime.websocket_updates) - Real-time updates (system health/jobs/container apps/runtime config/debug symbols) :: api/endpoints/realtime.py <== ui/src/hooks/useRealtime.ts
     |
     # Broker Account Configuration (Matches ui/src/features/accounts/AccountOperationsPage.tsx)
+    |-- /broker-accounts/{account_id} [DELETE] (broker_accounts.remove_broker_account) - Removes a configured broker account from Account Operations by disabling the active account row and retaining trade history :: api/endpoints/broker_accounts.py
     |-- /broker-accounts/{account_id}/configuration [GET] (broker_accounts.get_broker_account_configuration) - Returns the persisted broker-account trading policy, allocation summary, capabilities, warnings, and recent audit activity :: api/endpoints/broker_accounts.py
     |-- /broker-accounts/{account_id}/kalshi/snapshot [GET] (broker_accounts.get_kalshi_broker_account_snapshot) - Returns the provider-native Kalshi account snapshot for Kalshi accounts :: api/endpoints/broker_accounts.py
     |-- /broker-accounts/{account_id}/trading-policy [PUT] (broker_accounts.save_broker_account_trading_policy) - Saves requested trading-policy controls with optimistic concurrency and audit capture :: api/endpoints/broker_accounts.py

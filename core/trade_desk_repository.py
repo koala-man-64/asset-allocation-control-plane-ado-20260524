@@ -138,6 +138,19 @@ class TradeDeskRepository:
             providerAccountKey=provider_account_key or None,
         )
 
+    def disable_account(self, account_id: str) -> bool:
+        with connect(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE core.trade_accounts
+                    SET enabled = false, updated_at = %s
+                    WHERE account_id = %s AND enabled = true
+                    """,
+                    (utc_now(), account_id),
+                )
+                return bool(cur.rowcount)
+
     def list_account_records(self, *, limit: int | None = None) -> list[TradeAccountRecord]:
         query = """
             SELECT account_payload, detail_payload, provider_account_key

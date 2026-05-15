@@ -7,6 +7,8 @@ from asset_allocation_contracts.broker_accounts import (
     BrokerAccountConfiguration,
     BrokerAccountDetail,
     BrokerAccountListResponse,
+    RemoveBrokerAccountRequest,
+    RemoveBrokerAccountResponse,
     BrokerAccountSummary,
     BrokerCapabilityFlags,
     BrokerConnectionHealth,
@@ -17,6 +19,7 @@ from api.service.broker_account_configuration_service import (
     BrokerAccountConfigurationError,
     BrokerAccountConfigurationService,
 )
+from core.broker_account_configuration_repository import BrokerAccountConfigurationRepository
 from api.service.broker_account_status_refresh_service import BrokerAccountStatusRefreshService
 from api.service.settings import TradeDeskSettings
 from core.trade_desk_repository import TradeDeskRepository, TradeAccountRecord, utc_now
@@ -36,11 +39,13 @@ class BrokerAccountOperationsService:
         settings: TradeDeskSettings,
         configuration_service: BrokerAccountConfigurationService,
         refresh_service: BrokerAccountStatusRefreshService | None = None,
+        configuration_repo: BrokerAccountConfigurationRepository | None = None,
     ) -> None:
         self._trade_repo = trade_repo
         self._settings = settings
         self._configuration_service = configuration_service
         self._refresh_service = refresh_service
+        self._configuration_repo = configuration_repo
 
     def list_accounts(self) -> BrokerAccountListResponse:
         response = self._trade_repo.list_accounts()
@@ -96,6 +101,41 @@ class BrokerAccountOperationsService:
         if not normalized_alert_id:
             raise BrokerAccountOperationsError(400, "Alert id is required.")
         self._unsupported("alert acknowledgement")
+
+    def remove_account(
+        self,
+        account_id: str,
+        payload: RemoveBrokerAccountRequest,
+        *,
+        actor: str | None,
+        request_id: str | None,
+        granted_roles: list[str],
+    ) -> RemoveBrokerAccountResponse:
+        record = self._account_record(account_id)
+        removed = self._trade_repo.disable_account(record.account.accountId)
+        if not removed:
+            raise BrokerAccountOperationsError(404, f"Trade account '{record.account.accountId}' not found.")
+
+        if self._configuration_repo is not None:
+            self._configuration_repo.save_audit(
+                account_id=record.account.accountId,
+                category="onboarding",
+                outcome="saved",
+                actor=actor,
+                request_id=request_id,
+                granted_roles=granted_roles,
+                summary="Removed broker account from Account Operations.",
+                before={"enabled": True, "accountId": record.account.accountId},
+                after={"enabled": False, "operatorReason": payload.reason},
+                denial_reason=None,
+            )
+
+        return RemoveBrokerAccountResponse(
+            accountId=record.account.accountId,
+            removed=True,
+            message="Broker account removed.",
+            generatedAt=utc_now(),
+        )
 
     def _account_record(self, account_id: str) -> TradeAccountRecord:
         normalized_account_id = str(account_id or "").strip()

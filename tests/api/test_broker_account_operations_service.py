@@ -10,6 +10,7 @@ from asset_allocation_contracts.broker_accounts import (
     BrokerConnectionHealth,
     BrokerStrategyAllocationItem,
     BrokerStrategyAllocationSummary,
+    RemoveBrokerAccountRequest,
 )
 from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
@@ -114,6 +115,7 @@ def _configuration() -> BrokerAccountConfiguration:
 class FakeTradeRepo:
     def __init__(self, account: TradeAccountSummary | None) -> None:
         self._account = account
+        self.disabled_account_ids: list[str] = []
 
     def list_accounts(self) -> TradeAccountListResponse:
         return TradeAccountListResponse(accounts=[] if self._account is None else [self._account], generatedAt=_now())
@@ -127,6 +129,13 @@ class FakeTradeRepo:
             providerAccountKey="provider-key",
         )
 
+    def disable_account(self, account_id: str) -> bool:
+        if self._account is None or account_id != self._account.accountId:
+            return False
+        self.disabled_account_ids.append(account_id)
+        self._account = None
+        return True
+
 
 class FakeConfigurationService:
     def __init__(self, configuration: BrokerAccountConfiguration | None) -> None:
@@ -134,6 +143,15 @@ class FakeConfigurationService:
 
     def get_configuration(self, account_id: str) -> BrokerAccountConfiguration | None:
         return self._configuration
+
+
+class FakeConfigurationRepository:
+    def __init__(self) -> None:
+        self.audits: list[dict[str, object]] = []
+
+    def save_audit(self, **kwargs):
+        self.audits.append(kwargs)
+        return None
 
 
 class FakeRefreshService:
@@ -235,6 +253,35 @@ def test_broker_account_operations_reconnect_invokes_refresh_service_with_reconn
 
     assert response.action == "reconnect"
     assert refresh_service.calls == [("acct-paper", "reconnect", "reconnect")]
+
+
+def test_broker_account_operations_remove_account_soft_disables_and_audits() -> None:
+    trade_repo = FakeTradeRepo(_trade_account())
+    configuration_repo = FakeConfigurationRepository()
+    service = BrokerAccountOperationsService(
+        trade_repo,
+        TradeDeskSettings(),
+        FakeConfigurationService(_configuration()),
+        FakeRefreshService(),
+        configuration_repo=configuration_repo,
+    )
+
+    response = service.remove_account(
+        "acct-paper",
+        RemoveBrokerAccountRequest(reason="Remove duplicate paper account."),
+        actor="desk@example.com",
+        request_id="request-1",
+        granted_roles=["AssetAllocation.AccountPolicy.Write"],
+    )
+
+    assert response.accountId == "acct-paper"
+    assert response.removed is True
+    assert trade_repo.disabled_account_ids == ["acct-paper"]
+    assert configuration_repo.audits[0]["category"] == "onboarding"
+    assert configuration_repo.audits[0]["after"] == {
+        "enabled": False,
+        "operatorReason": "Remove duplicate paper account.",
+    }
 
 
 def test_broker_account_operations_pause_remains_unsupported_after_account_lookup() -> None:
