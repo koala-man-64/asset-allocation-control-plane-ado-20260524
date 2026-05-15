@@ -520,11 +520,38 @@ def test_trade_desk_preview_enforces_trading_policy_opening_order_limits() -> No
 
     assert response.blocked is True
     assert {
-        "account_policy_side",
-        "account_policy_asset_class",
+        "trading_allowed_sides",
+        "trading_allowed_asset_classes",
         "account_policy_max_open_positions",
         "account_policy_max_single_position_exposure",
     }.issubset(_risk_codes(response.riskChecks))
+
+
+def test_trade_desk_live_preview_requires_configured_policy() -> None:
+    repo = FakeTradeDeskRepository(_live_account())
+    service = TradeDeskService(
+        repo,
+        TradeDeskSettings(),
+        configuration_repository=FakeConfigurationRepository(None),
+    )
+
+    response = service.preview_order(
+        "acct-paper",
+        TradeOrderPreviewRequest(
+            accountId="acct-paper",
+            environment="live",
+            clientRequestId="client-live-no-policy",
+            symbol="MSFT",
+            side="buy",
+            orderType="limit",
+            quantity=1,
+            limitPrice=100,
+        ),
+        actor="desk@example.com",
+    )
+
+    assert response.blocked is True
+    assert "account_policy_missing" in _risk_codes(response.riskChecks)
 
 
 def test_trade_desk_blocks_option_orders_even_when_account_policy_allows_options() -> None:

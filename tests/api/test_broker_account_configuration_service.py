@@ -137,9 +137,15 @@ def test_save_trading_policy_downgrades_effective_policy_and_warns_for_current_b
             requestedPolicy=BrokerTradingPolicy(
                 maxOpenPositions=10,
                 maxSinglePositionExposure={"mode": "pct_of_allocatable_capital", "value": 5.0},
+                maxGrossExposurePct=100,
+                maxNetExposurePct=80,
+                maxDailyLossPct=2.5,
+                maxAdvParticipationPct=5,
                 allowedSides=["long", "short"],
                 allowedAssetClasses=["equity", "option"],
+                allowLiveOrders=True,
                 requireOrderConfirmation=True,
+                reduceOnly=True,
             ),
         ),
         actor="desk@example.com",
@@ -151,7 +157,13 @@ def test_save_trading_policy_downgrades_effective_policy_and_warns_for_current_b
     assert response.requestedPolicy.allowedAssetClasses == ["equity", "option"]
     assert response.effectivePolicy.allowedAssetClasses == ["equity"]
     assert response.effectivePolicy.allowedSides == ["long", "short"]
+    assert response.effectivePolicy.maxGrossExposurePct == 100
+    assert response.effectivePolicy.maxNetExposurePct == 80
+    assert response.effectivePolicy.maxDailyLossPct == 2.5
+    assert response.effectivePolicy.maxAdvParticipationPct == 5
+    assert response.effectivePolicy.allowLiveOrders is False
     assert response.effectivePolicy.requireOrderConfirmation is True
+    assert response.effectivePolicy.reduceOnly is True
     assert response.capabilities.canWriteTradingPolicy is True
     assert response.warnings == [
         "Current open positions exceed the tighter max-open-positions policy. "

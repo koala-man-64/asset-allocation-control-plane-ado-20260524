@@ -21,6 +21,11 @@ from asset_allocation_contracts.trade_desk import (
     TradePositionListResponse,
     TradeRiskCheck,
 )
+from asset_allocation_runtime_common.strategy_engine.risk_policy import (
+    RiskPolicyOrderContext,
+    RiskPolicyPortfolioContext,
+    evaluate_complete_risk_policy,
+)
 
 from alpaca import AlpacaAmbiguousWriteError, AlpacaError
 from api.service.alpaca_gateway import AlpacaGateway
@@ -811,39 +816,32 @@ class TradeDeskService:
         configuration: BrokerAccountConfiguration | None,
     ) -> list[TradeRiskCheck]:
         if configuration is None:
-            return []
+            if payload.environment == "live":
+                return [
+                    self._fail_check(
+                        "account_policy_missing",
+                        "Account trading policy",
+                        "Live orders require a configured account trading policy.",
+                    )
+                ]
+            return [
+                TradeRiskCheck(
+                    checkId="account_policy_missing",
+                    code="account_policy_missing",
+                    label="Account trading policy",
+                    status="warning",
+                    severity="warning",
+                    blocking=False,
+                    message="No account trading policy is configured; only platform defaults were evaluated.",
+                )
+            ]
 
         policy = configuration.effectivePolicy
-        checks: list[TradeRiskCheck] = []
+        checks = self._evaluator_policy_checks(account, payload, policy)
         existing_position = self._has_existing_position(account_id, payload.symbol)
         opening_order = not existing_position
 
         if opening_order:
-            desired_side = "long" if payload.side == "buy" else "short"
-            if desired_side not in set(policy.allowedSides):
-                checks.append(
-                    self._fail_check(
-                        "account_policy_side",
-                        "Allowed side",
-                        f"{desired_side.title()} opening orders are not allowed for this account.",
-                    )
-                )
-            if payload.assetClass == "option" and "option" not in set(policy.allowedAssetClasses):
-                checks.append(
-                    self._fail_check(
-                        "account_policy_asset_class",
-                        "Allowed asset classes",
-                        "Option opening orders are not allowed for this account.",
-                    )
-                )
-            if payload.assetClass != "option" and "equity" not in set(policy.allowedAssetClasses):
-                checks.append(
-                    self._fail_check(
-                        "account_policy_asset_class",
-                        "Allowed asset classes",
-                        "Equity opening orders are not allowed for this account.",
-                    )
-                )
             if policy.maxOpenPositions is not None:
                 projected_open_positions = int(account.positionCount) + int(account.openOrderCount) + 1
                 if projected_open_positions > policy.maxOpenPositions:
@@ -867,6 +865,57 @@ class TradeDeskService:
                     )
                 )
         return checks
+
+    def _evaluator_policy_checks(
+        self,
+        account,
+        payload: TradeOrderPreviewRequest,
+        policy: BrokerTradingPolicy,
+    ) -> list[TradeRiskCheck]:
+        estimated_notional = self._estimated_notional(payload)
+        equity = float(account.equity or 0.0)
+        projected_single_name_pct = (
+            float(estimated_notional) / equity * 100.0
+            if estimated_notional is not None and equity > 0.0
+            else None
+        )
+        desired_side = "long" if payload.side == "buy" else "short"
+        result = evaluate_complete_risk_policy(
+            None,
+            account_policy=policy,
+            order=RiskPolicyOrderContext(
+                side=desired_side,
+                asset_class="option" if payload.assetClass == "option" else "equity",
+                symbol=payload.symbol,
+                is_live=payload.environment == "live",
+                reduces_exposure=False,
+                borrow_locate_available=False if desired_side == "short" else None,
+            ),
+            portfolio=RiskPolicyPortfolioContext(single_name_pct=projected_single_name_pct),
+        )
+        return [
+            self._risk_policy_check_to_trade_check(check)
+            for check in result.checks
+            if check.status != "pass"
+        ]
+
+    @staticmethod
+    def _risk_policy_check_to_trade_check(check) -> TradeRiskCheck:
+        blocking = check.status == "blocked"
+        return TradeRiskCheck(
+            checkId=check.check_id.replace(".", "_"),
+            code=check.check_id.replace(".", "_"),
+            label=check.check_id.replace("_", " ").replace(".", " ").title(),
+            status="fail" if blocking else "warning",
+            severity="critical" if blocking else "warning",
+            blocking=blocking,
+            message=check.message,
+            metadata={
+                "observed": check.observed,
+                "limit": check.limit,
+                **check.metadata,
+            },
+        )
 
     def _confirmation_check(
         self,

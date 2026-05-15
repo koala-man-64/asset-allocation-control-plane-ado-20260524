@@ -281,9 +281,16 @@ class BrokerAccountConfigurationService:
         return BrokerTradingPolicy(
             maxOpenPositions=requested.maxOpenPositions,
             maxSinglePositionExposure=requested.maxSinglePositionExposure,
+            maxGrossExposurePct=requested.maxGrossExposurePct,
+            maxNetExposurePct=requested.maxNetExposurePct,
+            maxDailyLossPct=requested.maxDailyLossPct,
+            maxAdvParticipationPct=requested.maxAdvParticipationPct,
             allowedSides=allowed_sides or ["long"],
             allowedAssetClasses=allowed_asset_classes or ["equity"],
+            allowLiveOrders=requested.allowLiveOrders and trade_capabilities.canSubmitLive,
             requireOrderConfirmation=requested.requireOrderConfirmation,
+            requireBorrowLocate=requested.requireBorrowLocate,
+            reduceOnly=requested.reduceOnly,
         )
 
     @staticmethod
