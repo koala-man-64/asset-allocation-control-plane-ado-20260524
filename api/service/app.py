@@ -87,6 +87,7 @@ _REQUIRED_POSTGRES_READY_TABLES = (
     "core.broker_account_configurations",
     "core.broker_account_configuration_audit",
     "core.schwab_oauth_pending_authorizations",
+    "core.kalshi_account_snapshots",
 )
 
 

@@ -56,6 +56,10 @@ def test_readyz_reports_missing_required_postgres_schema(monkeypatch) -> None:
     }
 
 
+def test_readyz_requires_kalshi_snapshot_schema() -> None:
+    assert "core.kalshi_account_snapshots" in app_module._REQUIRED_POSTGRES_READY_TABLES
+
+
 def test_readyz_is_ready_when_required_postgres_schema_exists(monkeypatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://user:pass@example.test:5432/db")
     monkeypatch.setattr(app_module, "connect", lambda dsn: _FakeConnection([]))
