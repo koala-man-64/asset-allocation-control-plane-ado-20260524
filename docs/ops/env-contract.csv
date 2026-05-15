@@ -176,8 +176,14 @@ SYSTEM_HEALTH_MONITOR_METRICS_THRESHOLDS_JSON,deploy_var,variable,deploy_config,
 SYSTEM_HEALTH_MONITOR_METRICS_TIMESPAN_MINUTES,deploy_var,variable,deploy_config,true,Metrics timespan.
 SYSTEM_HEALTH_RESOURCE_HEALTH_API_VERSION,deploy_var,variable,deploy_config,true,Resource health api version.
 SYSTEM_HEALTH_VERBOSE_IDS,deploy_var,variable,deploy_config,true,Whether to emit verbose Azure resource ids.
+SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL,deploy_var,variable,deploy_config,true,Azure DevOps organization URL used by system-status deployment provenance and pull request sync.
+SYSTEM_STATUS_AZURE_DEVOPS_PROJECT,deploy_var,variable,deploy_config,true,Azure DevOps project used by system-status deployment provenance and pull request sync.
+SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS,deploy_var,variable,deploy_config,true,Azure DevOps request timeout for system-status telemetry.
+SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION,deploy_var,variable,deploy_config,true,Azure DevOps REST API version for system-status telemetry.
+SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS,deploy_var,variable,deploy_config,true,Optional comma-separated Azure DevOps pipeline definition ids to include in system-status deployment provenance.
 ALPHA_VANTAGE_API_KEY,secret,keyvault,secret_store,true,Alpha Vantage API key. Never auto-discovered.
 AI_RELAY_API_KEY,secret,keyvault,secret_store,true,OpenAI API key used by the control-plane AI relay when AI_RELAY_PROVIDER=openai. Never auto-discovered.
+SYSTEM_STATUS_AZURE_DEVOPS_PAT,secret,keyvault,secret_store,true,Azure DevOps PAT used by system-status deployment provenance and pull request sync. Never auto-discovered.
 AI_RELAY_SMOKE_BEARER_TOKEN,secret,keyvault,secret_store,true,Optional bearer token used by deploy smoke to verify an authorized AI relay stream.
 AI_RELAY_SMOKE_FORBIDDEN_BEARER_TOKEN,secret,keyvault,secret_store,true,Optional bearer token used by deploy smoke to verify AI relay role-denied behavior.
 NOTIFICATIONS_TOKEN_HASH_SECRET,secret,keyvault,secret_store,true,Secret used to hash notification action tokens.
@@ -217,6 +223,7 @@ ETRADE_LIVE_CONSUMER_SECRET_KEY_VAULT_URL,deploy_var,variable,deploy_config,true
 SCHWAB_CLIENT_ID_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Schwab client id Container App secret.
 SCHWAB_CLIENT_SECRET_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the Schwab client secret Container App secret.
 AI_RELAY_API_KEY_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the AI relay API key Container App secret.
+SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL,deploy_var,variable,deploy_config,true,Optional Key Vault secret URL for the System Status Azure DevOps PAT Container App secret.
 DISPATCH_APP_PRIVATE_KEY,secret,keyvault,secret_store,true,GitHub App private key with literal newline escapes or base64 encoding.
 RUN_LIVE_MASSIVE_TESTS,deploy_var,variable,deploy_config,true,Optional local opt-in for live Massive integration tests. Keep false unless intentionally exercising live Massive APIs.
 RUN_LIVE_QUIVER_TESTS,deploy_var,variable,deploy_config,true,Optional local opt-in for live Quiver integration tests. Keep false unless intentionally exercising live Quiver APIs.

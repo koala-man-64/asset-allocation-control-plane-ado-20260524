@@ -39,6 +39,7 @@ Rules:
 - `UI_AUTH_PROVIDER=oidc` is the standard deployed browser mode. `UI_AUTH_PROVIDER=password` is no longer supported.
 - The parallel private runtime is controlled through the `ACA_*`, `PRIVATE_ENDPOINT_*`, `NAT_*`, `*_VNET_NAME`, and `UI_PUBLIC_HOSTNAME` vars in the env contract so the VNet-backed substrate and stable UI hostname stay explicit in source control.
 - `scripts/sync-all-to-azure-devops.ps1` reads only `.env.web` and this repo-local env contract, and fails fast when the selected AI relay provider is missing required credentials or role surface.
+- System Status deployment provenance and pull request sync require `SYSTEM_STATUS_AZURE_DEVOPS_PAT` through the `SYSTEM-STATUS-AZURE-DEVOPS-PAT` secret variable or `SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL` for a Key Vault-backed Container App secret. The deploy pipeline derives org/project from Azure Pipelines built-ins when the explicit env vars are blank.
 
 Operational ownership:
 

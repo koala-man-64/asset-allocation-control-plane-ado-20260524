@@ -200,6 +200,21 @@ stages:
                       export SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION="${SYSTEM_HEALTH_MONITOR_METRICS_API_VERSION:-2018-01-01}"
                       export SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_CONTAINERAPP_METRICS:-}"
                       export SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS="${SYSTEM_HEALTH_MONITOR_METRICS_JOB_METRICS:-}"
+                      export SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL="${SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL:-${SYSTEM_COLLECTIONURI:-}}"
+                      export SYSTEM_STATUS_AZURE_DEVOPS_PROJECT="${SYSTEM_STATUS_AZURE_DEVOPS_PROJECT:-${SYSTEM_TEAMPROJECT:-}}"
+                      export SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS="${SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS:-5}"
+                      export SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION="${SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION:-7.1}"
+                      export SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS="${SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS:-}"
+                      export SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL="${SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL:-}"
+                      : "${SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL:?Set SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL or run from Azure Pipelines with SYSTEM_COLLECTIONURI.}"
+                      : "${SYSTEM_STATUS_AZURE_DEVOPS_PROJECT:?Set SYSTEM_STATUS_AZURE_DEVOPS_PROJECT or run from Azure Pipelines with SYSTEM_TEAMPROJECT.}"
+                      if [ "${SYSTEM_STATUS_AZURE_DEVOPS_PAT:-}" = '$(SYSTEM-STATUS-AZURE-DEVOPS-PAT)' ]; then
+                        export SYSTEM_STATUS_AZURE_DEVOPS_PAT=""
+                      fi
+                      if [ -z "${SYSTEM_STATUS_AZURE_DEVOPS_PAT:-}" ] && [ -z "${SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL}" ]; then
+                        echo "Set SYSTEM-STATUS-AZURE-DEVOPS-PAT or SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL." >&2
+                        exit 1
+                      fi
                       echo "Control-plane UI auth pre-render: UI_AUTH_PROVIDER=${UI_AUTH_PROVIDER}" >&2
                       case "${UI_AUTH_PROVIDER}" in
                         oidc)
@@ -401,6 +416,7 @@ stages:
                     QUIVER_API_KEY: $(QUIVER-API-KEY)
                     SCHWAB_CLIENT_ID: $(SCHWAB-CLIENT-ID)
                     SCHWAB_CLIENT_SECRET: $(SCHWAB-CLIENT-SECRET)
+                    SYSTEM_STATUS_AZURE_DEVOPS_PAT: $(SYSTEM-STATUS-AZURE-DEVOPS-PAT)
 
                 - script: |
                     set -euo pipefail

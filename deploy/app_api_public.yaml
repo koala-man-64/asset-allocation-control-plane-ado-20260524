@@ -61,6 +61,8 @@ properties:
       value: "${GMAIL_APP_PASSWORD}"
     - name: ai-relay-api-key
       value: "${AI_RELAY_API_KEY}"
+    - name: system-status-azure-devops-pat
+      value: "${SYSTEM_STATUS_AZURE_DEVOPS_PAT}"
   template:
     serviceAccountName: ${SERVICE_ACCOUNT_NAME}
     containers:
@@ -316,6 +318,18 @@ properties:
         value: "${SYSTEM_HEALTH_ARM_TIMEOUT_SECONDS}"
       - name: SYSTEM_HEALTH_ARM_CONTAINERAPPS
         value: "asset-allocation-api,asset-allocation-ui"
+      - name: SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL
+        value: "${SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL}"
+      - name: SYSTEM_STATUS_AZURE_DEVOPS_PROJECT
+        value: "${SYSTEM_STATUS_AZURE_DEVOPS_PROJECT}"
+      - name: SYSTEM_STATUS_AZURE_DEVOPS_PAT
+        secretRef: system-status-azure-devops-pat
+      - name: SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS
+        value: "${SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS}"
+      - name: SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION
+        value: "${SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION}"
+      - name: SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS
+        value: "${SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS}"
       - name: BACKTEST_ACA_JOB_NAME
         value: "backtests-job"
       - name: REGIME_ACA_JOB_NAME

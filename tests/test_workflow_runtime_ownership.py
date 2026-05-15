@@ -293,6 +293,30 @@ def test_deploy_workflow_includes_ai_relay_runtime_env_and_smoke_checks() -> Non
     assert "name: AI_RELAY_API_KEY" in text
 
 
+def test_deploy_workflow_includes_system_status_azure_devops_runtime_env_and_secret() -> None:
+    root = repo_root()
+    for manifest_name in ("app_api.yaml", "app_api_public.yaml"):
+        manifest = yaml.safe_load((root / "deploy" / manifest_name).read_text(encoding="utf-8"))
+        secrets = manifest["properties"]["configuration"]["secrets"]
+        secret_names = {entry["name"] for entry in secrets}
+        assert "system-status-azure-devops-pat" in secret_names
+
+        env_entries = manifest["properties"]["template"]["containers"][0]["env"]
+        env_by_name = {entry["name"]: entry for entry in env_entries}
+        assert env_by_name["SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL"]["value"] == "${SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL}"
+        assert env_by_name["SYSTEM_STATUS_AZURE_DEVOPS_PROJECT"]["value"] == "${SYSTEM_STATUS_AZURE_DEVOPS_PROJECT}"
+        assert env_by_name["SYSTEM_STATUS_AZURE_DEVOPS_PAT"]["secretRef"] == "system-status-azure-devops-pat"
+        assert env_by_name["SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS"]["value"] == "${SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS}"
+        assert env_by_name["SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION"]["value"] == "${SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION}"
+        assert env_by_name["SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS"]["value"] == "${SYSTEM_STATUS_AZURE_DEVOPS_PIPELINE_IDS}"
+
+    deploy_text = (root / "azure-pipelines" / "deploy-prod.yml").read_text(encoding="utf-8")
+    assert 'export SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL="${SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL:-${SYSTEM_COLLECTIONURI:-}}"' in deploy_text
+    assert 'SYSTEM_STATUS_AZURE_DEVOPS_PAT: $(SYSTEM-STATUS-AZURE-DEVOPS-PAT)' in deploy_text
+    assert 'export SYSTEM_STATUS_AZURE_DEVOPS_PAT=""' in deploy_text
+    assert "Set SYSTEM-STATUS-AZURE-DEVOPS-PAT or SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL." in deploy_text
+
+
 def test_deploy_workflow_includes_alpaca_runtime_env_and_secrets() -> None:
     text = (repo_root() / "deploy" / "app_api.yaml").read_text(encoding="utf-8")
     for name in (

@@ -59,6 +59,7 @@ _SECRET_KEY_VAULT_URL_ENV_BY_NAME = {
     "schwab-client-id": "SCHWAB_CLIENT_ID_KEY_VAULT_URL",
     "schwab-client-secret": "SCHWAB_CLIENT_SECRET_KEY_VAULT_URL",
     "ai-relay-api-key": "AI_RELAY_API_KEY_KEY_VAULT_URL",
+    "system-status-azure-devops-pat": "SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL",
     "notifications-acs-connection-string": "NOTIFICATIONS_ACS_CONNECTION_STRING_KEY_VAULT_URL",
 }
 
