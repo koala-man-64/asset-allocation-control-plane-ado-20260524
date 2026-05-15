@@ -1,10 +1,13 @@
 ﻿from __future__ import annotations
 
+import logging
+
 import pytest
 
 from api.service.app import create_app
 from api.service.auth import AuthContext
 from api.service.schwab_gateway import SchwabGatewaySessionExpiredError
+from schwab.errors import SchwabAuthError
 from tests.api._auth import install_auth_stub
 from tests.api._client import get_test_client
 
@@ -104,6 +107,76 @@ async def test_schwab_callback_route_returns_browser_failure_without_code(monkey
     assert "Schwab Connection Failed" in response.text
     assert "opaque" not in response.text
     assert "no-store" in response.headers["cache-control"]
+
+
+@pytest.mark.asyncio
+async def test_schwab_callback_route_logs_redacted_provider_auth_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _configure_oidc(monkeypatch)
+
+    app = create_app()
+
+    def _auth_failure(**_kwargs):
+        raise SchwabAuthError("Schwab auth failed.", status_code=401, detail="invalid_grant")
+
+    app.state.schwab_gateway.complete_connect_from_callback = _auth_failure  # type: ignore[method-assign]
+
+    with caplog.at_level(logging.WARNING, logger="asset-allocation.api.schwab"):
+        async with get_test_client(app) as client:
+            response = await client.get(
+                "/api/providers/schwab/connect/callback",
+                params={"code": "auth-code-123", "state": "opaque", "session": "session-1"},
+            )
+
+    assert response.status_code == 400
+    assert "Schwab Connection Failed" in response.text
+    assert "auth-code-123" not in response.text
+    assert "opaque" not in response.text
+    assert "session-1" not in response.text
+
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "provider_status=401" in messages
+    assert "provider_detail=invalid_grant" in messages
+    assert "auth-code-123" not in messages
+    assert "opaque" not in messages
+    assert "session-1" not in messages
+
+
+@pytest.mark.asyncio
+async def test_schwab_callback_route_redacts_sensitive_provider_auth_detail(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _configure_oidc(monkeypatch)
+
+    app = create_app()
+
+    def _auth_failure(**_kwargs):
+        raise SchwabAuthError(
+            "Schwab auth failed.",
+            status_code=401,
+            detail="invalid_grant access_token=secret refresh_token=secret",
+        )
+
+    app.state.schwab_gateway.complete_connect_from_callback = _auth_failure  # type: ignore[method-assign]
+
+    with caplog.at_level(logging.WARNING, logger="asset-allocation.api.schwab"):
+        async with get_test_client(app) as client:
+            response = await client.get(
+                "/api/providers/schwab/connect/callback",
+                params={"code": "auth-code-123", "session": "session-1"},
+            )
+
+    assert response.status_code == 400
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "provider_status=401" in messages
+    assert "provider_detail=[REDACTED]" in messages
+    assert "access_token=secret" not in messages
+    assert "refresh_token=secret" not in messages
+    assert "auth-code-123" not in messages
+    assert "session-1" not in messages
 
 
 @pytest.mark.asyncio

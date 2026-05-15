@@ -31,6 +31,17 @@ from schwab.errors import (
 logger = logging.getLogger("asset-allocation.api.schwab")
 router = APIRouter()
 
+_SENSITIVE_PROVIDER_LOG_MARKERS = (
+    "access_token",
+    "authorization",
+    "bearer ",
+    "client_secret",
+    "code=",
+    "id_token",
+    "refresh_token",
+    "session=",
+)
+
 
 class SchwabConnectCompleteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -79,6 +90,37 @@ def _handle_schwab_error(exc: Exception) -> None:
     if isinstance(exc, ValueError):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     raise HTTPException(status_code=500, detail=f"Unexpected error: {type(exc).__name__}: {exc}") from exc
+
+
+def _sanitize_provider_log_detail(detail: str | None) -> str:
+    if not detail:
+        return "-"
+    detail = detail.strip()
+    if not detail:
+        return "-"
+    lowered = detail.lower()
+    if any(marker in lowered for marker in _SENSITIVE_PROVIDER_LOG_MARKERS):
+        return "[REDACTED]"
+    return detail[:300]
+
+
+def _log_schwab_callback_failure(exc: Exception, *, has_state: bool) -> None:
+    if isinstance(exc, SchwabAuthError):
+        provider_status = exc.status_code if exc.status_code is not None else "-"
+        logger.warning(
+            "schwab_oauth_callback_failed: error_type=%s has_state=%s provider_status=%s provider_detail=%s",
+            type(exc).__name__,
+            has_state,
+            provider_status,
+            _sanitize_provider_log_detail(exc.detail),
+        )
+        return
+    logger.warning(
+        "schwab_oauth_callback_failed: error_type=%s has_state=%s",
+        type(exc).__name__,
+        has_state,
+        exc_info=True,
+    )
 
 
 def _require_provider_callback_url(request: Request) -> str:
@@ -152,12 +194,7 @@ def schwab_connect_callback(
     try:
         result = gateway.complete_connect_from_callback(code=code, state=state)
     except Exception as exc:
-        logger.warning(
-            "schwab_oauth_callback_failed: error_type=%s has_state=%s",
-            type(exc).__name__,
-            bool(state),
-            exc_info=True,
-        )
+        _log_schwab_callback_failure(exc, has_state=bool(state))
         return broker_oauth_callback_page(
             title="Schwab Connection Failed",
             message="The Schwab authorization could not be completed. Return to Account Operations and start a new connection.",
