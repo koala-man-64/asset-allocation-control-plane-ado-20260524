@@ -5,6 +5,7 @@ param(
     [string]$FeedName = "asset-allocation-packages",
     [string]$KeyVaultName = "kv-aa-prod-rdprokes",
     [string]$KeyVaultBootstrapSecretName = "bootstrap-placeholder",
+    [string]$SystemStatusAzureDevOpsPatSecretName = "SYSTEM-STATUS-AZURE-DEVOPS-PAT",
     [string]$BootstrapScriptPath = (Join-Path $PSScriptRoot "bootstrap-project.ps1"),
     [switch]$ProvisionAzureResources,
     [switch]$CreatePipelines,
@@ -683,6 +684,34 @@ function Get-EnvValue {
     return Normalize-EnvValue -Value $Map[$Name]
 }
 
+function Get-KeyVaultSecretUrl {
+    param([string]$VaultName, [string]$SecretName)
+    $vault = $VaultName.Trim()
+    $secret = $SecretName.Trim()
+    if ([string]::IsNullOrWhiteSpace($vault) -or [string]::IsNullOrWhiteSpace($secret)) { return "" }
+    return "https://$vault.vault.azure.net/secrets/$secret"
+}
+
+function Set-DefaultEnvValue {
+    param([hashtable]$Map, [string]$Name, [string]$Value)
+    if ([string]::IsNullOrWhiteSpace((Get-EnvValue -Map $Map -Name $Name)) -and -not [string]::IsNullOrWhiteSpace($Value)) {
+        $Map[$Name] = $Value
+    }
+}
+
+function Set-SystemStatusAzureDevOpsDefaults {
+    param([hashtable]$EnvMap)
+
+    Set-DefaultEnvValue -Map $EnvMap -Name "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL" -Value $OrganizationUrl.TrimEnd("/")
+    Set-DefaultEnvValue -Map $EnvMap -Name "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT" -Value $Project
+    Set-DefaultEnvValue -Map $EnvMap -Name "SYSTEM_STATUS_AZURE_DEVOPS_TIMEOUT_SECONDS" -Value "5"
+    Set-DefaultEnvValue -Map $EnvMap -Name "SYSTEM_STATUS_AZURE_DEVOPS_API_VERSION" -Value "7.1"
+    Set-DefaultEnvValue `
+        -Map $EnvMap `
+        -Name "SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL" `
+        -Value (Get-KeyVaultSecretUrl -VaultName $KeyVaultName -SecretName $SystemStatusAzureDevOpsPatSecretName)
+}
+
 function Assert-UiAuthConfiguration {
     param([hashtable]$EnvMap, [string]$SourceName)
 
@@ -768,6 +797,9 @@ function Sync-EnvFilesToAzureDevOps {
         $envPath = Get-FirstExistingEnvPath -RepoSpec $repoSpec
         $envMap = Parse-EnvFile -Path $envPath
         $contractMap = Load-EnvContract -Repo $repoSpec.Repo
+        if ($repoSpec.Repo -eq "asset-allocation-control-plane") {
+            Set-SystemStatusAzureDevOpsDefaults -EnvMap $envMap
+        }
         $undocumented = @($envMap.Keys | Where-Object { -not $contractMap.ContainsKey($_) } | Sort-Object -Unique)
         if ($undocumented.Count -gt 0) {
             $message = "{0} contains undocumented keys: {1}" -f $envPath, ($undocumented -join ", ")

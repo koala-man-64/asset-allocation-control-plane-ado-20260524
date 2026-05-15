@@ -54,6 +54,18 @@ def test_finalize_cutover_is_azure_devops_and_key_vault_oriented() -> None:
     assert "npm.pkg.github.com" not in text
 
 
+def test_finalize_cutover_defaults_system_status_key_vault_config_for_control_plane() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    assert 'SystemStatusAzureDevOpsPatSecretName = "SYSTEM-STATUS-AZURE-DEVOPS-PAT"' in text
+    assert "Set-SystemStatusAzureDevOpsDefaults -EnvMap $envMap" in text
+    assert 'if ($repoSpec.Repo -eq "asset-allocation-control-plane")' in text
+    assert "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL" in text
+    assert "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT" in text
+    assert "SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL" in text
+    assert "https://$vault.vault.azure.net/secrets/$secret" in text
+
+
 def test_finalize_cutover_normalizes_control_plane_ui_auth_before_sync() -> None:
     text = SCRIPT.read_text(encoding="utf-8")
 

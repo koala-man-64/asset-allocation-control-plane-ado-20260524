@@ -1209,6 +1209,17 @@ def test_azure_devops_sync_script_normalizes_cookie_and_rejects_password_modes()
     assert "requires API_AUTH_SESSION_MODE=cookie" not in text
 
 
+def test_azure_devops_sync_script_defaults_system_status_key_vault_config() -> None:
+    text = (repo_root() / "scripts" / "sync-all-to-azure-devops.ps1").read_text(encoding="utf-8")
+
+    assert 'SystemStatusAzureDevOpsPatSecretName = "SYSTEM-STATUS-AZURE-DEVOPS-PAT"' in text
+    assert "Set-SystemStatusAzureDevOpsDefaults -EnvMap $envMap" in text
+    assert "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL" in text
+    assert "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT" in text
+    assert "SYSTEM_STATUS_AZURE_DEVOPS_PAT_KEY_VAULT_URL" in text
+    assert "https://$vault.vault.azure.net/secrets/$secret" in text
+
+
 def test_sync_script_rejects_legacy_cookie_password_keys(tmp_path: Path) -> None:
     temp_repo = tmp_path / "repo"
     (temp_repo / "scripts").mkdir(parents=True)
