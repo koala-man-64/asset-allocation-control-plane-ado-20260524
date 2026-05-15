@@ -519,49 +519,29 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
 
     now = datetime(2026, 5, 12, 5, 0, tzinfo=timezone.utc)
     jobs_url = "https://management.azure.com/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs"
-    economic_job_id = (
-        "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/"
-        "bronze-economic-catalyst-job"
-    )
-    quiver_job_id = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/bronze-quiver-job"
-    economic_job_url = f"https://management.azure.com{economic_job_id}"
-    quiver_job_url = f"https://management.azure.com{quiver_job_id}"
-    responses: Dict[str, Dict[str, Any]] = {
-        economic_job_url: {
-            "id": economic_job_id,
+    catalog_job_names = list(system_health.CATALOG_BACKED_STATUS_VIEW_JOB_NAMES)
+    responses: Dict[str, Dict[str, Any]] = {}
+    for job_name in catalog_job_names:
+        job_id = f"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/{job_name}"
+        job_url = f"https://management.azure.com{job_id}"
+        status = "Failed" if job_name == "bronze-quiver-job" else "Succeeded"
+        responses[job_url] = {
+            "id": job_id,
             "properties": {"provisioningState": "Succeeded", "runningState": "Ready"},
-        },
-        f"{economic_job_url}/executions": {
+        }
+        responses[f"{job_url}/executions"] = {
             "value": [
                 {
-                    "name": "bronze-economic-catalyst-job-58oh0u9",
-                    "id": f"{economic_job_id}/executions/bronze-economic-catalyst-job-58oh0u9",
+                    "name": f"{job_name}-exec",
+                    "id": f"{job_id}/executions/{job_name}-exec",
                     "properties": {
-                        "status": "Succeeded",
-                        "startTime": "2026-05-12T04:59:52Z",
-                        "endTime": "2026-05-12T05:00:36Z",
-                    },
-                }
-            ]
-        },
-        quiver_job_url: {
-            "id": quiver_job_id,
-            "properties": {"provisioningState": "Succeeded", "runningState": "Ready"},
-        },
-        f"{quiver_job_url}/executions": {
-            "value": [
-                {
-                    "name": "bronze-quiver-job-z6bbas6",
-                    "id": f"{quiver_job_id}/executions/bronze-quiver-job-z6bbas6",
-                    "properties": {
-                        "status": "Failed",
+                        "status": status,
                         "startTime": "2026-05-12T05:00:00Z",
                         "endTime": "2026-05-12T05:01:12Z",
                     },
                 }
             ]
-        },
-    }
+        }
 
     class FakeAzureArmClient:
         def __init__(self, cfg: Any) -> None:
@@ -600,12 +580,8 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
         payload = system_health.collect_system_health_snapshot(now=now, include_resource_ids=False)
 
     job_names = {run["jobName"] for run in payload["recentJobs"]}
-    assert "bronze-economic-catalyst-job" in job_names
-    assert "bronze-quiver-job" in job_names
-    assert {resource["name"] for resource in payload["resources"]} >= {
-        "bronze-economic-catalyst-job",
-        "bronze-quiver-job",
-    }
+    assert set(catalog_job_names).issubset(job_names)
+    assert {resource["name"] for resource in payload["resources"]} >= set(catalog_job_names)
     assert any(
         "Azure Container App Job discovery failed" in record.message
         and "status=400" in record.message

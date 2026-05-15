@@ -4,7 +4,7 @@ import pytest
 
 from api.endpoints import system
 from api.service.app import create_app
-from monitoring.control_plane import ResourceHealthItem
+from monitoring.control_plane import CATALOG_BACKED_STATUS_VIEW_JOB_NAMES, ResourceHealthItem
 from tests.api._client import get_test_client
 
 
@@ -534,51 +534,35 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
             return None
 
     captured: dict[str, object] = {}
+    catalog_job_names = list(CATALOG_BACKED_STATUS_VIEW_JOB_NAMES)
 
     def _collect_jobs_and_executions(arm, **kwargs):
         captured["job_names"] = kwargs["job_names"]
         return (
             [
                 ResourceHealthItem(
-                    name="bronze-economic-catalyst-job",
+                    name=job_name,
                     resource_type="Microsoft.App/jobs",
                     status="healthy",
                     last_checked="2026-05-12T05:00:00+00:00",
                     details="provisioningState=Succeeded, runningState=Ready",
                     running_state="Ready",
                     last_modified_at="2026-05-12T04:59:00+00:00",
-                ),
-                ResourceHealthItem(
-                    name="bronze-quiver-job",
-                    resource_type="Microsoft.App/jobs",
-                    status="healthy",
-                    last_checked="2026-05-12T05:00:00+00:00",
-                    details="provisioningState=Succeeded, runningState=Ready",
-                    running_state="Ready",
-                    last_modified_at="2026-05-12T04:59:00+00:00",
-                ),
+                )
+                for job_name in catalog_job_names
             ],
             [
                 {
-                    "jobName": "bronze-economic-catalyst-job",
+                    "jobName": job_name,
                     "jobType": "data-ingest",
-                    "status": "success",
-                    "statusCode": "Succeeded",
-                    "executionName": "bronze-economic-catalyst-job-58oh0u9",
-                    "startTime": "2026-05-12T04:59:52+00:00",
-                    "duration": 44,
-                    "triggeredBy": "azure",
-                },
-                {
-                    "jobName": "bronze-quiver-job",
-                    "jobType": "data-ingest",
-                    "status": "failed",
-                    "statusCode": "Failed",
-                    "executionName": "bronze-quiver-job-z6bbas6",
+                    "status": "failed" if job_name == "bronze-quiver-job" else "success",
+                    "statusCode": "Failed" if job_name == "bronze-quiver-job" else "Succeeded",
+                    "executionName": f"{job_name}-exec",
                     "startTime": "2026-05-12T05:00:00+00:00",
                     "duration": 72,
                     "triggeredBy": "azure",
-                },
+                }
+                for job_name in catalog_job_names
             ],
         )
 
@@ -591,13 +575,14 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
 
     assert response.status_code == 200
     payload = response.json()
-    assert "bronze-economic-catalyst-job" in captured["job_names"]
-    assert "bronze-quiver-job" in captured["job_names"]
-    assert {resource["name"] for resource in payload["systemHealth"]["resources"]} >= {
-        "bronze-economic-catalyst-job",
-        "bronze-quiver-job",
-    }
+    assert set(catalog_job_names).issubset(set(captured["job_names"]))
+    assert {resource["name"] for resource in payload["systemHealth"]["resources"]} >= set(catalog_job_names)
     run_statuses = {run["jobName"]: run["status"] for run in payload["systemHealth"]["recentJobs"]}
+    assert set(catalog_job_names).issubset(set(run_statuses))
+    assert run_statuses["silver-economic-catalyst-job"] == "success"
+    assert run_statuses["gold-economic-catalyst-job"] == "success"
+    assert run_statuses["silver-quiver-data-job"] == "success"
+    assert run_statuses["gold-quiver-data-job"] == "success"
     assert run_statuses["bronze-economic-catalyst-job"] == "success"
     assert run_statuses["bronze-quiver-job"] == "failed"
 

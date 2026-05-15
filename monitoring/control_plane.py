@@ -13,7 +13,11 @@ logger = logging.getLogger("asset_allocation.monitoring.control_plane")
 
 CATALOG_BACKED_STATUS_VIEW_JOB_NAMES = (
     "bronze-economic-catalyst-job",
+    "silver-economic-catalyst-job",
+    "gold-economic-catalyst-job",
     "bronze-quiver-job",
+    "silver-quiver-data-job",
+    "gold-quiver-data-job",
 )
 
 _ACTIVE_EXECUTION_STATUS_TOKENS = frozenset(
