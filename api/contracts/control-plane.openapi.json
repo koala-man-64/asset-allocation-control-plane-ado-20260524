@@ -7659,6 +7659,12 @@
             ],
             "title": "Atrcolumn"
           },
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
           "id": {
             "maxLength": 128,
             "minLength": 1,
@@ -7755,6 +7761,25 @@
               }
             ],
             "title": "Value"
+          },
+          "visualKey": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stop_loss_fixed",
+                  "take_profit_fixed",
+                  "trailing_stop_pct",
+                  "trailing_stop_atr",
+                  "time_stop",
+                  "rank_decay"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visualkey"
           }
         },
         "required": [
@@ -16320,7 +16345,7 @@
             "type": "array"
           },
           "snapshot": {
-            "$ref": "#/components/schemas/PortfolioSnapshot"
+            "$ref": "#/components/schemas/PortfolioSnapshot-Input"
           }
         },
         "required": [
@@ -16926,7 +16951,112 @@
         "title": "PortfolioSleeveAllocation",
         "type": "object"
       },
-      "PortfolioSnapshot": {
+      "PortfolioSnapshot-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Accountid",
+            "type": "string"
+          },
+          "accountName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Accountname",
+            "type": "string"
+          },
+          "activeAssignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioAssignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asOf": {
+            "format": "date",
+            "title": "Asof",
+            "type": "string"
+          },
+          "cash": {
+            "title": "Cash",
+            "type": "number"
+          },
+          "currentDrawdown": {
+            "title": "Currentdrawdown",
+            "type": "number"
+          },
+          "freshness": {
+            "items": {
+              "$ref": "#/components/schemas/FreshnessStatus"
+            },
+            "title": "Freshness",
+            "type": "array"
+          },
+          "grossExposure": {
+            "title": "Grossexposure",
+            "type": "number"
+          },
+          "maxDrawdown": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxdrawdown"
+          },
+          "nav": {
+            "title": "Nav",
+            "type": "number"
+          },
+          "netExposure": {
+            "title": "Netexposure",
+            "type": "number"
+          },
+          "openAlertCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Openalertcount",
+            "type": "integer"
+          },
+          "sinceInceptionPnl": {
+            "title": "Sinceinceptionpnl",
+            "type": "number"
+          },
+          "sinceInceptionReturn": {
+            "title": "Sinceinceptionreturn",
+            "type": "number"
+          },
+          "slices": {
+            "items": {
+              "$ref": "#/components/schemas/StrategySliceAttribution"
+            },
+            "title": "Slices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accountId",
+          "accountName",
+          "asOf",
+          "nav",
+          "cash",
+          "grossExposure",
+          "netExposure",
+          "sinceInceptionPnl",
+          "sinceInceptionReturn",
+          "currentDrawdown"
+        ],
+        "title": "PortfolioSnapshot",
+        "type": "object"
+      },
+      "PortfolioSnapshot-Output": {
         "additionalProperties": false,
         "properties": {
           "accountId": {
@@ -19016,12 +19146,211 @@
         "title": "RefreshBrokerAccountRequest",
         "type": "object"
       },
+      "RegimeActivationDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "activeRegimes": {
+            "items": {
+              "enum": [
+                "trending_up",
+                "trending_down",
+                "mean_reverting",
+                "low_volatility",
+                "high_volatility",
+                "liquidity_stress",
+                "macro_alignment",
+                "unclassified"
+              ],
+              "type": "string"
+            },
+            "title": "Activeregimes",
+            "type": "array"
+          },
+          "asOfDate": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asofdate"
+          },
+          "effectiveFromDate": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectivefromdate"
+          },
+          "haltFlag": {
+            "default": false,
+            "title": "Haltflag",
+            "type": "boolean"
+          },
+          "haltReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Haltreason"
+          },
+          "inactiveAction": {
+            "anyOf": [
+              {
+                "const": "target_zero",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactiveaction"
+          },
+          "modelName": {
+            "default": "default-regime",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Modelname",
+            "type": "string"
+          },
+          "modelVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelversion"
+          },
+          "reasonCode": {
+            "enum": [
+              "observe_only",
+              "allowed_regime",
+              "model_halt",
+              "unclassified",
+              "blocked_regime",
+              "not_allowed_regime",
+              "missing_regime_snapshot",
+              "missing_active_regimes"
+            ],
+            "title": "Reasoncode",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "inactive",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "targetWeightMultiplier": {
+            "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Targetweightmultiplier",
+            "type": "number"
+          }
+        },
+        "required": [
+          "state",
+          "reasonCode"
+        ],
+        "title": "RegimeActivationDecision",
+        "type": "object"
+      },
+      "RegimeActivationPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedRegimes": {
+            "items": {
+              "enum": [
+                "trending_up",
+                "trending_down",
+                "mean_reverting",
+                "low_volatility",
+                "high_volatility",
+                "liquidity_stress",
+                "macro_alignment",
+                "unclassified"
+              ],
+              "type": "string"
+            },
+            "title": "Allowedregimes",
+            "type": "array"
+          },
+          "blockWhenUnclassified": {
+            "default": true,
+            "title": "Blockwhenunclassified",
+            "type": "boolean"
+          },
+          "blockedRegimes": {
+            "items": {
+              "enum": [
+                "trending_up",
+                "trending_down",
+                "mean_reverting",
+                "low_volatility",
+                "high_volatility",
+                "liquidity_stress",
+                "macro_alignment",
+                "unclassified"
+              ],
+              "type": "string"
+            },
+            "title": "Blockedregimes",
+            "type": "array"
+          },
+          "honorModelHalt": {
+            "default": true,
+            "title": "Honormodelhalt",
+            "type": "boolean"
+          },
+          "inactiveAction": {
+            "const": "target_zero",
+            "default": "target_zero",
+            "title": "Inactiveaction",
+            "type": "string"
+          }
+        },
+        "title": "RegimeActivationPolicy",
+        "type": "object"
+      },
       "RegimePolicy": {
         "additionalProperties": false,
         "properties": {
+          "activation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeActivationPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mode": {
-            "const": "observe_only",
             "default": "observe_only",
+            "enum": [
+              "observe_only",
+              "activation_gate"
+            ],
             "title": "Mode",
             "type": "string"
           },
@@ -23138,6 +23467,16 @@
             "default": 0.0,
             "title": "Pnlcontribution",
             "type": "number"
+          },
+          "regimeActivation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeActivationDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "returnContribution": {
             "default": 0.0,
@@ -40326,7 +40665,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PortfolioSnapshot"
+                  "$ref": "#/components/schemas/PortfolioSnapshot-Output"
                 }
               }
             },

@@ -168,7 +168,7 @@ Unexpected keys are rejected. The backend model uses `extra="forbid"` for both `
 | `holdingPeriod` | integer | Planned holding horizon in bars or days. Must be `>= 1`. Default is `21`. |
 | `costModel` | string | Cost-model identifier used by strategy or simulation logic. Default is `default`. |
 | `intrabarConflictPolicy` | enum | Same-bar tie-break policy when multiple exit rules trigger. Supported values are `stop_first`, `take_profit_first`, and `priority_order`. Default is `stop_first`. |
-| `exits` | array of `ExitRule` | Ordered list of exit rules. Duplicate rule IDs are rejected. When `priority` is omitted, the backend normalizes it to the rule's array index. |
+| `exits` | array of `ExitRule` | Ordered list of exit rules. Duplicate rule IDs are rejected. When `priority` is omitted, the backend normalizes it to the rule's array index. Rule-level `description` and `visualKey` fields are persisted in the JSON payload as display metadata and are not read by the evaluator. |
 
 ### Universe Config Storage
 
@@ -218,8 +218,9 @@ Milestone 1 keeps exit handling constrained to full position exits. The UI refle
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | string | Required rule identifier, unique within the strategy. This ID is emitted in exit decisions and trade metadata. |
-| `enabled` | boolean | When `false`, the evaluator skips the rule entirely. Default is `true`. |
-| `type` | enum | Rule type. Supported values are `stop_loss_fixed`, `take_profit_fixed`, `trailing_stop_pct`, `trailing_stop_atr`, and `time_stop`. |
+| `type` | enum | Rule type. Supported values are `stop_loss_fixed`, `take_profit_fixed`, `trailing_stop_pct`, `trailing_stop_atr`, `time_stop`, and `rank_decay`. |
+| `description` | string | Operator-facing display description. Default is `""`; max length is `2048`. The evaluator ignores this field. |
+| `visualKey` | enum or null | UI template key used to render an inline mini-diagram. Supported values match the six rule types. When omitted, contracts default it to `type`; `null` is accepted for consumers that want to resolve the type default locally. The evaluator ignores this field. |
 | `scope` | enum | Exit scope. The only supported value is `position`. Default is `position`. |
 | `priceField` | enum or null | Price observed on the bar to check whether the rule triggered. Supported values are `open`, `high`, `low`, and `close`. Type-specific defaults apply when omitted. |
 | `value` | number or null | Rule threshold. For fixed and trailing-percent exits it is a percentage-like decimal, for ATR trailing stops it is an ATR multiple, and for `time_stop` it is a bar count. Must be `> 0`; `time_stop` requires an integer value. |
@@ -228,6 +229,7 @@ Milestone 1 keeps exit handling constrained to full position exits. The UI refle
 | `action` | enum | Exit action. The only supported value is `exit_full`. Default is `exit_full`. |
 | `minHoldBars` | integer | Minimum `bars_held` before the rule is eligible to fire. Must be `>= 0`. Default is `0`. |
 | `reference` | enum or null | Trigger anchor for price-based rules. Supported values are `entry_price` and `highest_since_entry`. Type-specific defaults apply; `time_stop` rejects `reference`. |
+| `rankThreshold` | integer or null | Required only by `rank_decay`. The evaluator exits when the position rank falls below this retained-rank cutoff. |
 
 ### Exit Rule Types And Trigger Semantics
 
@@ -238,6 +240,7 @@ Milestone 1 keeps exit handling constrained to full position exits. The UI refle
 | `trailing_stop_pct` | `(highest_since_entry or entry_price) * (1 - value)` | `id`, `type`, `value` | Defaults `reference` to `highest_since_entry` and `priceField` to `low`. Rejects `atrColumn`. | Computed trigger price. |
 | `trailing_stop_atr` | `(highest_since_entry or entry_price) - (value * bar.features[atrColumn])` | `id`, `type`, `value`, `atrColumn` | Defaults `reference` to `highest_since_entry` and `priceField` to `low`. If the ATR feature is missing on the bar, the rule does not fire. | Computed trigger price. |
 | `time_stop` | Fires once `bars_held >= value` | `id`, `type`, integer `value` | Forces `priceField` to `close`. Rejects `reference` and `atrColumn`. | Current bar `close` price. |
+| `rank_decay` | Fires when the current rank falls below `rankThreshold` | `id`, `type`, `rankThreshold` | Rejects `value`, `reference`, `atrColumn`, and `priceField`. | Current bar `close` price when available. |
 
 ### Intrabar Conflict Policies
 
@@ -253,7 +256,8 @@ The evaluator sorts triggered candidates by `(priority, ordinal)` before applyin
 
 - The evaluator advances position state before testing exit rules. That means `bars_held` is incremented for the current bar first, and trailing-stop anchors such as `highest_since_entry` include the current bar's prices before trigger evaluation.
 - A price-threshold rule checks the selected `priceField` against the trigger, but the emitted `exit_price` is the computed trigger price rather than the observed intrabar print.
-- Disabled rules and rules blocked by `minHoldBars` are skipped.
+- Rule-level `description` and `visualKey` are persisted for the editor and dossier only. They are not copied into exit decisions, do not change trigger ordering, and do not affect trigger prices.
+- Rules blocked by `minHoldBars` are skipped.
 - When more than one rule triggers on a bar, the evaluation records an intrabar conflict and returns a single chosen exit decision according to `intrabarConflictPolicy`.
 
 ### Editor-Seeded Defaults

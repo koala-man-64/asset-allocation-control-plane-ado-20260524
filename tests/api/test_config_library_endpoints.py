@@ -158,7 +158,13 @@ async def test_list_exit_rule_sets_returns_rule_sets(monkeypatch: pytest.MonkeyP
                 "config": {
                     "intrabarConflictPolicy": "stop_first",
                     "exits": [
-                        {"id": "stop", "type": "stop_loss_fixed", "value": 0.08},
+                        {
+                            "id": "stop",
+                            "type": "stop_loss_fixed",
+                            "description": "Limit single-name downside when price breaches the fixed stop.",
+                            "visualKey": "stop_loss_fixed",
+                            "value": 0.08,
+                        },
                     ],
                 },
             }
@@ -186,11 +192,141 @@ async def test_list_exit_rule_sets_returns_rule_sets(monkeypatch: pytest.MonkeyP
             "config": {
                 "intrabarConflictPolicy": "stop_first",
                 "exits": [
-                    {"id": "stop", "type": "stop_loss_fixed", "value": 0.08},
+                    {
+                        "id": "stop",
+                        "type": "stop_loss_fixed",
+                        "description": "Limit single-name downside when price breaches the fixed stop.",
+                        "visualKey": "stop_loss_fixed",
+                        "value": 0.08,
+                    },
                 ],
             },
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_save_exit_rule_set_persists_display_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    captured: dict[str, object] = {}
+
+    def fake_save(self, family_key, *, name, config, description="", **metadata):  # type: ignore[no-untyped-def]
+        captured.update({"family": family_key, "name": name, "config": config, "description": description})
+        return {"name": name, "version": 4, "description": description, "config": config}
+
+    monkeypatch.setattr(ConfigLibraryRepository, "save_config", fake_save)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/exit-rule-sets/",
+            json={
+                "name": "standard-exits",
+                "description": "Reusable default exits",
+                "config": {
+                    "intrabarConflictPolicy": "priority_order",
+                    "exits": [
+                        {
+                            "id": "trail-10",
+                            "type": "trailing_stop_pct",
+                            "description": "Trail below the high-water mark to limit giveback.",
+                            "visualKey": "trailing_stop_pct",
+                            "value": 0.10,
+                        },
+                        {"id": "rank-decay-40", "type": "rank_decay", "rankThreshold": 40},
+                    ],
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["version"] == 4
+    assert captured["family"] == "exitRuleSet"
+    assert captured["description"] == "Reusable default exits"
+    assert captured["config"] == {
+        "intrabarConflictPolicy": "priority_order",
+        "exits": [
+            {
+                "id": "trail-10",
+                "type": "trailing_stop_pct",
+                "description": "Trail below the high-water mark to limit giveback.",
+                "visualKey": "trailing_stop_pct",
+                "scope": "position",
+                "priceField": "low",
+                "value": 0.10,
+                "atrColumn": None,
+                "priority": 0,
+                "action": "exit_full",
+                "minHoldBars": 0,
+                "reference": "highest_since_entry",
+                "rankThreshold": None,
+            },
+            {
+                "id": "rank-decay-40",
+                "type": "rank_decay",
+                "description": "",
+                "visualKey": "rank_decay",
+                "scope": "position",
+                "priceField": None,
+                "value": None,
+                "atrColumn": None,
+                "priority": 1,
+                "action": "exit_full",
+                "minHoldBars": 0,
+                "reference": None,
+                "rankThreshold": 40,
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_exit_rule_set_detail_returns_display_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    revision = {
+        "name": "standard-exits",
+        "version": 4,
+        "description": "Reusable default exits",
+        "config": {
+            "intrabarConflictPolicy": "priority_order",
+            "exits": [
+                {
+                    "id": "time-stop-10",
+                    "type": "time_stop",
+                    "description": "Release stale capital after the configured holding window.",
+                    "visualKey": "time_stop",
+                    "value": 10,
+                }
+            ],
+        },
+    }
+
+    monkeypatch.setattr(
+        ConfigLibraryRepository,
+        "get_config",
+        lambda self, family_key, name: {
+            "name": name,
+            "description": "Reusable default exits",
+            "version": 4,
+            "archived": False,
+            "usageCount": 2,
+            "ruleCount": 1,
+            "config": revision["config"],
+        },
+    )
+    monkeypatch.setattr(ConfigLibraryRepository, "get_revision", lambda self, family_key, name, version=None: revision)
+    monkeypatch.setattr(ConfigLibraryRepository, "list_revisions", lambda self, family_key, name: [revision])
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/exit-rule-sets/standard-exits/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ruleSet"]["config"]["exits"][0]["description"] == (
+        "Release stale capital after the configured holding window."
+    )
+    assert body["activeRevision"]["config"]["exits"][0]["visualKey"] == "time_stop"
 
 
 @pytest.mark.asyncio

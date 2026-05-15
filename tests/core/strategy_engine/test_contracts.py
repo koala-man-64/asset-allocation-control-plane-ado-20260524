@@ -36,6 +36,8 @@ def test_strategy_config_normalizes_exit_defaults() -> None:
     assert config.exits[0].action == "exit_full"
     assert config.exits[0].reference == "entry_price"
     assert config.exits[0].priceField == "low"
+    assert config.exits[0].description == ""
+    assert config.exits[0].visualKey == "stop_loss_fixed"
 
 
 def test_strategy_config_rejects_duplicate_exit_rule_ids() -> None:

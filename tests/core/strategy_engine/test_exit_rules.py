@@ -44,6 +44,38 @@ def test_stop_loss_fixed_emits_exit_at_trigger_price() -> None:
     assert evaluation.position_state.bars_held == 1
 
 
+def test_exit_rule_evaluator_ignores_display_metadata() -> None:
+    base_payload = {
+        "universe": _sample_universe_payload(),
+        "rebalance": "weekly",
+        "exits": [{"id": "stop-8", "type": "stop_loss_fixed", "value": 0.08}],
+    }
+    metadata_payload = {
+        **base_payload,
+        "exits": [
+            {
+                "id": "stop-8",
+                "type": "stop_loss_fixed",
+                "description": "Limit single-name downside when price breaches the fixed stop.",
+                "visualKey": "stop_loss_fixed",
+                "value": 0.08,
+            }
+        ],
+    }
+    position = PositionState(symbol="AAPL", entry_date="2026-03-01", entry_price=100.0, quantity=10.0)
+    bar = PriceBar(date="2026-03-02", high=101.0, low=90.0, close=95.0)
+    evaluator = ExitRuleEvaluator()
+
+    without_metadata = evaluator.evaluate_bar(StrategyConfig.model_validate(base_payload), position, bar)
+    with_metadata = evaluator.evaluate_bar(StrategyConfig.model_validate(metadata_payload), position, bar)
+
+    assert without_metadata.decision is not None
+    assert with_metadata.decision is not None
+    assert with_metadata.decision.rule_id == without_metadata.decision.rule_id
+    assert with_metadata.decision.exit_reason == without_metadata.decision.exit_reason
+    assert with_metadata.decision.exit_price == without_metadata.decision.exit_price
+
+
 def test_trailing_stop_pct_updates_anchor_before_evaluation() -> None:
     config = StrategyConfig.model_validate(
         {
