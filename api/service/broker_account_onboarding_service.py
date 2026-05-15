@@ -620,11 +620,23 @@ class BrokerAccountOnboardingService:
         blocked: dict[str, str] = {}
 
         if provider == "kalshi":
-            return allowed, {
-                "paper": "Kalshi account operations v1 supports balance visibility only; paper trade execution is not supported.",
-                "sandbox": "Kalshi account operations v1 supports paper and live environments.",
-                "live": "Kalshi account operations v1 does not support trade execution.",
-            }
+            if environment == "paper":
+                allowed.append("paper")
+                blocked["sandbox"] = "Kalshi account operations v1 supports paper and live environments."
+                blocked["live"] = "Live posture requires environment=live."
+            elif environment == "live":
+                blocked["paper"] = "Paper posture requires environment=paper."
+                blocked["sandbox"] = "Kalshi account operations v1 supports paper and live environments."
+                live_reason = self._live_posture_block_reason(
+                    account_id=account_id,
+                    environment=environment,
+                    granted_roles=granted_roles,
+                )
+                if live_reason:
+                    blocked["live"] = live_reason
+                else:
+                    allowed.append("live")
+            return allowed, {posture: reason for posture, reason in blocked.items() if posture not in allowed}
 
         if environment == "paper":
             allowed.append("paper")
@@ -669,28 +681,24 @@ class BrokerAccountOnboardingService:
         posture: Posture,
     ) -> TradeAccountSummary:
         now = utc_now()
-        can_trade = candidate.provider != "kalshi" and posture in {"paper", "sandbox", "live"}
-        kalshi_read_only = candidate.provider == "kalshi"
+        is_kalshi = candidate.provider == "kalshi"
+        can_trade = posture in {"paper", "sandbox", "live"}
         capabilities = TradeCapabilityFlags(
             canReadAccount=True,
-            canReadPositions=not kalshi_read_only,
-            canReadOrders=not kalshi_read_only,
-            canReadHistory=not kalshi_read_only,
-            canPreview=can_trade,
+            canReadPositions=True,
+            canReadOrders=True,
+            canReadHistory=True,
+            canPreview=can_trade and not is_kalshi,
             canSubmitPaper=can_trade and posture == "paper",
             canSubmitSandbox=can_trade and posture == "sandbox",
             canSubmitLive=can_trade and posture == "live",
             canCancel=can_trade,
-            supportsMarketOrders=not kalshi_read_only,
-            supportsLimitOrders=not kalshi_read_only,
-            supportsEquities=not kalshi_read_only,
-            supportsEtfs=not kalshi_read_only,
+            supportsMarketOrders=can_trade and not is_kalshi,
+            supportsLimitOrders=can_trade,
+            supportsEquities=can_trade and not is_kalshi,
+            supportsEtfs=can_trade and not is_kalshi,
             readOnly=not can_trade,
-            unsupportedReason=(
-                "Kalshi account operations v1 supports balance visibility only."
-                if kalshi_read_only
-                else "Account is monitor-only." if not can_trade else None
-            ),
+            unsupportedReason="Account is monitor-only." if not can_trade else None,
         )
         return TradeAccountSummary(
             accountId=candidate.suggestedAccountId,

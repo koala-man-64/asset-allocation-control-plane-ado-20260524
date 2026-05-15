@@ -10,7 +10,7 @@ The control-plane Kalshi integration lives under `/api/providers/kalshi` and sup
 - balance, positions, fills, order list, order detail, queue positions, account API limits, and historical cutoff reads
 - broker account refresh for provider-native `KalshiAccountSnapshot` plus safe generic trade-desk projections for market positions, orders, and fills
 - provider-native snapshot reads through `GET /api/broker-accounts/{account_id}/kalshi/snapshot`
-- pre-existing order create, amend, and cancel routes remain behind trade gates; AB#155 does not expand write behavior
+- provider-native order create, amend, and cancel routes behind Kalshi trade role and credential gates
 
 Deferred for v2:
 
@@ -114,9 +114,9 @@ Use `reduce_only` when the intention is to flatten or shrink existing exposure i
 - create, amend, and cancel additionally require `KALSHI_TRADING_REQUIRED_ROLES`
 - create, amend, and cancel require a configured keypair for the requested `demo` or `live` environment
 
-Create, amend, and cancel routes are active when Kalshi credentials and `KALSHI_TRADING_REQUIRED_ROLES` are configured.
+Create, amend, and cancel routes are active when Kalshi credentials and `KALSHI_TRADING_REQUIRED_ROLES` are configured. Account operations should project connected Kalshi paper and live accounts as execution-capable for provider-native routes. The generic equity trade ticket still remains unavailable because Kalshi markets are prediction-market contracts, not equities or ETFs.
 
-Keep live credentials unset until there is a clear owner for live prediction-market order flow, write reconciliation, and rollback. Demo credentials can be supplied locally for controlled verification without enabling a separate feature flag.
+Keep live credentials unset only when live prediction-market order flow has no named owner for write reconciliation and rollback. When live trading is approved, provide Key Vault-backed live credentials and the required Kalshi trade role instead of disabling the account capability. Demo credentials can be supplied locally for controlled verification without enabling a separate feature flag.
 
 ## Demo Smoke Evidence
 

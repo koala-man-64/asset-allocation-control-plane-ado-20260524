@@ -1010,17 +1010,16 @@ class BrokerAccountStatusRefreshService:
                 "canReadOrders": "orders" not in degraded_domains,
                 "canReadHistory": "fills" not in degraded_domains and "historical_cutoff" not in degraded_domains,
                 "canPreview": False,
-                "canSubmitPaper": False,
+                "canSubmitPaper": account.environment == "paper",
                 "canSubmitSandbox": False,
-                "canSubmitLive": False,
-                "canCancel": False,
+                "canSubmitLive": account.environment == "live",
+                "canCancel": account.environment in {"paper", "live"},
                 "supportsMarketOrders": False,
-                "supportsLimitOrders": False,
+                "supportsLimitOrders": True,
                 "supportsEquities": False,
                 "supportsEtfs": False,
-                "readOnly": True,
-                "unsupportedReason": degraded_reason
-                or "Kalshi trade desk execution remains disabled; read models are normalized.",
+                "readOnly": False,
+                "unsupportedReason": None,
             }
         )
         positions_state = "stale" if "positions" in degraded_domains else "fresh"

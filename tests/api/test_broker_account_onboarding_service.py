@@ -243,7 +243,7 @@ def test_kalshi_live_discovery_returns_configured_subaccount_with_generated_iden
         provider="kalshi",
         environment="live",
         actor="desk@example.com",
-        granted_roles=[],
+        granted_roles=["AssetAllocation.TradeDesk.Live"],
     )
 
     assert response.discoveryStatus == "completed"
@@ -259,8 +259,8 @@ def test_kalshi_live_discovery_returns_configured_subaccount_with_generated_iden
     assert candidate.displayName == "Kalshi Live Subaccount 0"
     assert candidate.accountNumberMasked == "GEN-0001"
     assert candidate.canOnboard is True
-    assert candidate.allowedExecutionPostures == ["monitor_only"]
-    assert "does not support trade execution" in candidate.blockedExecutionPostureReasons["live"]
+    assert candidate.allowedExecutionPostures == ["monitor_only", "live"]
+    assert "environment=paper" in candidate.blockedExecutionPostureReasons["paper"]
 
 
 def test_kalshi_paper_discovery_uses_demo_provider_environment() -> None:
@@ -285,8 +285,8 @@ def test_kalshi_paper_discovery_uses_demo_provider_environment() -> None:
     candidate = response.candidates[0]
     assert candidate.suggestedAccountId == "kalshi-paper-subaccount-0"
     assert candidate.displayName == "Kalshi Paper Subaccount 0"
-    assert candidate.allowedExecutionPostures == ["monitor_only"]
-    assert "paper trade execution is not supported" in candidate.blockedExecutionPostureReasons["paper"]
+    assert candidate.allowedExecutionPostures == ["monitor_only", "paper"]
+    assert "environment=live" in candidate.blockedExecutionPostureReasons["live"]
 
 
 def test_kalshi_discovery_rejects_sandbox_environment() -> None:
@@ -311,7 +311,7 @@ def test_onboard_kalshi_live_seeds_ready_row_without_fake_fresh_balances() -> No
         provider="kalshi",
         environment="live",
         actor=None,
-        granted_roles=[],
+        granted_roles=["AssetAllocation.TradeDesk.Live"],
     ).candidates[0]
 
     response = service.onboard_account(
@@ -321,13 +321,13 @@ def test_onboard_kalshi_live_seeds_ready_row_without_fake_fresh_balances() -> No
             environment="live",
             displayName="Kalshi Live Subaccount 0",
             readiness="ready",
-            executionPosture="monitor_only",
+            executionPosture="live",
             initialRefresh=False,
             reason="Seed Kalshi account operations visibility.",
         ),
         actor="desk@example.com",
         request_id="request-1",
-        granted_roles=[],
+        granted_roles=["AssetAllocation.TradeDesk.Live"],
     )
 
     assert response.created is True
@@ -337,11 +337,14 @@ def test_onboard_kalshi_live_seeds_ready_row_without_fake_fresh_balances() -> No
     assert repo.saved_account.provider == "kalshi"
     assert repo.saved_account.readiness == "ready"
     assert repo.saved_account.capabilities.canReadAccount is True
-    assert repo.saved_account.capabilities.canReadPositions is False
+    assert repo.saved_account.capabilities.canReadPositions is True
     assert repo.saved_account.capabilities.canPreview is False
-    assert repo.saved_account.capabilities.canSubmitLive is False
+    assert repo.saved_account.capabilities.canSubmitLive is True
+    assert repo.saved_account.capabilities.canCancel is True
+    assert repo.saved_account.capabilities.supportsLimitOrders is True
     assert repo.saved_account.capabilities.supportsEquities is False
-    assert repo.saved_account.capabilities.readOnly is True
+    assert repo.saved_account.capabilities.readOnly is False
+    assert repo.saved_account.capabilities.unsupportedReason is None
     assert repo.saved_account.cash == 0
     assert repo.saved_account.buyingPower == 0
     assert repo.saved_account.equity == 0
@@ -367,7 +370,7 @@ def test_onboard_kalshi_paper_seeds_demo_row_without_live_trading_guard() -> Non
             environment="paper",
             displayName="Kalshi Paper Subaccount 0",
             readiness="ready",
-            executionPosture="monitor_only",
+            executionPosture="paper",
             initialRefresh=False,
             reason="Seed Kalshi paper account operations visibility.",
         ),
@@ -384,8 +387,10 @@ def test_onboard_kalshi_paper_seeds_demo_row_without_live_trading_guard() -> Non
     assert repo.saved_account.provider == "kalshi"
     assert repo.saved_account.environment == "paper"
     assert repo.saved_account.capabilities.canReadAccount is True
-    assert repo.saved_account.capabilities.canSubmitPaper is False
-    assert repo.saved_account.capabilities.readOnly is True
+    assert repo.saved_account.capabilities.canSubmitPaper is True
+    assert repo.saved_account.capabilities.canCancel is True
+    assert repo.saved_account.capabilities.readOnly is False
+    assert repo.saved_account.capabilities.unsupportedReason is None
 
 
 def test_existing_enabled_account_is_not_onboardable() -> None:

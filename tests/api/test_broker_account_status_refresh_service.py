@@ -666,7 +666,12 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     assert saved_account.capabilities.canReadOrders is True
     assert saved_account.capabilities.canReadHistory is True
     assert saved_account.capabilities.canPreview is False
+    assert saved_account.capabilities.canSubmitLive is True
+    assert saved_account.capabilities.canCancel is True
+    assert saved_account.capabilities.supportsLimitOrders is True
     assert saved_account.capabilities.supportsEquities is False
+    assert saved_account.capabilities.readOnly is False
+    assert saved_account.capabilities.unsupportedReason is None
 
 
 def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:
@@ -697,8 +702,10 @@ def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:
     assert saved_account.environment == "paper"
     assert saved_account.readiness == "ready"
     assert saved_account.cash == 123.45
-    assert saved_account.capabilities.canSubmitPaper is False
-    assert saved_account.capabilities.readOnly is True
+    assert saved_account.capabilities.canSubmitPaper is True
+    assert saved_account.capabilities.canCancel is True
+    assert saved_account.capabilities.readOnly is False
+    assert saved_account.capabilities.unsupportedReason is None
 
 
 def test_kalshi_optional_domain_failure_persists_successes_and_marks_degraded() -> None:
@@ -728,6 +735,9 @@ def test_kalshi_optional_domain_failure_persists_successes_and_marks_degraded() 
     assert saved_account.freshness.ordersState == "stale"
     assert saved_account.capabilities.canReadAccount is True
     assert saved_account.capabilities.canReadOrders is False
+    assert saved_account.capabilities.canSubmitLive is True
+    assert saved_account.capabilities.readOnly is False
+    assert saved_account.capabilities.unsupportedReason is None
     assert "orders=orders timeout" in str(saved_account.readinessReason)
 
 
