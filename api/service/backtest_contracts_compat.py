@@ -24,6 +24,7 @@ try:  # pragma: no cover - exercised once the published shared package includes 
         BacktestSummary,
         BacktestValidationReport,
         ClosedPositionListResponse,
+        ExitRuleAttributionResponse,
         RunListResponse,
         RunPinsResponse,
         RunRecordResponse,
@@ -37,9 +38,7 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         BacktestSummary,
         ClosedPositionListResponse,
         RunListResponse,
-        RunPinsResponse,
         RunRecordResponse,
-        RunStatusResponse,
         TradeRole,
     )
     from asset_allocation_contracts.strategy import StrategyConfig
@@ -82,6 +81,35 @@ except Exception:  # pragma: no cover - default path while control-plane depends
 
         strategyName: str = Field(..., min_length=1, max_length=128)
         strategyVersion: int | None = Field(default=None, ge=1)
+
+
+    class RunPinsResponse(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        strategyName: str | None = Field(default=None, min_length=1, max_length=128)
+        strategyVersion: int | None = Field(default=None, ge=1)
+        rankingSchemaName: str | None = Field(default=None, min_length=1, max_length=128)
+        rankingSchemaVersion: int | None = Field(default=None, ge=1)
+        universeName: str | None = Field(default=None, min_length=1, max_length=128)
+        universeVersion: int | None = Field(default=None, ge=1)
+        regimeModelName: str | None = Field(default=None, min_length=1, max_length=128)
+        regimeModelVersion: int | None = Field(default=None, ge=1)
+        regimePolicyName: str | None = Field(default=None, min_length=1, max_length=128)
+        regimePolicyVersion: int | None = Field(default=None, ge=1)
+        riskPolicyName: str | None = Field(default=None, min_length=1, max_length=128)
+        riskPolicyVersion: int | None = Field(default=None, ge=1)
+        exitPolicyName: str | None = Field(default=None, min_length=1, max_length=128)
+        exitPolicyVersion: int | None = Field(default=None, ge=1)
+        rebalancePolicyName: str | None = Field(default=None, min_length=1, max_length=128)
+        rebalancePolicyVersion: int | None = Field(default=None, ge=1)
+
+
+    class RunStatusResponse(RunRecordResponse):
+        model_config = ConfigDict(extra="forbid")
+
+        results_ready_at: datetime | None = None
+        results_schema_version: int | None = Field(default=None, ge=1)
+        pins: RunPinsResponse | None = None
 
 
     class BacktestResultLinks(BaseModel):
@@ -342,6 +370,34 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         warnings: list[str] = Field(default_factory=list)
 
 
+    class ExitRuleAttributionRow(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        ruleId: str = Field(..., min_length=1, max_length=128)
+        ruleType: str | None = Field(default=None, min_length=1, max_length=128)
+        description: str = Field(default="", max_length=2048)
+        visualKey: str | None = Field(default=None, min_length=1, max_length=128)
+        priority: int | None = Field(default=None, ge=0)
+        closedPositionCount: int = Field(default=0, ge=0)
+        realizedPnl: float = 0.0
+        averageRealizedReturn: float | None = None
+        winRate: float | None = None
+        averageHoldingPeriodBars: float | None = None
+        totalTransactionCost: float = 0.0
+
+
+    class ExitRuleAttributionResponse(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        runId: str = Field(..., min_length=1, max_length=128)
+        exitPolicyName: str | None = Field(default=None, min_length=1, max_length=128)
+        exitPolicyVersion: int | None = Field(default=None, ge=1)
+        exitPolicyConfigHash: str | None = Field(default=None, min_length=1, max_length=128)
+        rules: list[ExitRuleAttributionRow] = Field(default_factory=list)
+        unattributedExitCount: int = Field(default=0, ge=0)
+        missingRuleIds: list[str] = Field(default_factory=list)
+
+
     class BacktestRunComparisonRequest(BaseModel):
         model_config = ConfigDict(extra="forbid")
 
@@ -408,6 +464,7 @@ __all__ = [
     "BacktestSummary",
     "BacktestValidationReport",
     "ClosedPositionListResponse",
+    "ExitRuleAttributionResponse",
     "RunListResponse",
     "RunPinsResponse",
     "RunRecordResponse",

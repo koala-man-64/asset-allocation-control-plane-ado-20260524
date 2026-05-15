@@ -1256,19 +1256,17 @@ async def test_get_replay_timeline_returns_paginated_payload(monkeypatch: pytest
 
     app = create_app()
     async with get_test_client(app) as client:
-        response = await client.get("/api/backtests/run-1/policy-events?limit=50&offset=0")
+        response = await client.get("/api/backtests/run-1/replay?limit=50&offset=0")
 
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == 1
     assert body["limit"] == 50
     assert body["offset"] == 0
-    assert body["events"][0]["run_id"] == "run-1"
-    assert body["events"][0]["event_seq"] == 1
-    assert body["events"][0]["scope"] == "strategy"
-    assert body["events"][0]["policy_type"] == "rebalance"
-    assert body["events"][0]["decision"] == "applied"
-    assert body["events"][0]["reason_code"] == "scheduled"
+    assert body["events"][0]["eventId"] == "run-1:0"
+    assert body["events"][0]["eventType"] == "fill_assumption"
+    assert body["events"][0]["symbol"] == "MSFT"
+    assert body["events"][0]["transactionCost"] == 1.5
 
 
 @pytest.mark.asyncio
@@ -1325,6 +1323,95 @@ async def test_get_attribution_exposure_returns_gross_to_net_and_outliers(
     assert body["grossToNet"]["netReturn"] == 0.12
     assert body["slices"][0]["kind"] == "implementation"
     assert body["concentration"][0]["name"] == "MSFT"
+
+
+@pytest.mark.asyncio
+async def test_get_exit_rule_attribution_groups_closed_positions_by_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        BacktestRepository,
+        "get_run",
+        lambda self, run_id: {
+            "run_id": run_id,
+            "status": "completed",
+            "results_ready_at": "2026-03-08T12:00:00+00:00",
+            "effective_config": {
+                "pins": {
+                    "exitPolicyName": "lifecycle-exits",
+                    "exitPolicyVersion": 3,
+                },
+                "strategy": {
+                    "intrabarConflictPolicy": "stop_first",
+                    "exits": [
+                        {
+                            "id": "stop",
+                            "type": "stop_loss_fixed",
+                            "description": "Fixed stop.",
+                            "visualKey": "stop_loss_fixed",
+                            "value": 0.08,
+                            "priority": 0,
+                        },
+                        {
+                            "id": "target",
+                            "type": "take_profit_fixed",
+                            "description": "Fixed target.",
+                            "visualKey": "take_profit_fixed",
+                            "value": 0.15,
+                            "priority": 1,
+                        },
+                    ],
+                },
+            },
+        },
+    )
+    monkeypatch.setattr(
+        BacktestRepository,
+        "list_closed_positions",
+        lambda self, run_id, **kwargs: [
+            {
+                "position_id": "pos-1",
+                "symbol": "MSFT",
+                "holding_period_bars": 8,
+                "realized_pnl": 125.0,
+                "realized_return": 0.05,
+                "total_transaction_cost": 2.5,
+                "exit_rule_id": "target",
+            },
+            {
+                "position_id": "pos-2",
+                "symbol": "AAPL",
+                "holding_period_bars": 4,
+                "realized_pnl": -40.0,
+                "realized_return": -0.02,
+                "total_transaction_cost": 1.5,
+                "exit_rule_id": "stop",
+            },
+            {
+                "position_id": "pos-3",
+                "symbol": "GOOG",
+                "holding_period_bars": 6,
+                "realized_pnl": 10.0,
+                "realized_return": 0.01,
+                "total_transaction_cost": 1.0,
+                "exit_rule_id": None,
+            },
+        ],
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/backtests/run-1/exit-rule-attribution")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["exitPolicyName"] == "lifecycle-exits"
+    assert body["unattributedExitCount"] == 1
+    assert body["rules"][0]["ruleId"] == "stop"
+    assert body["rules"][0]["closedPositionCount"] == 1
+    assert body["rules"][1]["ruleId"] == "target"
+    assert body["rules"][1]["winRate"] == 1.0
 
 
 @pytest.mark.asyncio

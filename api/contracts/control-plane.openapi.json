@@ -7637,6 +7637,210 @@
         "title": "ETradePlaceOrderRequest",
         "type": "object"
       },
+      "ExitPolicyPinImpactRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "currentConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExitRuleSetConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currentExitPolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentexitpolicyname"
+          },
+          "currentExitPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentexitpolicyversion"
+          },
+          "proposedConfig": {
+            "$ref": "#/components/schemas/ExitRuleSetConfig"
+          },
+          "proposedExitPolicyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposedexitpolicyname",
+            "type": "string"
+          },
+          "proposedExitPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposedexitpolicyversion"
+          },
+          "strategyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategyname",
+            "type": "string"
+          },
+          "strategyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategyversion"
+          }
+        },
+        "required": [
+          "strategyName",
+          "proposedExitPolicyName",
+          "proposedConfig"
+        ],
+        "title": "ExitPolicyPinImpactRequest",
+        "type": "object"
+      },
+      "ExitPolicyPinImpactResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "changedRuleCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Changedrulecount",
+            "type": "integer"
+          },
+          "currentConfigHash": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentconfighash"
+          },
+          "currentExitPolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentexitpolicyname"
+          },
+          "currentExitPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentexitpolicyversion"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/ExitRuleDiagnostic"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "proposedConfigHash": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposedconfighash"
+          },
+          "proposedExitPolicyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposedexitpolicyname",
+            "type": "string"
+          },
+          "proposedExitPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposedexitpolicyversion"
+          },
+          "ruleImpacts": {
+            "items": {
+              "$ref": "#/components/schemas/ExitRulePinImpact"
+            },
+            "title": "Ruleimpacts",
+            "type": "array"
+          },
+          "strategyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategyname",
+            "type": "string"
+          },
+          "strategyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategyversion"
+          }
+        },
+        "required": [
+          "strategyName",
+          "proposedExitPolicyName"
+        ],
+        "title": "ExitPolicyPinImpactResponse",
+        "type": "object"
+      },
       "ExitRule": {
         "additionalProperties": false,
         "properties": {
@@ -7787,6 +7991,640 @@
           "type"
         ],
         "title": "ExitRule",
+        "type": "object"
+      },
+      "ExitRuleAttributionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "exitPolicyConfigHash": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitpolicyconfighash"
+          },
+          "exitPolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitpolicyname"
+          },
+          "exitPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitpolicyversion"
+          },
+          "missingRuleIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missingruleids",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ExitRuleAttributionRow"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "runId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Runid",
+            "type": "string"
+          },
+          "unattributedExitCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unattributedexitcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "title": "ExitRuleAttributionResponse",
+        "type": "object"
+      },
+      "ExitRuleAttributionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "averageHoldingPeriodBars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Averageholdingperiodbars"
+          },
+          "averageRealizedReturn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Averagerealizedreturn"
+          },
+          "closedPositionCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Closedpositioncount",
+            "type": "integer"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "realizedPnl": {
+            "default": 0.0,
+            "title": "Realizedpnl",
+            "type": "number"
+          },
+          "ruleId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ruleid",
+            "type": "string"
+          },
+          "ruleType": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ruletype"
+          },
+          "totalTransactionCost": {
+            "default": 0.0,
+            "title": "Totaltransactioncost",
+            "type": "number"
+          },
+          "visualKey": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visualkey"
+          },
+          "winRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winrate"
+          }
+        },
+        "required": [
+          "ruleId"
+        ],
+        "title": "ExitRuleAttributionRow",
+        "type": "object"
+      },
+      "ExitRuleDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "duplicate_rule_id",
+              "missing_priority",
+              "duplicate_priority",
+              "non_monotonic_priority",
+              "missing_atr_column",
+              "missing_sample_price_field",
+              "intrabar_conflict_candidate",
+              "unsupported_evaluator",
+              "pin_revision_changed",
+              "invalid_rule"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Details",
+            "type": "object"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "message": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "ruleId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ruleid"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "title": "ExitRuleDiagnostic",
+        "type": "object"
+      },
+      "ExitRulePinImpact": {
+        "additionalProperties": false,
+        "properties": {
+          "changeType": {
+            "enum": [
+              "unchanged",
+              "added",
+              "removed",
+              "modified",
+              "reordered"
+            ],
+            "title": "Changetype",
+            "type": "string"
+          },
+          "previousDescription": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousdescription"
+          },
+          "previousPriority": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previouspriority"
+          },
+          "proposedDescription": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposeddescription"
+          },
+          "proposedPriority": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposedpriority"
+          },
+          "ruleId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ruleid",
+            "type": "string"
+          },
+          "ruleType": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stop_loss_fixed",
+                  "take_profit_fixed",
+                  "trailing_stop_pct",
+                  "trailing_stop_atr",
+                  "time_stop",
+                  "rank_decay"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ruletype"
+          },
+          "visualKey": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stop_loss_fixed",
+                  "take_profit_fixed",
+                  "trailing_stop_pct",
+                  "trailing_stop_atr",
+                  "time_stop",
+                  "rank_decay"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visualkey"
+          }
+        },
+        "required": [
+          "ruleId",
+          "changeType"
+        ],
+        "title": "ExitRulePinImpact",
+        "type": "object"
+      },
+      "ExitRulePreviewCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "exit_full",
+            "default": "exit_full",
+            "title": "Action",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "observedValue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observedvalue"
+          },
+          "priceField": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "high",
+                  "low",
+                  "close"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricefield"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "ruleId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ruleid",
+            "type": "string"
+          },
+          "ruleType": {
+            "enum": [
+              "stop_loss_fixed",
+              "take_profit_fixed",
+              "trailing_stop_pct",
+              "trailing_stop_atr",
+              "time_stop",
+              "rank_decay"
+            ],
+            "title": "Ruletype",
+            "type": "string"
+          },
+          "thresholdValue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thresholdvalue"
+          },
+          "triggered": {
+            "default": false,
+            "title": "Triggered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ruleId",
+          "ruleType"
+        ],
+        "title": "ExitRulePreviewCandidate",
+        "type": "object"
+      },
+      "ExitRulePreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "sampleBar": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Samplebar",
+            "type": "object"
+          },
+          "samplePosition": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sampleposition",
+            "type": "object"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "title": "ExitRulePreviewRequest",
+        "type": "object"
+      },
+      "ExitRulePreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ExitRulePreviewCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/ExitRuleDiagnostic"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "normalizedConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExitRuleSetConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selectedRuleId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selectedruleid"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "warning",
+              "block"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "ExitRulePreviewResponse",
+        "type": "object"
+      },
+      "ExitRuleSetConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "exits": {
+            "items": {
+              "$ref": "#/components/schemas/ExitRule"
+            },
+            "title": "Exits",
+            "type": "array"
+          },
+          "intrabarConflictPolicy": {
+            "default": "stop_first",
+            "enum": [
+              "stop_first",
+              "take_profit_first",
+              "priority_order"
+            ],
+            "title": "Intrabarconflictpolicy",
+            "type": "string"
+          }
+        },
+        "title": "ExitRuleSetConfig",
         "type": "object"
       },
       "FreshnessStatus": {
@@ -19805,6 +20643,31 @@
       "RunPinsResponse": {
         "additionalProperties": false,
         "properties": {
+          "exitPolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitpolicyname"
+          },
+          "exitPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitpolicyversion"
+          },
           "rankingSchemaName": {
             "anyOf": [
               {
@@ -19830,6 +20693,31 @@
             ],
             "title": "Rankingschemaversion"
           },
+          "rebalancePolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rebalancepolicyname"
+          },
+          "rebalancePolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rebalancepolicyversion"
+          },
           "regimeModelName": {
             "anyOf": [
               {
@@ -19854,6 +20742,56 @@
               }
             ],
             "title": "Regimemodelversion"
+          },
+          "regimePolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regimepolicyname"
+          },
+          "regimePolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regimepolicyversion"
+          },
+          "riskPolicyName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Riskpolicyname"
+          },
+          "riskPolicyVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Riskpolicyversion"
           },
           "strategyName": {
             "anyOf": [
@@ -32200,6 +33138,48 @@
         ]
       }
     },
+    "/api/backtests/{run_id}/exit-rule-attribution": {
+      "get": {
+        "operationId": "get_exit_rule_attribution_api_backtests__run_id__exit_rule_attribution_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitRuleAttributionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Exit Rule Attribution",
+        "tags": [
+          "Backtests"
+        ]
+      }
+    },
     "/api/backtests/{run_id}/metrics/rolling": {
       "get": {
         "operationId": "get_rolling_metrics_api_backtests__run_id__metrics_rolling_get",
@@ -35118,6 +36098,88 @@
           }
         },
         "summary": "Save Exit Rule Set",
+        "tags": [
+          "Exit Rule Sets"
+        ]
+      }
+    },
+    "/api/exit-rule-sets/pin-impact": {
+      "post": {
+        "operationId": "preview_exit_policy_pin_impact_api_exit_rule_sets_pin_impact_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitPolicyPinImpactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitPolicyPinImpactResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Exit Policy Pin Impact",
+        "tags": [
+          "Exit Rule Sets"
+        ]
+      }
+    },
+    "/api/exit-rule-sets/preview": {
+      "post": {
+        "operationId": "preview_exit_rule_set_api_exit_rule_sets_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitRulePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitRulePreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Exit Rule Set",
         "tags": [
           "Exit Rule Sets"
         ]

@@ -28,6 +28,7 @@ from api.service.backtest_contracts_compat import (
     BacktestStreamEvent,
     BacktestValidationReport,
     ClosedPositionListResponse,
+    ExitRuleAttributionResponse,
     RunListResponse,
     RunPinsResponse,
     RunRecordResponse,
@@ -43,6 +44,7 @@ from api.service.dependencies import get_auth_manager, get_settings, validate_au
 from core.backtest_job_control import resolve_backtest_job_name, trigger_backtest_job
 from core.backtest_request_resolution import ResolvedBacktestRequest, resolve_backtest_request
 from core.backtest_repository import BacktestRepository
+from core.config_library_repository import stable_config_hash
 
 logger = logging.getLogger(__name__)
 
@@ -697,6 +699,89 @@ def _attribution_payload(
     ).model_dump(mode="json")
 
 
+def _exit_rule_metadata_from_run(run: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], str | None]:
+    effective_config = run.get("effective_config") if isinstance(run.get("effective_config"), dict) else {}
+    strategy_config = effective_config.get("strategy") if isinstance(effective_config.get("strategy"), dict) else {}
+    exits = strategy_config.get("exits") if isinstance(strategy_config.get("exits"), list) else []
+    intrabar_policy = str(strategy_config.get("intrabarConflictPolicy") or "stop_first")
+    metadata: dict[str, dict[str, Any]] = {}
+    for index, rule in enumerate(exits):
+        if not isinstance(rule, dict):
+            continue
+        rule_id = str(rule.get("id") or "").strip()
+        if not rule_id:
+            continue
+        metadata[rule_id] = {
+            "ruleId": rule_id,
+            "ruleType": rule.get("type"),
+            "description": str(rule.get("description") or ""),
+            "visualKey": rule.get("visualKey") or rule.get("type"),
+            "priority": _safe_int(rule.get("priority")) if rule.get("priority") is not None else index,
+        }
+    if not exits:
+        return metadata, None
+    return metadata, stable_config_hash({"intrabarConflictPolicy": intrabar_policy, "exits": exits})
+
+
+def _average(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def _exit_rule_attribution_payload(
+    *,
+    run_id: str,
+    run: dict[str, Any],
+    closed_positions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    metadata, exit_policy_config_hash = _exit_rule_metadata_from_run(run)
+    effective_config = run.get("effective_config") if isinstance(run.get("effective_config"), dict) else {}
+    pins = effective_config.get("pins") if isinstance(effective_config.get("pins"), dict) else {}
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    unattributed = 0
+    for position in closed_positions:
+        rule_id = str(position.get("exit_rule_id") or "").strip()
+        if not rule_id:
+            unattributed += 1
+            continue
+        grouped.setdefault(rule_id, []).append(position)
+
+    rows: list[dict[str, Any]] = []
+    for rule_id, positions in grouped.items():
+        realized_returns = [
+            value for value in (_safe_float(position.get("realized_return")) for position in positions) if value is not None
+        ]
+        holding_periods = [
+            value for value in (_safe_float(position.get("holding_period_bars")) for position in positions) if value is not None
+        ]
+        realized_pnls = [_safe_float(position.get("realized_pnl")) or 0.0 for position in positions]
+        costs = [_safe_float(position.get("total_transaction_cost")) or 0.0 for position in positions]
+        wins = sum(1 for pnl in realized_pnls if pnl > 0)
+        row = {
+            **metadata.get(rule_id, {"ruleId": rule_id, "description": "", "priority": None}),
+            "closedPositionCount": len(positions),
+            "realizedPnl": sum(realized_pnls),
+            "averageRealizedReturn": _average(realized_returns),
+            "winRate": wins / len(positions) if positions else None,
+            "averageHoldingPeriodBars": _average(holding_periods),
+            "totalTransactionCost": sum(costs),
+        }
+        rows.append(row)
+
+    missing_rule_ids = sorted(rule_id for rule_id in grouped if rule_id not in metadata)
+    rows.sort(key=lambda row: (row.get("priority") is None, row.get("priority") or 0, str(row.get("ruleId") or "")))
+    return ExitRuleAttributionResponse.model_validate(
+        {
+            "runId": run_id,
+            "exitPolicyName": pins.get("exitPolicyName"),
+            "exitPolicyVersion": pins.get("exitPolicyVersion"),
+            "exitPolicyConfigHash": exit_policy_config_hash,
+            "rules": rows,
+            "unattributedExitCount": unattributed,
+            "missingRuleIds": missing_rule_ids,
+        }
+    ).model_dump(mode="json")
+
+
 def _comparison_signature(run: dict[str, Any]) -> dict[str, Any]:
     return {
         "startDate": run.get("start_date"),
@@ -1345,6 +1430,23 @@ async def get_attribution_exposure(
     )
     return BacktestAttributionExposureResponse.model_validate(
         _attribution_payload(run_id=run_id, summary=summary, closed_positions=closed_positions)
+    )
+
+
+@router.get("/{run_id}/exit-rule-attribution", response_model=ExitRuleAttributionResponse)
+async def get_exit_rule_attribution(
+    run_id: str,
+    request: Request,
+) -> ExitRuleAttributionResponse:
+    validate_auth(request)
+    repo = BacktestRepository(_require_postgres_dsn(request))
+    run = _require_published_run(repo, run_id)
+    closed_positions = _postgres_or_503(
+        "Postgres is unavailable for backtest exit-rule attribution.",
+        lambda: repo.list_closed_positions(run_id, limit=10000, offset=0),
+    )
+    return ExitRuleAttributionResponse.model_validate(
+        _exit_rule_attribution_payload(run_id=run_id, run=run, closed_positions=closed_positions)
     )
 
 

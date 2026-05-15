@@ -350,3 +350,91 @@ async def test_save_exit_rule_set_rejects_duplicate_rule_ids(monkeypatch: pytest
 
     assert response.status_code == 422
     assert "Duplicate exit rule id" in response.text
+
+
+@pytest.mark.asyncio
+async def test_preview_exit_rule_set_returns_diagnostics_without_persisting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/exit-rule-sets/preview",
+            json={
+                "config": {
+                    "intrabarConflictPolicy": "stop_first",
+                    "exits": [
+                        {
+                            "id": "stop",
+                            "type": "stop_loss_fixed",
+                            "value": 0.08,
+                            "priority": 1,
+                        },
+                        {
+                            "id": "stop",
+                            "type": "take_profit_fixed",
+                            "value": 0.15,
+                            "priority": 1,
+                        },
+                        {
+                            "id": "rank-decay",
+                            "type": "rank_decay",
+                            "rankThreshold": 40,
+                        },
+                    ],
+                },
+                "sampleBar": {"low": 91.0, "high": 116.0, "close": 100.0},
+                "samplePosition": {"entry_price": 100.0, "highest_since_entry": 116.0, "rank": 55},
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    codes = {diagnostic["code"] for diagnostic in body["diagnostics"]}
+    assert body["verdict"] == "block"
+    assert "duplicate_rule_id" in codes
+    assert "duplicate_priority" in codes
+    assert "intrabar_conflict_candidate" in codes
+    assert "unsupported_evaluator" in codes
+
+
+@pytest.mark.asyncio
+async def test_exit_policy_pin_impact_reports_rule_diff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/exit-rule-sets/pin-impact",
+            json={
+                "strategyName": "quality-trend",
+                "strategyVersion": 4,
+                "currentExitPolicyName": "lifecycle-exits",
+                "currentExitPolicyVersion": 2,
+                "proposedExitPolicyName": "lifecycle-exits",
+                "proposedExitPolicyVersion": 3,
+                "currentConfig": {
+                    "intrabarConflictPolicy": "stop_first",
+                    "exits": [
+                        {"id": "stop", "type": "stop_loss_fixed", "value": 0.05},
+                    ],
+                },
+                "proposedConfig": {
+                    "intrabarConflictPolicy": "stop_first",
+                    "exits": [
+                        {"id": "stop", "type": "stop_loss_fixed", "value": 0.08},
+                        {"id": "target", "type": "take_profit_fixed", "value": 0.15},
+                    ],
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["changedRuleCount"] == 2
+    impacts = {impact["ruleId"]: impact["changeType"] for impact in body["ruleImpacts"]}
+    assert impacts["stop"] == "modified"
+    assert impacts["target"] == "added"
+    assert body["diagnostics"][0]["code"] == "pin_revision_changed"
