@@ -67,6 +67,7 @@ from core.symbol_enrichment_repository import (
     enqueue_symbol_cleanup_run,
     get_symbol_enrichment_summary,
     get_symbol_enrichment_symbol_detail,
+    list_symbol_cleanup_work,
     list_symbol_cleanup_runs,
     list_symbol_enrichment_symbols,
     upsert_symbol_profile_overrides,
@@ -117,6 +118,7 @@ _LEGACY_EXPORTS = (
     enqueue_symbol_cleanup_run,
     get_symbol_enrichment_summary,
     get_symbol_enrichment_symbol_detail,
+    list_symbol_cleanup_work,
     list_symbol_cleanup_runs,
     list_symbol_enrichment_symbols,
     upsert_symbol_profile_overrides,
@@ -847,6 +849,7 @@ router.include_router(_symbol_enrichment_router)
 
 get_symbol_enrichment_summary_endpoint = _symbol_enrichment_exports["get_symbol_enrichment_summary_endpoint"]
 list_symbol_enrichment_runs_endpoint = _symbol_enrichment_exports["list_symbol_enrichment_runs_endpoint"]
+list_symbol_enrichment_run_work_endpoint = _symbol_enrichment_exports["list_symbol_enrichment_run_work_endpoint"]
 list_symbol_enrichment_symbols_endpoint = _symbol_enrichment_exports["list_symbol_enrichment_symbols_endpoint"]
 get_symbol_enrichment_symbol_detail_endpoint = _symbol_enrichment_exports["get_symbol_enrichment_symbol_detail_endpoint"]
 enqueue_symbol_enrichment_endpoint = _symbol_enrichment_exports["enqueue_symbol_enrichment_endpoint"]

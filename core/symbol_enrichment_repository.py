@@ -8,8 +8,10 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 
 from asset_allocation_contracts.symbol_enrichment import (
+    SymbolCleanupRunReviewResponse,
     SymbolCleanupRunSummary,
     SymbolCleanupWorkItem,
+    SymbolCleanupWorkReviewItem,
     SymbolEnrichmentSummaryResponse,
     SymbolEnrichmentSymbolDetailResponse,
     SymbolEnrichmentSymbolListItem,
@@ -46,6 +48,7 @@ _PROFILE_FIELDS = (
     "listing_status_norm",
     "issuer_summary_short",
 )
+_WORK_STATUSES = {"queued", "claimed", "completed", "failed"}
 
 
 def _utc_now() -> datetime:
@@ -119,6 +122,33 @@ def _row_to_work_item(row: Sequence[Any]) -> SymbolCleanupWorkItem:
     payload = dict(zip(columns, row))
     payload["requestedFields"] = list(payload.get("requestedFields") or [])
     return SymbolCleanupWorkItem.model_validate(payload)
+
+
+def _row_to_work_review_item(row: Sequence[Any]) -> SymbolCleanupWorkReviewItem:
+    columns = [
+        "workId",
+        "runId",
+        "symbol",
+        "status",
+        "requestedFields",
+        "attemptCount",
+        "executionName",
+        "claimedAt",
+        "completedAt",
+        "lastError",
+        "acceptedUpdateCount",
+        "rejectedUpdateCount",
+        "lockedSkipCount",
+        "overwriteCount",
+        "result",
+        "createdAt",
+        "updatedAt",
+    ]
+    payload = dict(zip(columns, row))
+    payload["requestedFields"] = list(payload.get("requestedFields") or [])
+    if isinstance(payload.get("result"), str):
+        payload["result"] = json.loads(payload["result"])
+    return SymbolCleanupWorkReviewItem.model_validate(payload)
 
 
 def _row_to_override(row: Sequence[Any]) -> SymbolProfileOverride:
@@ -302,6 +332,61 @@ def _refresh_run_summary(conn, run_id: str) -> SymbolCleanupRunSummary:
         if not final_row:
             raise LookupError(f"Symbol cleanup run '{run_id}' not found.")
         return _row_to_run_summary(final_row)
+
+
+def _read_run_summary(conn, run_id: str) -> SymbolCleanupRunSummary:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH queue AS (
+                SELECT
+                    run_id,
+                    COUNT(*) FILTER (WHERE status = 'queued') AS queued_count,
+                    COUNT(*) FILTER (WHERE status = 'claimed') AS claimed_count,
+                    COUNT(*) FILTER (WHERE status = 'completed') AS completed_count,
+                    COUNT(*) FILTER (WHERE status = 'failed') AS failed_count,
+                    COALESCE(SUM(accepted_update_count), 0) AS accepted_update_count,
+                    COALESCE(SUM(rejected_update_count), 0) AS rejected_update_count,
+                    COALESCE(SUM(locked_skip_count), 0) AS locked_skip_count,
+                    COALESCE(SUM(overwrite_count), 0) AS overwrite_count,
+                    COUNT(*) AS total_count
+                FROM {_WORK_TABLE}
+                WHERE run_id = %s
+                GROUP BY run_id
+            )
+            SELECT
+                runs.run_id,
+                CASE
+                    WHEN queue.total_count IS NULL THEN runs.status
+                    WHEN queue.claimed_count > 0 OR queue.completed_count > 0 OR queue.failed_count > 0 THEN
+                        CASE
+                            WHEN queue.queued_count = 0 AND queue.claimed_count = 0 AND queue.failed_count > 0 THEN 'failed'
+                            WHEN queue.queued_count = 0 AND queue.claimed_count = 0 THEN 'completed'
+                            ELSE 'running'
+                        END
+                    ELSE 'queued'
+                END AS status,
+                runs.mode,
+                COALESCE(queue.queued_count, runs.queued_count, 0),
+                COALESCE(queue.claimed_count, runs.claimed_count, 0),
+                COALESCE(queue.completed_count, runs.completed_count, 0),
+                COALESCE(queue.failed_count, runs.failed_count, 0),
+                COALESCE(queue.accepted_update_count, runs.accepted_update_count, 0),
+                COALESCE(queue.rejected_update_count, runs.rejected_update_count, 0),
+                COALESCE(queue.locked_skip_count, runs.locked_skip_count, 0),
+                COALESCE(queue.overwrite_count, runs.overwrite_count, 0),
+                runs.started_at,
+                runs.completed_at
+            FROM {_RUNS_TABLE} AS runs
+            LEFT JOIN queue ON queue.run_id = runs.run_id
+            WHERE runs.run_id = %s
+            """,
+            (run_id, run_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise LookupError(f"Symbol cleanup run '{run_id}' not found.")
+        return _row_to_run_summary(row)
 
 
 def _resolve_symbols_for_enqueue(conn, *, symbols: Sequence[str], full_scan: bool, max_symbols: int | None) -> list[str]:
@@ -686,6 +771,7 @@ def fail_symbol_cleanup_work(dsn: str, *, work_id: str, error: str) -> SymbolCle
                     status = 'failed',
                     completed_at = now(),
                     last_error = %s,
+                    rejected_update_count = 1,
                     updated_at = now()
                 WHERE work_id = %s
                 """,
@@ -728,6 +814,78 @@ def list_symbol_cleanup_runs(dsn: str, *, limit: int = 50, offset: int = 0) -> l
                 (int(limit), int(offset)),
             )
             return [_row_to_run_summary(row) for row in cur.fetchall()]
+
+
+def list_symbol_cleanup_work(
+    dsn: str,
+    run_id: str,
+    *,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> SymbolCleanupRunReviewResponse:
+    if status is not None and status not in _WORK_STATUSES:
+        allowed = ", ".join(sorted(_WORK_STATUSES))
+        raise ValueError(f"Unsupported symbol cleanup work status '{status}'. Expected one of: {allowed}.")
+
+    resolved_limit = int(limit)
+    resolved_offset = int(offset)
+    if resolved_limit < 1:
+        raise ValueError("limit must be at least 1.")
+    if resolved_offset < 0:
+        raise ValueError("offset must be greater than or equal to 0.")
+
+    where_sql = "WHERE run_id = %s"
+    where_params: list[Any] = [run_id]
+    if status is not None:
+        where_sql += " AND status = %s"
+        where_params.append(status)
+
+    with connect(dsn) as conn:
+        run = _read_run_summary(conn, run_id)
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) FROM {_WORK_TABLE} {where_sql}", tuple(where_params))
+            total_count = int(cur.fetchone()[0] or 0)
+            cur.execute(
+                f"""
+                SELECT
+                    work_id,
+                    run_id,
+                    symbol,
+                    status,
+                    requested_fields,
+                    attempt_count,
+                    execution_name,
+                    claimed_at,
+                    completed_at,
+                    last_error,
+                    accepted_update_count,
+                    rejected_update_count,
+                    locked_skip_count,
+                    overwrite_count,
+                    result_json,
+                    created_at,
+                    updated_at
+                FROM {_WORK_TABLE}
+                {where_sql}
+                ORDER BY
+                    completed_at DESC NULLS LAST,
+                    updated_at DESC,
+                    created_at DESC,
+                    symbol ASC
+                LIMIT %s OFFSET %s
+                """,
+                tuple([*where_params, resolved_limit, resolved_offset]),
+            )
+            items = [_row_to_work_review_item(row) for row in cur.fetchall()]
+
+    return SymbolCleanupRunReviewResponse(
+        run=run,
+        totalCount=total_count,
+        limit=resolved_limit,
+        offset=resolved_offset,
+        items=items,
+    )
 
 
 def get_symbol_enrichment_summary(dsn: str) -> SymbolEnrichmentSummaryResponse:

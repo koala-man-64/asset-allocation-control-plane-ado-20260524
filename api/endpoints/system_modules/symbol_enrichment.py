@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 
 from asset_allocation_contracts.symbol_enrichment import (
+    SymbolCleanupRunReviewResponse,
     SymbolCleanupRunSummary,
     SymbolEnrichmentEnqueueRequest,
     SymbolEnrichmentSummaryResponse,
@@ -51,6 +52,34 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
 
         validate_auth(request)
         return list_symbol_cleanup_runs(_require_postgres_dsn(runtime, request), limit=limit, offset=offset)
+
+    @router.get("/symbol-enrichment/runs/{run_id}/work", response_model=SymbolCleanupRunReviewResponse)
+    def list_symbol_enrichment_run_work_endpoint(
+        run_id: str,
+        request: Request,
+        response: Response,
+        status: Literal["queued", "claimed", "completed", "failed"] | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> SymbolCleanupRunReviewResponse:
+        require_system_read_access = _runtime_attr(runtime, "require_system_read_access")
+        list_symbol_cleanup_work = _runtime_attr(runtime, "list_symbol_cleanup_work")
+
+        require_system_read_access(request)
+        try:
+            result = list_symbol_cleanup_work(
+                _require_postgres_dsn(runtime, request),
+                run_id,
+                status=status,
+                limit=limit,
+                offset=offset,
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return result
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.get("/symbol-enrichment/symbols", response_model=list[SymbolEnrichmentSymbolListItem])
     def list_symbol_enrichment_symbols_endpoint(
@@ -147,6 +176,7 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
     return router, {
         "get_symbol_enrichment_summary_endpoint": get_symbol_enrichment_summary_endpoint,
         "list_symbol_enrichment_runs_endpoint": list_symbol_enrichment_runs_endpoint,
+        "list_symbol_enrichment_run_work_endpoint": list_symbol_enrichment_run_work_endpoint,
         "list_symbol_enrichment_symbols_endpoint": list_symbol_enrichment_symbols_endpoint,
         "get_symbol_enrichment_symbol_detail_endpoint": get_symbol_enrichment_symbol_detail_endpoint,
         "enqueue_symbol_enrichment_endpoint": enqueue_symbol_enrichment_endpoint,

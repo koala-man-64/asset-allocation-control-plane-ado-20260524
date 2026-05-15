@@ -23168,6 +23168,45 @@
         "title": "SymbolCleanupFailRequest",
         "type": "object"
       },
+      "SymbolCleanupRunReviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolCleanupWorkReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "run": {
+            "$ref": "#/components/schemas/SymbolCleanupRunSummary"
+          },
+          "totalCount": {
+            "minimum": 0.0,
+            "title": "Totalcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "totalCount",
+          "limit",
+          "offset",
+          "items"
+        ],
+        "title": "SymbolCleanupRunReviewResponse",
+        "type": "object"
+      },
       "SymbolCleanupRunSummary": {
         "additionalProperties": false,
         "properties": {
@@ -23380,6 +23419,182 @@
           "requestedFields"
         ],
         "title": "SymbolCleanupWorkItem",
+        "type": "object"
+      },
+      "SymbolCleanupWorkReviewItem": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedUpdateCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Acceptedupdatecount",
+            "type": "integer"
+          },
+          "attemptCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Attemptcount",
+            "type": "integer"
+          },
+          "claimedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimedat"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          },
+          "executionName": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionname"
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lasterror"
+          },
+          "lockedSkipCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Lockedskipcount",
+            "type": "integer"
+          },
+          "overwriteCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Overwritecount",
+            "type": "integer"
+          },
+          "rejectedUpdateCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Rejectedupdatecount",
+            "type": "integer"
+          },
+          "requestedFields": {
+            "items": {
+              "enum": [
+                "security_type_norm",
+                "exchange_mic",
+                "country_of_risk",
+                "sector_norm",
+                "industry_group_norm",
+                "industry_norm",
+                "is_adr",
+                "is_etf",
+                "is_cef",
+                "is_preferred",
+                "share_class",
+                "listing_status_norm",
+                "issuer_summary_short"
+              ],
+              "type": "string"
+            },
+            "title": "Requestedfields",
+            "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SymbolEnrichmentResolveResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Runid",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "claimed",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "workId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Workid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workId",
+          "runId",
+          "symbol",
+          "status",
+          "requestedFields"
+        ],
+        "title": "SymbolCleanupWorkReviewItem",
         "type": "object"
       },
       "SymbolEnrichmentEnqueueRequest": {
@@ -50779,6 +50994,93 @@
           }
         },
         "summary": "List Symbol Enrichment Runs Endpoint",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/symbol-enrichment/runs/{run_id}/work": {
+      "get": {
+        "operationId": "list_symbol_enrichment_run_work_endpoint_api_system_symbol_enrichment_runs__run_id__work_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "claimed",
+                    "completed",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolCleanupRunReviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Symbol Enrichment Run Work Endpoint",
         "tags": [
           "System"
         ]
