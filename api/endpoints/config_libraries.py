@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Literal
 
+from asset_allocation_contracts.regime import RegimeActivationPolicy
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -42,11 +43,16 @@ class ConfigUpsertRequest(BaseModel):
 class RegimePolicyConfigModel(BaseModel):
     modelName: str = Field(default="default-regime", min_length=1, max_length=128)
     modelVersion: int = Field(..., ge=1)
-    mode: Literal["observe_only"] = "observe_only"
+    mode: Literal["observe_only", "activation_gate"] = "observe_only"
+    activation: RegimeActivationPolicy | None = None
 
     @model_validator(mode="after")
-    def normalize_model_name(self) -> "RegimePolicyConfigModel":
+    def validate_policy_mode(self) -> "RegimePolicyConfigModel":
         self.modelName = str(self.modelName or "").strip() or "default-regime"
+        if self.mode == "activation_gate" and self.activation is None:
+            raise ValueError("activation_gate regime policies require activation rules.")
+        if self.mode == "observe_only" and self.activation is not None:
+            raise ValueError("observe_only regime policies must not include activation rules.")
         return self
 
 
@@ -455,7 +461,7 @@ async def save_regime_policy(payload: ConfigUpsertRequest, request: Request) -> 
     validate_auth(request)
     dsn = _require_postgres_dsn(request)
     try:
-        config = RegimePolicyConfigModel.model_validate(payload.config).model_dump(mode="json")
+        config = RegimePolicyConfigModel.model_validate(payload.config).model_dump(mode="json", exclude_none=True)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not RegimeRepository(dsn).get_regime_model_revision(config["modelName"], version=int(config["modelVersion"])):

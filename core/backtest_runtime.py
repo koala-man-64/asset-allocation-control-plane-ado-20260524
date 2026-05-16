@@ -16,7 +16,11 @@ from core.backtest_repository import BacktestRepository
 from asset_allocation_runtime_common.foundation.postgres import connect
 from core.ranking_engine import service as ranking_service
 from core.ranking_engine.contracts import RankingSchemaConfig
-from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME, RegimePolicy
+from asset_allocation_runtime_common.domain.regime import (
+    DEFAULT_REGIME_MODEL_NAME,
+    RegimePolicy,
+    evaluate_regime_activation,
+)
 from core.regime_repository import RegimeRepository
 from core.ranking_repository import RankingRepository
 from core.strategy_engine import StrategyConfig, UniverseDefinition
@@ -1065,18 +1069,20 @@ def _resolve_regime_revision(
     resolved_name = str(regime_model_name or policy.modelName or DEFAULT_REGIME_MODEL_NAME).strip()
     if not resolved_name:
         resolved_name = DEFAULT_REGIME_MODEL_NAME
-    if resolved_name == DEFAULT_REGIME_MODEL_NAME and getattr(policy, "mode", None) != "observe_only":
-        raise ValueError("default-regime requires regimePolicy.mode='observe_only'.")
+    mode = str(getattr(policy, "mode", "observe_only") or "observe_only").strip() or "observe_only"
+    if mode not in {"observe_only", "activation_gate"}:
+        raise ValueError(f"Unsupported regimePolicy.mode={mode!r}.")
 
     repo = RegimeRepository(dsn)
+    resolved_version = regime_model_version if regime_model_version is not None else getattr(policy, "modelVersion", None)
     revision = (
-        repo.get_regime_model_revision(resolved_name, version=regime_model_version)
-        if regime_model_version is not None
+        repo.get_regime_model_revision(resolved_name, version=resolved_version)
+        if resolved_version is not None
         else repo.get_active_regime_model_revision(resolved_name)
     )
     if not revision:
-        if regime_model_version is not None:
-            raise ValueError(f"Regime model '{resolved_name}' version '{regime_model_version}' not found.")
+        if resolved_version is not None:
+            raise ValueError(f"Regime model '{resolved_name}' version '{resolved_version}' not found.")
         raise ValueError(f"Regime model '{resolved_name}' does not have an active revision.")
     return resolved_name, int(revision["version"]), dict(revision.get("config") or {})
 
@@ -1297,6 +1303,53 @@ def _regime_context_for_session(
         "active_regimes": active_regimes,
         "signals": signals,
     }
+
+
+def _decision_payload(decision: Any) -> dict[str, Any]:
+    dump = getattr(decision, "model_dump", None)
+    if callable(dump):
+        return dict(dump(mode="json"))
+    if isinstance(decision, dict):
+        return dict(decision)
+    return {}
+
+
+def _record_regime_activation_decision(
+    policy_event_rows: list[dict[str, Any]],
+    *,
+    ts: datetime,
+    decision: dict[str, Any],
+) -> None:
+    _record_policy_event(
+        policy_event_rows,
+        ts=ts,
+        scope="strategy",
+        policy_type="regime",
+        decision="blocked" if decision.get("state") == "unknown" else "applied",
+        reason_code=str(decision.get("reasonCode") or "unknown"),
+        observed_value=float(decision.get("targetWeightMultiplier") or 0.0),
+        threshold_value=None,
+        action=str(decision.get("inactiveAction") or "none"),
+        details=decision,
+    )
+
+
+def _regime_activation_multiplier(
+    policy: RegimePolicy | None,
+    regime_row: dict[str, Any] | None,
+    *,
+    current_ts: datetime,
+    policy_event_rows: list[dict[str, Any]],
+) -> float:
+    if policy is None or str(getattr(policy, "mode", "observe_only") or "observe_only") != "activation_gate":
+        return 1.0
+    decision = _decision_payload(evaluate_regime_activation(policy, regime_row))
+    _record_regime_activation_decision(policy_event_rows, ts=current_ts, decision=decision)
+    if decision.get("state") == "unknown":
+        raise ValueError(
+            "Regime activation gate could not evaluate because gold-regime output is missing or incomplete."
+        )
+    return float(decision.get("targetWeightMultiplier") if decision.get("targetWeightMultiplier") is not None else 1.0)
 
 
 def _execute_trade(
@@ -1580,6 +1633,12 @@ def execute_backtest_run(
                     current_ts=current_ts,
                     policy_event_rows=policy_event_rows,
                 )
+                target_multiplier *= _regime_activation_multiplier(
+                    definition.strategy_config.regimePolicy,
+                    regime_row,
+                    current_ts=current_ts,
+                    policy_event_rows=policy_event_rows,
+                )
                 initial_ranking = _score_snapshot(
                     snapshot,
                     definition=definition,
@@ -1800,6 +1859,12 @@ def execute_backtest_run(
                     policy_state,
                     policy=strategy_risk_policy,
                     bar_index=bar_index,
+                    current_ts=current_ts,
+                    policy_event_rows=policy_event_rows,
+                )
+                target_multiplier *= _regime_activation_multiplier(
+                    definition.strategy_config.regimePolicy,
+                    regime_row,
                     current_ts=current_ts,
                     policy_event_rows=policy_event_rows,
                 )

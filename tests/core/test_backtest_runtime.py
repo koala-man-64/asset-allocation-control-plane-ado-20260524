@@ -9,6 +9,7 @@ from core.backtest_runtime import (
     PolicyRuntimeState,
     ResolvedBacktestDefinition,
     _apply_strategy_risk_policy,
+    _regime_activation_multiplier,
     _regime_context_for_session,
     _schedule_rebalance_targets,
     _score_snapshot,
@@ -488,3 +489,93 @@ def test_regime_context_attaches_multilabel_metadata_without_blocking() -> None:
     assert context["active_regimes"] == ["trending_down", "high_volatility"]
     assert context["signals"][0]["regime_code"] == "trending_down"
     assert context["halt_flag"] is False
+
+
+def test_regime_activation_gate_multiplier_zeroes_blocked_backtest_targets() -> None:
+    policy = StrategyConfig.model_validate(
+        {
+            "universeConfigName": "large-cap-quality",
+            "rebalance": "weekly",
+            "longOnly": True,
+            "topN": 2,
+            "lookbackWindow": 20,
+            "holdingPeriod": 5,
+            "costModel": "default",
+            "rankingSchemaName": "quality",
+            "intrabarConflictPolicy": "stop_first",
+            "regimePolicy": {
+                "modelName": "default-regime",
+                "modelVersion": 1,
+                "mode": "activation_gate",
+                "activation": {
+                    "allowedRegimes": ["trending_up"],
+                    "blockedRegimes": ["liquidity_stress"],
+                    "honorModelHalt": True,
+                    "blockWhenUnclassified": True,
+                    "inactiveAction": "target_zero",
+                },
+            },
+            "exits": [],
+        }
+    ).regimePolicy
+    policy_events: list[dict[str, object]] = []
+
+    active_multiplier = _regime_activation_multiplier(
+        policy,
+        {"active_regimes": ["trending_up"], "halt_flag": False},
+        current_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+        policy_event_rows=policy_events,
+    )
+    blocked_multiplier = _regime_activation_multiplier(
+        policy,
+        {"active_regimes": ["liquidity_stress"], "halt_flag": False},
+        current_ts=datetime(2026, 3, 3, 14, 35, tzinfo=timezone.utc),
+        policy_event_rows=policy_events,
+    )
+
+    assert active_multiplier == pytest.approx(1.0)
+    assert blocked_multiplier == pytest.approx(0.0)
+    assert policy_events[0]["reason_code"] == "allowed_regime"
+    assert policy_events[1]["reason_code"] == "blocked_regime"
+    assert policy_events[1]["action"] == "target_zero"
+
+
+def test_regime_activation_gate_blocks_missing_backtest_snapshot() -> None:
+    policy = StrategyConfig.model_validate(
+        {
+            "universeConfigName": "large-cap-quality",
+            "rebalance": "weekly",
+            "longOnly": True,
+            "topN": 2,
+            "lookbackWindow": 20,
+            "holdingPeriod": 5,
+            "costModel": "default",
+            "rankingSchemaName": "quality",
+            "intrabarConflictPolicy": "stop_first",
+            "regimePolicy": {
+                "modelName": "default-regime",
+                "modelVersion": 1,
+                "mode": "activation_gate",
+                "activation": {
+                    "allowedRegimes": ["trending_up"],
+                    "blockedRegimes": [],
+                    "honorModelHalt": True,
+                    "blockWhenUnclassified": True,
+                    "inactiveAction": "target_zero",
+                },
+            },
+            "exits": [],
+        }
+    ).regimePolicy
+    policy_events: list[dict[str, object]] = []
+
+    with pytest.raises(ValueError, match="gold-regime output is missing or incomplete"):
+        _regime_activation_multiplier(
+            policy,
+            None,
+            current_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+            policy_event_rows=policy_events,
+        )
+
+    assert policy_events[0]["decision"] == "blocked"
+    assert policy_events[0]["reason_code"] == "missing_regime_snapshot"

@@ -47,6 +47,54 @@ async def test_save_regime_policy_validates_model_revision_and_persists(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_save_regime_policy_persists_activation_gate_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(
+        RegimeRepository,
+        "get_regime_model_revision",
+        lambda self, name, version=None: {"name": name, "version": version},
+    )
+
+    def fake_save(self, family_key, *, name, config, description="", **metadata):  # type: ignore[no-untyped-def]
+        captured.update(
+            {"family": family_key, "name": name, "config": config, "description": description, "metadata": metadata}
+        )
+        return {"name": name, "version": 1, "description": description, "config": config}
+
+    monkeypatch.setattr(ConfigLibraryRepository, "save_config", fake_save)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/regime-policies/",
+            json={
+                "name": "gate-trend",
+                "description": "Activate only in trend regimes",
+                "config": {
+                    "modelName": "default-regime",
+                    "modelVersion": 3,
+                    "mode": "activation_gate",
+                    "activation": {
+                        "allowedRegimes": ["trending_up"],
+                        "blockedRegimes": ["liquidity_stress"],
+                        "honorModelHalt": True,
+                        "blockWhenUnclassified": True,
+                        "inactiveAction": "target_zero",
+                    },
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    assert captured["family"] == "regimePolicy"
+    assert captured["config"]["mode"] == "activation_gate"
+    assert captured["config"]["activation"]["allowedRegimes"] == ["trending_up"]
+    assert captured["config"]["activation"]["inactiveAction"] == "target_zero"
+
+
+@pytest.mark.asyncio
 async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
     captured: dict[str, object] = {}

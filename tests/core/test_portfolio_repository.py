@@ -209,6 +209,7 @@ def test_create_rebalance_preview_uses_notional_targets(monkeypatch) -> None:
     )
     monkeypatch.setattr(PortfolioRepository, "get_portfolio_revision", lambda self, name, *, version=None: revision)
     monkeypatch.setattr(PortfolioRepository, "get_snapshot", lambda self, account_id: snapshot)
+    monkeypatch.setattr(PortfolioRepository, "_regime_activation_decision_for_strategy", lambda *args, **kwargs: None)
 
     proposal = PortfolioRepository("postgresql://user:pass@localhost/db").create_rebalance_preview(
         "acct-core",
@@ -219,3 +220,179 @@ def test_create_rebalance_preview_uses_notional_targets(monkeypatch) -> None:
     assert proposal.estimatedCashImpact == -40000.0
     assert proposal.estimatedTurnover == 0.2
     assert proposal.trades[0].estimatedNotional == 40000.0
+
+
+def test_create_rebalance_preview_zeroes_inactive_regime_gate(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr("core.portfolio_repository.connect", lambda _dsn: _FakeConnection(cursor))
+    account = PortfolioAccount(
+        accountId="acct-core",
+        name="Core",
+        status="active",
+        mode="internal_model_managed",
+        accountingDepth="position_level",
+        cadenceMode="strategy_native",
+        baseCurrency="USD",
+        inceptionDate=date(2026, 1, 2),
+        activePortfolioName="core-book",
+        activePortfolioVersion=1,
+    )
+    revision = PortfolioRevision.model_validate(
+        {
+            "portfolioName": "core-book",
+            "version": 1,
+            "allocationMode": "notional_base_ccy",
+            "allocatableCapital": 100000,
+            "allocations": [
+                {
+                    "sleeveId": "core-growth",
+                    "strategy": {"strategyName": "growth", "strategyVersion": 1},
+                    "allocationMode": "notional_base_ccy",
+                    "targetNotionalBaseCcy": 50000,
+                }
+            ],
+        }
+    )
+    snapshot = PortfolioSnapshot(
+        accountId="acct-core",
+        accountName="Core",
+        asOf=date(2026, 4, 26),
+        nav=200000.0,
+        cash=100000.0,
+        grossExposure=0.5,
+        netExposure=0.5,
+        sinceInceptionPnl=0.0,
+        sinceInceptionReturn=0.0,
+        currentDrawdown=0.0,
+        slices=[
+            StrategySliceAttribution(
+                asOf=date(2026, 4, 26),
+                sleeveId="core-growth",
+                strategyName="growth",
+                strategyVersion=1,
+                targetWeight=0.25,
+                actualWeight=0.05,
+                marketValue=10000.0,
+                grossExposure=0.05,
+                netExposure=0.05,
+            )
+        ],
+    )
+    monkeypatch.setattr(PortfolioRepository, "get_account", lambda self, account_id: account)
+    monkeypatch.setattr(
+        PortfolioRepository,
+        "get_active_assignment",
+        lambda self, account_id, as_of=None: PortfolioAssignment(
+            assignmentId="assign-1",
+            accountId=account_id,
+            accountVersion=1,
+            portfolioName="core-book",
+            portfolioVersion=1,
+            effectiveFrom=date(2026, 1, 2),
+            status="active",
+        ),
+    )
+    monkeypatch.setattr(PortfolioRepository, "get_portfolio_revision", lambda self, name, *, version=None: revision)
+    monkeypatch.setattr(PortfolioRepository, "get_snapshot", lambda self, account_id: snapshot)
+    monkeypatch.setattr(
+        PortfolioRepository,
+        "_regime_activation_decision_for_strategy",
+        lambda *args, **kwargs: {
+            "state": "inactive",
+            "reasonCode": "blocked_regime",
+            "inactiveAction": "target_zero",
+            "targetWeightMultiplier": 0.0,
+        },
+    )
+
+    proposal = PortfolioRepository("postgresql://user:pass@localhost/db").create_rebalance_preview(
+        "acct-core",
+        as_of=date(2026, 4, 26),
+    )
+
+    assert proposal.blocked is False
+    assert proposal.estimatedCashImpact == 10000.0
+    assert proposal.estimatedTurnover == 0.05
+    assert proposal.trades[0].side == "sell"
+    assert proposal.trades[0].estimatedNotional == 10000.0
+    assert "target to zero" in proposal.warnings[0]
+
+
+def test_create_rebalance_preview_blocks_unknown_regime_gate(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr("core.portfolio_repository.connect", lambda _dsn: _FakeConnection(cursor))
+    account = PortfolioAccount(
+        accountId="acct-core",
+        name="Core",
+        status="active",
+        mode="internal_model_managed",
+        accountingDepth="position_level",
+        cadenceMode="strategy_native",
+        baseCurrency="USD",
+        inceptionDate=date(2026, 1, 2),
+        activePortfolioName="core-book",
+        activePortfolioVersion=1,
+    )
+    revision = PortfolioRevision.model_validate(
+        {
+            "portfolioName": "core-book",
+            "version": 1,
+            "allocationMode": "notional_base_ccy",
+            "allocatableCapital": 100000,
+            "allocations": [
+                {
+                    "sleeveId": "core-growth",
+                    "strategy": {"strategyName": "growth", "strategyVersion": 1},
+                    "allocationMode": "notional_base_ccy",
+                    "targetNotionalBaseCcy": 50000,
+                }
+            ],
+        }
+    )
+    snapshot = PortfolioSnapshot(
+        accountId="acct-core",
+        accountName="Core",
+        asOf=date(2026, 4, 26),
+        nav=200000.0,
+        cash=100000.0,
+        grossExposure=0.5,
+        netExposure=0.5,
+        sinceInceptionPnl=0.0,
+        sinceInceptionReturn=0.0,
+        currentDrawdown=0.0,
+        slices=[],
+    )
+    monkeypatch.setattr(PortfolioRepository, "get_account", lambda self, account_id: account)
+    monkeypatch.setattr(
+        PortfolioRepository,
+        "get_active_assignment",
+        lambda self, account_id, as_of=None: PortfolioAssignment(
+            assignmentId="assign-1",
+            accountId=account_id,
+            accountVersion=1,
+            portfolioName="core-book",
+            portfolioVersion=1,
+            effectiveFrom=date(2026, 1, 2),
+            status="active",
+        ),
+    )
+    monkeypatch.setattr(PortfolioRepository, "get_portfolio_revision", lambda self, name, *, version=None: revision)
+    monkeypatch.setattr(PortfolioRepository, "get_snapshot", lambda self, account_id: snapshot)
+    monkeypatch.setattr(
+        PortfolioRepository,
+        "_regime_activation_decision_for_strategy",
+        lambda *args, **kwargs: {
+            "state": "unknown",
+            "reasonCode": "missing_regime_snapshot",
+            "targetWeightMultiplier": 1.0,
+        },
+    )
+
+    proposal = PortfolioRepository("postgresql://user:pass@localhost/db").create_rebalance_preview(
+        "acct-core",
+        as_of=date(2026, 4, 26),
+    )
+
+    assert proposal.blocked is True
+    assert "unknown" in proposal.blockedReasons[0]
+    assert "missing_regime_snapshot" in proposal.blockedReasons[0]

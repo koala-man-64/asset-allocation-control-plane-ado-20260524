@@ -39,7 +39,7 @@ from asset_allocation_contracts.portfolio import (
     RebalanceTradeProposal,
 )
 from asset_allocation_runtime_common.foundation.postgres import connect
-from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME
+from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME, evaluate_regime_activation
 from api.data_service import DataService
 from core.portfolio_analytics import derive_next_rebalance, derive_portfolio_forecast
 from core.regime_repository import RegimeRepository
@@ -346,6 +346,15 @@ def _target_value_for_allocation(allocation: Any, *, allocation_mode: str, nav: 
     return nav * float(allocation.targetWeight)
 
 
+def _model_dump_json(value: Any) -> dict[str, Any]:
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return dict(dump(mode="json"))
+    if isinstance(value, dict):
+        return dict(value)
+    return {}
+
+
 class PortfolioRepository:
     def __init__(self, dsn: Optional[str] = None):
         self.dsn = dsn or os.environ.get("POSTGRES_DSN")
@@ -356,6 +365,32 @@ class PortfolioRepository:
         if not self.dsn:
             raise ValueError("Database connection not configured")
         return self.dsn
+
+    def _regime_activation_decision_for_strategy(
+        self,
+        *,
+        strategy_name: str,
+        strategy_version: int,
+        strategy_revision: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        revision = strategy_revision
+        if revision is None:
+            revision = StrategyRepository(self._require_dsn()).get_strategy_revision(strategy_name, version=strategy_version)
+        config = revision.get("config") if isinstance(revision, dict) else None
+        if not isinstance(config, dict):
+            return None
+        policy = config.get("regimePolicy")
+        if not isinstance(policy, dict):
+            return None
+        if str(policy.get("mode") or "observe_only").strip() != "activation_gate":
+            return None
+        model_name = str(policy.get("modelName") or DEFAULT_REGIME_MODEL_NAME).strip() or DEFAULT_REGIME_MODEL_NAME
+        model_version = int(policy["modelVersion"]) if policy.get("modelVersion") is not None else None
+        snapshot = RegimeRepository(self._require_dsn()).get_regime_latest(
+            model_name=model_name,
+            model_version=model_version,
+        )
+        return _model_dump_json(evaluate_regime_activation(policy, snapshot))
 
     def _generate_account_id(self, name: str) -> str:
         base = f"acct-{_slugify(name)}"
@@ -1442,12 +1477,29 @@ class PortfolioRepository:
             if not actual_by_sleeve:
                 warnings.append("Preview is sleeve-level and synthetic because look-through positions are not materialized yet.")
             for allocation in portfolio_revision.allocations:
+                activation_decision = self._regime_activation_decision_for_strategy(
+                    strategy_name=allocation.strategy.strategyName,
+                    strategy_version=int(allocation.strategy.strategyVersion),
+                )
+                target_multiplier = 1.0
+                if activation_decision is not None:
+                    state = str(activation_decision.get("state") or "").strip()
+                    reason = str(activation_decision.get("reasonCode") or "unknown").strip()
+                    if state == "unknown":
+                        blocked_reasons.append(
+                            f"Regime activation state is unknown for sleeve '{allocation.sleeveId}' ({reason})."
+                        )
+                    elif state == "inactive":
+                        target_multiplier = float(activation_decision.get("targetWeightMultiplier") or 0.0)
+                        warnings.append(
+                            f"Regime policy set sleeve '{allocation.sleeveId}' target to zero ({reason})."
+                        )
                 current_value = actual_by_sleeve.get(allocation.sleeveId, 0.0)
                 target_value = _target_value_for_allocation(
                     allocation,
                     allocation_mode=str(portfolio_revision.allocationMode),
                     nav=nav,
-                )
+                ) * target_multiplier
                 delta = target_value - current_value
                 if abs(delta) < max(nav * 0.0025, 1.0):
                     continue
@@ -2049,6 +2101,7 @@ class PortfolioRepository:
         snapshot = self.get_snapshot(account_id)
         freshness = snapshot.freshness if snapshot else []
         strategy_dependencies: list[dict[str, Any]] = []
+        regime_activation_decisions: list[dict[str, Any]] = []
         if portfolio_revision is not None:
             strategy_repo = StrategyRepository(self._require_dsn())
             for allocation in portfolio_revision.allocations:
@@ -2057,6 +2110,20 @@ class PortfolioRepository:
                     version=allocation.strategy.strategyVersion,
                 )
                 if dependency:
+                    activation_decision = self._regime_activation_decision_for_strategy(
+                        strategy_name=allocation.strategy.strategyName,
+                        strategy_version=int(allocation.strategy.strategyVersion),
+                        strategy_revision=dependency,
+                    )
+                    if activation_decision is not None:
+                        dependency = dict(dependency)
+                        dependency["regimeActivation"] = {
+                            "sleeveId": allocation.sleeveId,
+                            "strategyName": allocation.strategy.strategyName,
+                            "strategyVersion": int(allocation.strategy.strategyVersion),
+                            "decision": activation_decision,
+                        }
+                        regime_activation_decisions.append(dependency["regimeActivation"])
                     strategy_dependencies.append(dependency)
         latest_event = self.get_latest_ledger_event(account_id)
         as_of = snapshot.asOf if snapshot else (_normalize_date(latest_event.effectiveAt) if latest_event else None)
@@ -2074,6 +2141,7 @@ class PortfolioRepository:
             "asOf": as_of.isoformat() if isinstance(as_of, date) else None,
             "claimToken": claim_token,
             "strategyDependencies": strategy_dependencies,
+            "regimeActivationDecisions": regime_activation_decisions,
         }
 
     def rebuild_materializations(self, *, account_id: str | None = None) -> dict[str, Any]:
