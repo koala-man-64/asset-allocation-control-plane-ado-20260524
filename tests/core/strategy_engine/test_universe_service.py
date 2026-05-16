@@ -179,6 +179,33 @@ def test_preview_gold_universe_combines_nested_and_or_groups(monkeypatch) -> Non
             condition_results[field_spec.field_id]
         ),
     )
+    monkeypatch.setattr(
+        universe_service,
+        "_load_preview_rows",
+        lambda _conn, symbols: (
+            [
+                {
+                    "symbol": "AAPL",
+                    "name": "Apple Inc.",
+                    "sector": "Technology",
+                    "industry": "Consumer Electronics",
+                    "country": "US",
+                    "close": 182.31,
+                    "volume": 1300000,
+                },
+                {
+                    "symbol": "MSFT",
+                    "name": "Microsoft Corp.",
+                    "sector": "Technology",
+                    "industry": "Software",
+                    "country": "US",
+                    "close": 421.03,
+                    "volume": 990000,
+                },
+            ][: len(symbols)],
+            "2026-05-16",
+        ),
+    )
 
     preview = universe_service.preview_gold_universe("postgresql://test", universe, sample_limit=2)
 
@@ -190,6 +217,11 @@ def test_preview_gold_universe_combines_nested_and_or_groups(monkeypatch) -> Non
         "quality.piotroski_f_score",
     ]
     assert preview["warnings"] == []
+    assert preview["rows"][0]["symbol"] == "AAPL"
+    assert preview["rowCount"] == 2
+    assert preview["previewLimit"] == 2
+    assert preview["truncated"] is False
+    assert preview["asOf"] == "2026-05-16"
 
 
 def test_preview_gold_universe_warns_when_no_symbols_match(monkeypatch) -> None:
@@ -228,12 +260,18 @@ def test_preview_gold_universe_warns_when_no_symbols_match(monkeypatch) -> None:
     monkeypatch.setattr(universe_service, "_load_gold_table_specs", lambda _dsn: specs)
     monkeypatch.setattr(universe_service, "connect", lambda _dsn: _FakeConn())
     monkeypatch.setattr(universe_service, "_fetch_condition_symbols", lambda *_args, **_kwargs: set())
+    monkeypatch.setattr(universe_service, "_load_preview_rows", lambda _conn, _symbols: ([], None))
 
     preview = universe_service.preview_gold_universe("postgresql://test", universe)
 
     assert preview["symbolCount"] == 0
     assert preview["sampleSymbols"] == []
     assert preview["warnings"] == ["Universe preview matched zero symbols."]
+    assert preview["rows"] == []
+    assert preview["rowCount"] == 0
+    assert preview["previewLimit"] == 25
+    assert preview["truncated"] is False
+    assert preview["asOf"] is None
 
 
 def test_preview_gold_universe_rejects_unknown_field_id() -> None:

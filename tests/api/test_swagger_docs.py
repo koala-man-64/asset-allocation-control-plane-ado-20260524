@@ -106,6 +106,11 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
         ]["$ref"]
         == "#/components/schemas/UniversePreviewResponse"
     )
+    preview_schema = body["components"]["schemas"]["UniversePreviewResponse"]
+    assert preview_schema["properties"]["rows"]["items"]["$ref"] == "#/components/schemas/UniversePreviewRow"
+    assert preview_schema["properties"]["rowCount"]["type"] == "integer"
+    assert preview_schema["properties"]["previewLimit"]["type"] == "integer"
+    assert preview_schema["properties"]["truncated"]["type"] == "boolean"
     assert (
         body["paths"]["/api/strategies/{name}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"][
             "$ref"

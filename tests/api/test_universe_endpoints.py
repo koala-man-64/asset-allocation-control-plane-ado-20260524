@@ -89,6 +89,30 @@ async def test_preview_universe_accepts_draft_config(monkeypatch: pytest.MonkeyP
             "sampleSymbols": ["AAPL", "MSFT"],
             "fieldsUsed": ["market.close"],
             "warnings": [],
+            "rows": [
+                {
+                    "symbol": "AAPL",
+                    "name": "Apple Inc.",
+                    "sector": "Technology",
+                    "industry": "Consumer Electronics",
+                    "country": "US",
+                    "close": 182.31,
+                    "volume": 1300000,
+                },
+                {
+                    "symbol": "MSFT",
+                    "name": "Microsoft Corp.",
+                    "sector": "Technology",
+                    "industry": "Software",
+                    "country": "US",
+                    "close": 421.03,
+                    "volume": 990000,
+                },
+            ],
+            "rowCount": 2,
+            "previewLimit": sample_limit,
+            "truncated": False,
+            "asOf": "2026-05-16",
         },
     )
 
@@ -99,6 +123,8 @@ async def test_preview_universe_accepts_draft_config(monkeypatch: pytest.MonkeyP
     assert response.status_code == 200
     assert response.json()["symbolCount"] == 2
     assert response.json()["fieldsUsed"] == ["market.close"]
+    assert response.json()["rows"][0]["symbol"] == "AAPL"
+    assert response.json()["previewLimit"] == 25
 
 
 @pytest.mark.asyncio
@@ -185,6 +211,30 @@ async def test_generate_universe_config_draft_returns_validated_unsaved_draft(
             "sampleSymbols": ["AAPL", "MSFT"],
             "fieldsUsed": ["market.close"],
             "warnings": [],
+            "rows": [
+                {
+                    "symbol": "AAPL",
+                    "name": "Apple Inc.",
+                    "sector": "Technology",
+                    "industry": "Consumer Electronics",
+                    "country": "US",
+                    "close": 182.31,
+                    "volume": 1300000,
+                },
+                {
+                    "symbol": "MSFT",
+                    "name": "Microsoft Corp.",
+                    "sector": "Technology",
+                    "industry": "Software",
+                    "country": "US",
+                    "close": 421.03,
+                    "volume": 990000,
+                },
+            ],
+            "rowCount": 2,
+            "previewLimit": sample_limit,
+            "truncated": False,
+            "asOf": "2026-05-16",
         },
     )
 
@@ -206,6 +256,7 @@ async def test_generate_universe_config_draft_returns_validated_unsaved_draft(
     assert body["draft"]["identity"]["status"] == "draft"
     assert body["draft"]["identity"]["version"] == 1
     assert body["preview"]["symbolCount"] == 2
+    assert body["preview"]["rows"][0]["symbol"] == "AAPL"
     assert body["fieldsUsed"] == ["market.close"]
     assert captured["model_override"] == "gpt-5.4-mini"
     assert captured["max_output_tokens_override"] == 4000

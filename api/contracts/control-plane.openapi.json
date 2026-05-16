@@ -31808,12 +31808,60 @@
         "type": "object"
       },
       "UniversePreviewResponse": {
+        "additionalProperties": false,
         "properties": {
+          "asOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
           "fieldsUsed": {
             "items": {
+              "enum": [
+                "market.close",
+                "security.is_active",
+                "security.sector",
+                "security.delisted_at",
+                "market.trade_date",
+                "market.timestamp",
+                "returns.return_20d",
+                "returns.return_126d",
+                "quality.piotroski_f_score",
+                "earnings.surprise_pct",
+                "security.market_cap",
+                "market.dollar_volume_20d",
+                "security.primary_listing",
+                "security.country",
+                "security.is_price_liquidity_eligible"
+              ],
               "type": "string"
             },
             "title": "Fieldsused",
+            "type": "array"
+          },
+          "previewLimit": {
+            "default": 25,
+            "minimum": 1.0,
+            "title": "Previewlimit",
+            "type": "integer"
+          },
+          "rowCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Rowcount",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/UniversePreviewRow"
+            },
+            "title": "Rows",
             "type": "array"
           },
           "sampleSymbols": {
@@ -31824,12 +31872,20 @@
             "type": "array"
           },
           "source": {
+            "const": "postgres_gold",
+            "default": "postgres_gold",
             "title": "Source",
             "type": "string"
           },
           "symbolCount": {
+            "minimum": 0.0,
             "title": "Symbolcount",
             "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           },
           "warnings": {
             "items": {
@@ -31840,12 +31896,92 @@
           }
         },
         "required": [
-          "source",
-          "symbolCount",
-          "sampleSymbols",
-          "fieldsUsed"
+          "symbolCount"
         ],
         "title": "UniversePreviewResponse",
+        "type": "object"
+      },
+      "UniversePreviewRow": {
+        "additionalProperties": false,
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "UniversePreviewRow",
         "type": "object"
       },
       "UpdateRowRequest": {

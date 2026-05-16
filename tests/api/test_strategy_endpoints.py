@@ -298,3 +298,60 @@ async def test_universe_preview_endpoint_maps_validation_errors_to_400(
 
     assert response.status_code == 400
     assert "Unknown universe field" in response.text
+
+
+@pytest.mark.asyncio
+async def test_universe_preview_endpoint_returns_preview_rows_and_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    def fake_preview(_dsn: str, _universe, *, sample_limit: int = 25):  # type: ignore[no-untyped-def]
+        return {
+            "source": "postgres_gold",
+            "symbolCount": 3,
+            "sampleSymbols": ["AAPL", "MSFT"],
+            "fieldsUsed": ["market.close"],
+            "warnings": [],
+            "rows": [
+                {
+                    "symbol": "AAPL",
+                    "name": "Apple Inc.",
+                    "sector": "Technology",
+                    "industry": "Consumer Electronics",
+                    "country": "US",
+                    "close": 182.31,
+                    "volume": 1300000,
+                },
+                {
+                    "symbol": "MSFT",
+                    "name": "Microsoft Corp.",
+                    "sector": "Technology",
+                    "industry": "Software",
+                    "country": "US",
+                    "close": 421.03,
+                    "volume": 990000,
+                },
+            ],
+            "rowCount": 3,
+            "previewLimit": sample_limit,
+            "truncated": True,
+            "asOf": "2026-05-16",
+        }
+
+    monkeypatch.setattr(strategy_endpoints, "preview_gold_universe", fake_preview)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/strategies/universe/preview",
+            json={"universe": _sample_universe_payload(), "sampleLimit": 2},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["symbolCount"] == 3
+    assert payload["rowCount"] == 3
+    assert payload["previewLimit"] == 2
+    assert payload["truncated"] is True
+    assert payload["rows"][0]["symbol"] == "AAPL"

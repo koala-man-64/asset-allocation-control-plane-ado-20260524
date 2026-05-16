@@ -282,25 +282,107 @@ def preview_gold_universe(
             table_specs,
             supported_field_specs,
         )
+        ordered_symbols = sorted(symbols)
+        preview_symbols = ordered_symbols[:sample_limit]
+        rows, as_of = _load_preview_rows(conn, preview_symbols)
 
-    ordered_symbols = sorted(symbols)
     warnings: list[str] = []
     if not ordered_symbols:
         warnings.append("Universe preview matched zero symbols.")
+    truncated = len(ordered_symbols) > sample_limit
 
     logger.info(
-        "Universe preview resolved: fields=%s symbol_count=%d sample_limit=%d",
+        "Universe preview resolved: fields=%s symbol_count=%d sample_limit=%d row_count=%d truncated=%s",
         ",".join(sorted(fields_used)),
         len(ordered_symbols),
         sample_limit,
+        len(rows),
+        truncated,
     )
     return {
         "source": "postgres_gold",
         "symbolCount": len(ordered_symbols),
-        "sampleSymbols": ordered_symbols[:sample_limit],
+        "sampleSymbols": preview_symbols,
         "fieldsUsed": sorted(fields_used),
         "warnings": warnings,
+        "rows": rows,
+        "rowCount": len(ordered_symbols),
+        "previewLimit": sample_limit,
+        "truncated": truncated,
+        "asOf": as_of,
     }
+
+
+def _load_preview_rows(conn: Any, symbols: list[str]) -> tuple[list[dict[str, Any]], str | None]:
+    if not symbols:
+        return [], None
+
+    symbols_table = f"{_quote_identifier('core')}.{_quote_identifier('symbols')}"
+    market_table = f"{_quote_identifier('gold')}.{_quote_identifier('market_data')}"
+    values_sql = ", ".join(["(%s)"] * len(symbols))
+    query = f"""
+        WITH matched(symbol) AS (
+            VALUES {values_sql}
+        ),
+        latest_market AS (
+            SELECT DISTINCT ON (upper(m.symbol))
+              upper(m.symbol) AS symbol,
+              m.date AS as_of,
+              m.close AS close,
+              m.volume AS volume
+            FROM {market_table} AS m
+            JOIN matched ON upper(m.symbol) = matched.symbol
+            WHERE m.symbol IS NOT NULL
+            ORDER BY upper(m.symbol), m.date DESC NULLS LAST
+        )
+        SELECT
+          matched.symbol,
+          NULLIF(btrim(s.name), '') AS name,
+          NULLIF(btrim(s.sector), '') AS sector,
+          NULLIF(btrim(s.industry), '') AS industry,
+          NULLIF(btrim(s.country), '') AS country,
+          latest_market.close,
+          latest_market.volume,
+          latest_market.as_of
+        FROM matched
+        LEFT JOIN {symbols_table} AS s ON upper(s.symbol) = matched.symbol
+        LEFT JOIN latest_market ON latest_market.symbol = matched.symbol
+        ORDER BY matched.symbol
+    """
+
+    with conn.cursor() as cur:
+        cur.execute(query, symbols)
+        fetched = cur.fetchall()
+
+    rows: list[dict[str, Any]] = []
+    latest_as_of: date | None = None
+    for symbol, name, sector, industry, country, close, volume, as_of in fetched:
+        normalized_symbol = str(symbol or "").strip().upper()
+        if not normalized_symbol:
+            continue
+
+        row = {
+            "symbol": normalized_symbol,
+            "name": str(name).strip() if name not in (None, "") else None,
+            "sector": str(sector).strip() if sector not in (None, "") else None,
+            "industry": str(industry).strip() if industry not in (None, "") else None,
+            "country": str(country).strip() if country not in (None, "") else None,
+            "close": float(close) if close is not None else None,
+            "volume": int(volume) if volume is not None else None,
+        }
+        rows.append(row)
+
+        if isinstance(as_of, datetime):
+            candidate_as_of = as_of.date()
+        elif isinstance(as_of, date):
+            candidate_as_of = as_of
+        else:
+            candidate_as_of = None
+
+        if candidate_as_of is not None and (latest_as_of is None or candidate_as_of > latest_as_of):
+            latest_as_of = candidate_as_of
+
+    return rows, latest_as_of.isoformat() if latest_as_of is not None else None
 
 
 def validate_universe_definition_support(dsn: str, universe: Any) -> UniverseDefinition:
