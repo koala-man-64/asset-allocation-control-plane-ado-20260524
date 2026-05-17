@@ -33,6 +33,8 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "core.universe_config_revisions" in text
     assert "core.rebalance_policy_configs" in text
     assert "core.rebalance_policy_config_revisions" in text
+    assert "core.risk_policy_configs" in text
+    assert "core.risk_policy_config_revisions" in text
     assert "information_schema.columns" in text
     assert "config_hash" in text
     assert "published_at" in text
@@ -40,13 +42,14 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "create_universe_config_if_missing" in text
     assert "create_config_if_missing" in text
     assert "rebalancePolicy" in text
+    assert "riskPolicy" in text
 
 
 def test_configuration_provisioner_defaults_to_all_registered_families(monkeypatch) -> None:
     from scripts.ops.provision import provision_configurations as provisioner
 
     schema_checks: list[list[str]] = []
-    rebalance_families: list[str] = []
+    library_families: list[str] = []
 
     def fake_schema_check(_dsn: str, families: list[str]) -> None:
         schema_checks.append(families)
@@ -55,7 +58,7 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
         return {"name": name, "version": 1, "description": description, "config": config, "created": False}
 
     def fake_config_create(self, family_key, *, name, config, description="", **_metadata):  # type: ignore[no-untyped-def]
-        rebalance_families.append(family_key)
+        library_families.append(family_key)
         return {"name": name, "version": 1, "description": description, "config": config, "created": False}
 
     monkeypatch.setattr(provisioner, "_assert_family_schema_exists", fake_schema_check)
@@ -70,8 +73,8 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
 
     summary = provisioner.provision_preset_configurations("postgresql://user:pass@localhost/db")
 
-    assert schema_checks == [["universe", "rebalancePolicy"]]
-    assert summary["families"] == ["universe", "rebalancePolicy"]
+    assert schema_checks == [["universe", "rebalancePolicy", "riskPolicy"]]
+    assert summary["families"] == ["universe", "rebalancePolicy", "riskPolicy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 40
-    assert rebalance_families == ["rebalancePolicy"] * 20
+    assert summary["skipped"] == 47
+    assert library_families == ["rebalancePolicy"] * 20 + ["riskPolicy"] * 7

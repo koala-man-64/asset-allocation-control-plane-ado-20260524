@@ -61,6 +61,56 @@ def _rebalance_policy(
     }
 
 
+def _nav_circuit_breaker_policy(
+    *,
+    scope: str = "strategy",
+    stop_loss_threshold_pct: float | None = None,
+    stop_loss_action: str | None = None,
+    stop_loss_reduction_pct: float | None = None,
+    take_profit_threshold_pct: float | None = None,
+    take_profit_action: str | None = None,
+    take_profit_reduction_pct: float | None = None,
+    cooldown_bars: int = 0,
+    require_approval: bool = False,
+) -> dict[str, Any]:
+    if scope not in {"strategy", "sleeve"}:
+        raise ValueError(f"Unsupported NAV circuit breaker scope: {scope}")
+    if stop_loss_threshold_pct is None and take_profit_threshold_pct is None:
+        raise ValueError("NAV circuit breaker policies require stop-loss or take-profit rules.")
+
+    policy: dict[str, Any] = {
+        "enabled": True,
+        "scope": scope,
+        "reentry": {
+            "cooldownBars": cooldown_bars,
+            "requireApproval": require_approval,
+        },
+    }
+    if stop_loss_threshold_pct is not None:
+        stop_loss: dict[str, Any] = {
+            "id": f"{scope}-nav-drawdown",
+            "enabled": True,
+            "basis": f"{scope}_nav_drawdown",
+            "thresholdPct": stop_loss_threshold_pct,
+            "action": stop_loss_action or "reduce_exposure",
+        }
+        if stop_loss_reduction_pct is not None:
+            stop_loss["reductionPct"] = stop_loss_reduction_pct
+        policy["stopLoss"] = stop_loss
+    if take_profit_threshold_pct is not None:
+        take_profit: dict[str, Any] = {
+            "id": f"{scope}-nav-gain",
+            "enabled": True,
+            "basis": f"{scope}_nav_gain",
+            "thresholdPct": take_profit_threshold_pct,
+            "action": take_profit_action or "rebalance_to_target",
+        }
+        if take_profit_reduction_pct is not None:
+            take_profit["reductionPct"] = take_profit_reduction_pct
+        policy["takeProfit"] = take_profit
+    return {"policy": policy}
+
+
 def _live_current_clauses() -> list[dict[str, Any]]:
     return [
         _condition("security.is_active", "eq", value=True),
@@ -674,9 +724,102 @@ REBALANCE_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
 )
 
+RISK_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb01_strategy_soft_freeze",
+        description="Early strategy-level NAV drawdown circuit breaker that freezes new buys before forced de-risking.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=4.0,
+            stop_loss_action="freeze_buys",
+            cooldown_bars=1,
+        ),
+    ),
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb02_strategy_core_band",
+        description="Default strategy-level NAV band with an 8% drawdown cut and 15% gain rebalance.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=8.0,
+            stop_loss_action="reduce_exposure",
+            stop_loss_reduction_pct=50.0,
+            take_profit_threshold_pct=15.0,
+            take_profit_action="rebalance_to_target",
+            cooldown_bars=5,
+        ),
+    ),
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb03_strategy_pilot_band",
+        description="Production-candidate pilot NAV band with tighter drawdown control and approval-gated re-entry.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=6.0,
+            stop_loss_action="reduce_exposure",
+            stop_loss_reduction_pct=50.0,
+            take_profit_threshold_pct=12.0,
+            take_profit_action="rebalance_to_target",
+            cooldown_bars=5,
+            require_approval=True,
+        ),
+    ),
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb04_strategy_defensive_band",
+        description="Capital-preservation NAV band with tighter drawdown control and approval-gated re-entry.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=5.0,
+            stop_loss_action="reduce_exposure",
+            stop_loss_reduction_pct=60.0,
+            take_profit_threshold_pct=10.0,
+            take_profit_action="rebalance_to_target",
+            cooldown_bars=5,
+            require_approval=True,
+        ),
+    ),
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb05_strategy_long_short_band",
+        description="Long/short strategy NAV band with drawdown control and gain rebalancing.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=7.0,
+            stop_loss_action="reduce_exposure",
+            stop_loss_reduction_pct=50.0,
+            take_profit_threshold_pct=14.0,
+            take_profit_action="rebalance_to_target",
+            cooldown_bars=5,
+        ),
+    ),
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb06_catalyst_event_guarded",
+        description="Catalyst-aware NAV guard that freezes new buys after a drawdown instead of forcing gap-driven selling.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=5.0,
+            stop_loss_action="freeze_buys",
+            take_profit_threshold_pct=12.0,
+            take_profit_action="rebalance_to_target",
+            cooldown_bars=3,
+            require_approval=True,
+        ),
+    ),
+    PresetConfiguration(
+        family="riskPolicy",
+        name="ncb07_strategy_stress_de_risk",
+        description="Stress-only NAV circuit breaker for aggressive de-risking without making liquidation the default path.",
+        config=_nav_circuit_breaker_policy(
+            stop_loss_threshold_pct=3.0,
+            stop_loss_action="reduce_exposure",
+            stop_loss_reduction_pct=75.0,
+            cooldown_bars=10,
+            require_approval=True,
+        ),
+    ),
+)
+
 PRESETS_BY_FAMILY: dict[str, tuple[PresetConfiguration, ...]] = {
     "universe": UNIVERSE_PRESETS,
     "rebalancePolicy": REBALANCE_POLICY_PRESETS,
+    "riskPolicy": RISK_POLICY_PRESETS,
 }
 
 

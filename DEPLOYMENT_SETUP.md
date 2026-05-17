@@ -57,11 +57,17 @@ Run shared Azure bootstrap from this repo. Do not bootstrap shared Azure runtime
 
 `provision_configurations.ps1` seeds reusable preset configuration rows after Postgres migrations. It is idempotent
 for unchanged presets and fails rather than overwriting same-name user-edited configs. With no `-Family` argument it
-provisions all registered preset families, currently universe and rebalance-policy configs. To seed only rebalance
-policies, run:
+provisions all registered preset families, currently universe, rebalance-policy, and NAV circuit-breaker risk-policy
+configs. To seed only rebalance policies, run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family rebalancePolicy
+```
+
+To seed only NAV circuit-breaker risk policies, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family riskPolicy
 ```
 
 `provision_entra_oidc.ps1` grants the operator only baseline/read-oriented roles by default. Use

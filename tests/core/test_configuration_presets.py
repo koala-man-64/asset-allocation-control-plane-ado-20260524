@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from core.configuration_presets import REBALANCE_POLICY_PRESETS, UNIVERSE_PRESETS, iter_presets
-from core.strategy_engine.contracts import RebalancePolicy, UniverseDefinition
+from core.configuration_presets import REBALANCE_POLICY_PRESETS, RISK_POLICY_PRESETS, UNIVERSE_PRESETS, iter_presets
+from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP
 
 
@@ -55,6 +55,16 @@ EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
     "rp20_quarterly_index_aligned",
 ]
 
+EXPECTED_RISK_POLICY_PRESET_NAMES = [
+    "ncb01_strategy_soft_freeze",
+    "ncb02_strategy_core_band",
+    "ncb03_strategy_pilot_band",
+    "ncb04_strategy_defensive_band",
+    "ncb05_strategy_long_short_band",
+    "ncb06_catalyst_event_guarded",
+    "ncb07_strategy_stress_de_risk",
+]
+
 
 def _walk(value: Any):
     if isinstance(value, dict):
@@ -84,6 +94,14 @@ def test_rebalance_policy_presets_have_expected_unique_names() -> None:
     assert len(set(names)) == len(names)
 
 
+def test_risk_policy_presets_have_expected_unique_names() -> None:
+    names = [preset.name for preset in RISK_POLICY_PRESETS]
+
+    assert names == EXPECTED_RISK_POLICY_PRESET_NAMES
+    assert len(names) == 7
+    assert len(set(names)) == len(names)
+
+
 def test_universe_presets_validate_against_universe_definition() -> None:
     for preset in UNIVERSE_PRESETS:
         assert preset.family == "universe"
@@ -98,6 +116,18 @@ def test_rebalance_policy_presets_validate_against_rebalance_policy() -> None:
         assert validated.cadence in {"monthly", "quarterly"}
         assert validated.dayRule in {"first_trading_day", "last_trading_day"}
         assert validated.anchor in {"close", "next_open"}
+
+
+def test_risk_policy_presets_validate_against_strategy_risk_policy() -> None:
+    for preset in RISK_POLICY_PRESETS:
+        assert preset.family == "riskPolicy"
+        assert set(preset.config) == {"policy"}
+        validated = StrategyRiskPolicy.model_validate(preset.config["policy"])
+        assert validated.enabled is True
+        assert validated.scope == "strategy"
+        # These are reusable NAV circuit-breaker overlays, not complete operating-mode risk policies.
+        assert validated.operatingMode is None
+        assert validated.stopLoss is not None or validated.takeProfit is not None
 
 
 def test_universe_presets_only_use_supported_fields_and_literal_values() -> None:
@@ -139,6 +169,35 @@ def test_rebalance_policy_presets_use_static_supported_values() -> None:
         ), preset.name
 
 
+def test_risk_policy_presets_use_static_supported_nav_circuit_values() -> None:
+    allowed_policy_keys = {"enabled", "scope", "stopLoss", "takeProfit", "reentry"}
+    allowed_stop_actions = {"reduce_exposure", "liquidate", "freeze_buys"}
+    allowed_take_profit_actions = {"reduce_exposure", "rebalance_to_target"}
+
+    for preset in RISK_POLICY_PRESETS:
+        policy = preset.config["policy"]
+        assert set(policy) <= allowed_policy_keys
+        assert policy["scope"] == "strategy"
+        if "stopLoss" in policy:
+            stop_loss = policy["stopLoss"]
+            assert stop_loss["basis"] == f"{policy['scope']}_nav_drawdown"
+            assert 0 < stop_loss["thresholdPct"] <= 100
+            assert stop_loss["action"] in allowed_stop_actions
+            if stop_loss["action"] == "reduce_exposure":
+                assert 0 < stop_loss["reductionPct"] <= 100
+        if "takeProfit" in policy:
+            take_profit = policy["takeProfit"]
+            assert take_profit["basis"] == f"{policy['scope']}_nav_gain"
+            assert 0 < take_profit["thresholdPct"] <= 100
+            assert take_profit["action"] in allowed_take_profit_actions
+            if take_profit["action"] == "reduce_exposure":
+                assert 0 < take_profit["reductionPct"] <= 100
+        assert not any(
+            isinstance(value, str) and ("${" in value or "}" in value)
+            for value in _walk(policy)
+        ), preset.name
+
+
 def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
     thresholds: set[float] = set()
     for preset in UNIVERSE_PRESETS:
@@ -156,8 +215,9 @@ def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
 
 
 def test_iter_presets_defaults_to_all_registered_families_and_rejects_unknown_family() -> None:
-    assert iter_presets() == (*UNIVERSE_PRESETS, *REBALANCE_POLICY_PRESETS)
+    assert iter_presets() == (*UNIVERSE_PRESETS, *REBALANCE_POLICY_PRESETS, *RISK_POLICY_PRESETS)
     assert iter_presets(["rebalancePolicy"]) == REBALANCE_POLICY_PRESETS
+    assert iter_presets(["riskPolicy"]) == RISK_POLICY_PRESETS
 
     with pytest.raises(ValueError, match="Unknown preset configuration family"):
         iter_presets(["universe", "ranking"])

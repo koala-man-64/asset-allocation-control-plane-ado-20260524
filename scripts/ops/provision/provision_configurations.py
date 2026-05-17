@@ -38,6 +38,21 @@ FAMILY_SCHEMA_REQUIREMENTS = {
             ("core", "rebalance_policy_config_revisions", "published_at"),
         ),
     },
+    "riskPolicy": {
+        "objects": ("core.risk_policy_configs", "core.risk_policy_config_revisions"),
+        "columns": (
+            ("core", "risk_policy_configs", "status"),
+            ("core", "risk_policy_configs", "intended_use"),
+            ("core", "risk_policy_configs", "thesis"),
+            ("core", "risk_policy_configs", "what_to_monitor"),
+            ("core", "risk_policy_config_revisions", "status"),
+            ("core", "risk_policy_config_revisions", "intended_use"),
+            ("core", "risk_policy_config_revisions", "thesis"),
+            ("core", "risk_policy_config_revisions", "what_to_monitor"),
+            ("core", "risk_policy_config_revisions", "config_hash"),
+            ("core", "risk_policy_config_revisions", "published_at"),
+        ),
+    },
 }
 
 
@@ -90,7 +105,7 @@ def _assert_family_schema_exists(dsn: str, families: list[str]) -> None:
 def provision_preset_configurations(dsn: str, families: list[str] | None = None) -> dict[str, Any]:
     from core.config_library_repository import ConfigLibraryRepository
     from core.configuration_presets import iter_presets
-    from core.strategy_engine.contracts import RebalancePolicy, UniverseDefinition
+    from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
     from core.universe_repository import UniverseRepository
 
     requested_families = families or list(PRESETS_BY_FAMILY)
@@ -115,6 +130,21 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
             )
             saved = config_library_repo.create_config_if_missing(
                 "rebalancePolicy",
+                name=preset.name,
+                description=preset.description,
+                config=normalized_config,
+            )
+        elif preset.family == "riskPolicy":
+            raw_policy = preset.config.get("policy") if isinstance(preset.config.get("policy"), dict) else preset.config
+            normalized_config = {
+                "policy": StrategyRiskPolicy.model_validate(raw_policy).model_dump(
+                    mode="json",
+                    exclude_none=True,
+                    exclude_unset=True,
+                )
+            }
+            saved = config_library_repo.create_config_if_missing(
+                "riskPolicy",
                 name=preset.name,
                 description=preset.description,
                 config=normalized_config,
