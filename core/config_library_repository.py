@@ -46,14 +46,6 @@ class ConfigFamily:
     component_ref_field: str
 
 
-REGIME_POLICY_FAMILY = ConfigFamily(
-    key="regimePolicy",
-    table="core.regime_policy_configs",
-    revision_table="core.regime_policy_config_revisions",
-    revision_name_column="policy_name",
-    strategy_name_field="regimePolicyConfigName",
-    component_ref_field="regimePolicy",
-)
 RISK_POLICY_FAMILY = ConfigFamily(
     key="riskPolicy",
     table="core.risk_policy_configs",
@@ -88,7 +80,6 @@ OPTION_STRATEGY_FAMILY = ConfigFamily(
 )
 
 FAMILIES_BY_KEY = {
-    REGIME_POLICY_FAMILY.key: REGIME_POLICY_FAMILY,
     RISK_POLICY_FAMILY.key: RISK_POLICY_FAMILY,
     EXIT_RULE_SET_FAMILY.key: EXIT_RULE_SET_FAMILY,
     REBALANCE_POLICY_FAMILY.key: REBALANCE_POLICY_FAMILY,

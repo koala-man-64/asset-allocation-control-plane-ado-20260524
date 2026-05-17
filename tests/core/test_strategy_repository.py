@@ -247,7 +247,8 @@ def test_save_strategy_strips_legacy_enabled_fields(monkeypatch) -> None:
     _sql, params = cursor.execute_calls[0]
     assert params is not None
     persisted = json.loads(params[1])
-    assert persisted["regimePolicy"] == {"modelName": "steady"}
+    assert "regimePolicy" not in persisted
+    assert persisted["regimeSource"] == {"modelName": "steady", "modelVersion": None}
     assert persisted["exits"] == [{"kind": "take_profit", "threshold": 0.2}]
 
 
@@ -347,8 +348,9 @@ def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> N
     assert persisted["rankingSchemaVersion"] == 7
     assert persisted["universeConfigName"] == "large-cap-quality"
     assert persisted["universeConfigVersion"] == 5
-    assert persisted["regimePolicyConfigVersion"] == 2
-    assert persisted["regimePolicy"]["modelVersion"] == 3
+    assert persisted["regimeSource"] == {"modelName": "default-regime", "modelVersion": 3}
+    assert "regimePolicyConfigVersion" not in persisted
+    assert "regimePolicy" not in persisted
     assert persisted["riskPolicyVersion"] == 4
     assert persisted["strategyRiskPolicy"]["stopLoss"]["thresholdPct"] == 8
     assert persisted["exitRuleSetVersion"] == 6
@@ -422,7 +424,9 @@ def test_save_strategy_resolves_component_refs_and_dual_writes_legacy_fields(mon
     assert persisted["componentRefs"]["rebalance"] == {"name": "monthly-last", "version": 1}
     assert persisted["universeConfigName"] == "large-cap-quality"
     assert persisted["rankingSchemaName"] == "quality-ranking"
-    assert persisted["regimePolicyConfigName"] == "observe-default"
+    assert "regimePolicy" not in persisted["componentRefs"]
+    assert persisted["regimeSource"] == {"modelName": "default-regime", "modelVersion": 3}
+    assert "regimePolicyConfigName" not in persisted
     assert persisted["riskPolicyName"] == "balanced-risk"
     assert persisted["exitRuleSetName"] == "rank-decay"
     assert persisted["rebalancePolicy"]["cadence"] == "monthly"

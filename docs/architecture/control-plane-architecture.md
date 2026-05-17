@@ -124,7 +124,7 @@ Evidence:
 - Confirmed: `/api/system/*` owns system health, runtime config, debug symbols, purge operations, container app control, and job control surfaces.
 - Confirmed: `/api/data/*` owns raw and derived data access surfaces.
 - Confirmed: `/api/backtests/*` owns backtest submission, status, summaries, metrics, and artifact retrieval.
-- Confirmed: `/api/regime-policies`, `/api/risk-policies`, and `/api/exit-rule-sets` own database-backed reusable strategy configuration libraries with revision history and archive semantics.
+- Confirmed: `/api/universes`, `/api/rankings`, `/api/rebalance-policies`, `/api/risk-policies`, and `/api/exit-rule-sets` own the database-backed reusable strategy configuration libraries. Regime selection is no longer a standalone library; strategies now pin one shared regime source while ranking, rebalance, risk, and exit payloads carry their own regime gates.
 - Confirmed: `POST /api/strategies` validates pinned configuration references, resolves exact revision payloads, and persists immutable strategy revision snapshots. Runtime consumers must execute the resolved snapshot fields instead of resolving latest library revisions.
 - Confirmed: `/api/providers/alpha-vantage/*` and `/api/providers/massive/*` own API-side provider gateway surfaces.
 - Confirmed: `/api/internal/*` owns trusted internal control-plane reads and backtest worker coordination, including a readiness endpoint for auth and Postgres probing.

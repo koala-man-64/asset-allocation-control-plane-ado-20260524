@@ -14,13 +14,10 @@ from asset_allocation_runtime_common import BACKTEST_RESULTS_SCHEMA_VERSION, per
 
 from core.backtest_repository import BacktestRepository
 from asset_allocation_runtime_common.foundation.postgres import connect
+from asset_allocation_runtime_common.domain.regime import evaluate_regime_gate
 from core.ranking_engine import service as ranking_service
 from core.ranking_engine.contracts import RankingSchemaConfig
-from asset_allocation_runtime_common.domain.regime import (
-    DEFAULT_REGIME_MODEL_NAME,
-    RegimePolicy,
-    evaluate_regime_activation,
-)
+from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME
 from core.regime_repository import RegimeRepository
 from core.ranking_repository import RankingRepository
 from core.strategy_engine import StrategyConfig, UniverseDefinition
@@ -1062,19 +1059,28 @@ def _resolve_regime_revision(
     regime_model_name: str | None = None,
     regime_model_version: int | None = None,
 ) -> tuple[str | None, int | None, dict[str, Any] | None]:
-    policy = strategy_config.regimePolicy
-    if policy is None:
+    source = strategy_config.regimeSource
+    legacy_policy = strategy_config.regimePolicy
+    if source is None and legacy_policy is None:
         return None, None, None
 
-    resolved_name = str(regime_model_name or policy.modelName or DEFAULT_REGIME_MODEL_NAME).strip()
+    resolved_name = str(
+        regime_model_name
+        or getattr(source, "modelName", None)
+        or getattr(legacy_policy, "modelName", None)
+        or DEFAULT_REGIME_MODEL_NAME
+    ).strip()
     if not resolved_name:
         resolved_name = DEFAULT_REGIME_MODEL_NAME
-    mode = str(getattr(policy, "mode", "observe_only") or "observe_only").strip() or "observe_only"
-    if mode not in {"observe_only", "activation_gate"}:
-        raise ValueError(f"Unsupported regimePolicy.mode={mode!r}.")
 
     repo = RegimeRepository(dsn)
-    resolved_version = regime_model_version if regime_model_version is not None else getattr(policy, "modelVersion", None)
+    resolved_version = (
+        regime_model_version
+        if regime_model_version is not None
+        else getattr(source, "modelVersion", None)
+        if source is not None
+        else getattr(legacy_policy, "modelVersion", None)
+    )
     revision = (
         repo.get_regime_model_revision(resolved_name, version=resolved_version)
         if resolved_version is not None
@@ -1275,10 +1281,10 @@ def _load_regime_schedule_map(
 
 
 def _regime_context_for_session(
-    policy: RegimePolicy | None,
+    regime_source: Any,
     regime_row: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    if policy is None or not regime_row:
+    if regime_source is None or not regime_row:
         return {
             "primary_regime_code": None,
             "halt_flag": False,
@@ -1313,43 +1319,25 @@ def _decision_payload(decision: Any) -> dict[str, Any]:
         return dict(decision)
     return {}
 
-
-def _record_regime_activation_decision(
-    policy_event_rows: list[dict[str, Any]],
+def _gate_decision(
+    gate: Any,
+    regime_row: dict[str, Any] | None,
     *,
-    ts: datetime,
-    decision: dict[str, Any],
-) -> None:
-    _record_policy_event(
-        policy_event_rows,
-        ts=ts,
-        scope="strategy",
-        policy_type="regime",
-        decision="blocked" if decision.get("state") == "unknown" else "applied",
-        reason_code=str(decision.get("reasonCode") or "unknown"),
-        observed_value=float(decision.get("targetWeightMultiplier") or 0.0),
-        threshold_value=None,
-        action=str(decision.get("inactiveAction") or "none"),
-        details=decision,
+    model_name: str | None,
+    model_version: int | None,
+) -> dict[str, Any]:
+    return _decision_payload(
+        evaluate_regime_gate(
+            gate,
+            regime_row,
+            model_name=model_name,
+            model_version=model_version,
+        )
     )
 
 
-def _regime_activation_multiplier(
-    policy: RegimePolicy | None,
-    regime_row: dict[str, Any] | None,
-    *,
-    current_ts: datetime,
-    policy_event_rows: list[dict[str, Any]],
-) -> float:
-    if policy is None or str(getattr(policy, "mode", "observe_only") or "observe_only") != "activation_gate":
-        return 1.0
-    decision = _decision_payload(evaluate_regime_activation(policy, regime_row))
-    _record_regime_activation_decision(policy_event_rows, ts=current_ts, decision=decision)
-    if decision.get("state") == "unknown":
-        raise ValueError(
-            "Regime activation gate could not evaluate because gold-regime output is missing or incomplete."
-        )
-    return float(decision.get("targetWeightMultiplier") if decision.get("targetWeightMultiplier") is not None else 1.0)
+def _gate_is_active(decision: dict[str, Any]) -> bool:
+    return str(decision.get("state") or "").strip() == "active"
 
 
 def _execute_trade(
@@ -1601,7 +1589,32 @@ def execute_backtest_run(
             snapshot = _snapshot_for_timestamp(current_ts, intraday_frames=intraday_frames, slow_frames=slow_frames)
             repo.update_heartbeat(run_id)
             regime_row = regime_schedule_map.get(session_date)
-            regime_context = _regime_context_for_session(definition.strategy_config.regimePolicy, regime_row)
+            regime_context = _regime_context_for_session(definition.strategy_config.regimeSource, regime_row)
+            ranking_gate_decision = _gate_decision(
+                definition.ranking_schema.regimeGate,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            rebalance_gate_decision = _gate_decision(
+                rebalance_policy.regimeGate if rebalance_policy is not None else None,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            risk_gate_decision = _gate_decision(
+                definition.strategy_config.riskRegimeGate,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            exit_gate_decision = _gate_decision(
+                definition.strategy_config.exitRegimeGate,
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
+            active_risk_policy = strategy_risk_policy if _gate_is_active(risk_gate_decision) else None
             regime_trace_rows.append(
                 {
                     "date": current_ts.isoformat(),
@@ -1623,50 +1636,53 @@ def execute_backtest_run(
                     "halt_reason": regime_context["halt_reason"],
                     "active_regimes": list(regime_context["active_regimes"]),
                     "signals": list(regime_context["signals"]),
+                    "component_gates": {
+                        "ranking": ranking_gate_decision,
+                        "rebalance": rebalance_gate_decision,
+                        "risk": risk_gate_decision,
+                        "exit": exit_gate_decision,
+                    },
                 }
             )
             if not first_signal_computed:
-                target_multiplier = _active_strategy_exposure_multiplier(
-                    policy_state,
-                    policy=strategy_risk_policy,
-                    bar_index=bar_index,
-                    current_ts=current_ts,
-                    policy_event_rows=policy_event_rows,
-                )
-                target_multiplier *= _regime_activation_multiplier(
-                    definition.strategy_config.regimePolicy,
-                    regime_row,
-                    current_ts=current_ts,
-                    policy_event_rows=policy_event_rows,
-                )
-                initial_ranking = _score_snapshot(
-                    snapshot,
-                    definition=definition,
-                    rebalance_ts=current_ts,
-                    target_weight_multiplier=target_multiplier,
-                )
-                initial_ranking_records = initial_ranking.to_dict("records")
-                selection_trace_rows.extend(initial_ranking_records)
-                if structured_policy_enabled:
-                    pending_target_weights = _schedule_rebalance_targets(
-                        initial_ranking_records,
-                        policy=rebalance_policy,
-                        risk_policy=strategy_risk_policy,
-                        state=policy_state,
-                        positions=positions,
-                        snapshot=snapshot,
-                        previous_close_by_symbol=previous_close_by_symbol,
-                        close_equity=cash,
-                        current_ts=current_ts,
+                if _gate_is_active(ranking_gate_decision):
+                    target_multiplier = _active_strategy_exposure_multiplier(
+                        policy_state,
+                        policy=active_risk_policy,
                         bar_index=bar_index,
+                        current_ts=current_ts,
                         policy_event_rows=policy_event_rows,
                     )
+                    initial_ranking = _score_snapshot(
+                        snapshot,
+                        definition=definition,
+                        rebalance_ts=current_ts,
+                        target_weight_multiplier=target_multiplier,
+                    )
+                    initial_ranking_records = initial_ranking.to_dict("records")
+                    selection_trace_rows.extend(initial_ranking_records)
+                    if structured_policy_enabled:
+                        pending_target_weights = _schedule_rebalance_targets(
+                            initial_ranking_records,
+                            policy=rebalance_policy,
+                            risk_policy=active_risk_policy,
+                            state=policy_state,
+                            positions=positions,
+                            snapshot=snapshot,
+                            previous_close_by_symbol=previous_close_by_symbol,
+                            close_equity=cash,
+                            current_ts=current_ts,
+                            bar_index=bar_index,
+                            policy_event_rows=policy_event_rows,
+                        )
+                    else:
+                        pending_target_weights = {
+                            str(row["symbol"]): float(row["target_weight"])
+                            for row in initial_ranking_records
+                            if bool(row["selected"])
+                        }
                 else:
-                    pending_target_weights = {
-                        str(row["symbol"]): float(row["target_weight"])
-                        for row in initial_ranking_records
-                        if bool(row["selected"])
-                    }
+                    pending_target_weights = None if structured_policy_enabled else {}
                 first_signal_computed = True
                 continue
 
@@ -1683,7 +1699,11 @@ def execute_backtest_run(
                 open_price = _maybe_float(row.get(f"{_PRICE_TABLE}__open")) or _maybe_float(row.get(f"{_PRICE_TABLE}__close")) or position.entry_price
                 market_equity_open += position.quantity * open_price
 
-            should_apply_pending_rebalance = pending_target_weights is not None if structured_policy_enabled else True
+            should_apply_pending_rebalance = (
+                pending_target_weights is not None and _gate_is_active(ranking_gate_decision) and _gate_is_active(rebalance_gate_decision)
+                if structured_policy_enabled
+                else _gate_is_active(ranking_gate_decision) and _gate_is_active(rebalance_gate_decision)
+            )
             target_qty_by_symbol: dict[str, float] = {}
             if should_apply_pending_rebalance and pending_target_weights:
                 for symbol, target_weight in pending_target_weights.items():
@@ -1770,6 +1790,9 @@ def execute_backtest_run(
                 if row is None:
                     continue
                 bar = _price_bar(current_ts, row)
+                if not _gate_is_active(exit_gate_decision):
+                    previous_close_by_symbol[symbol] = bar.close or previous_close_by_symbol.get(symbol, position.entry_price)
+                    continue
                 evaluation = evaluator.evaluate_bar(definition.strategy_config, position, bar)
                 positions[symbol] = evaluation.position_state
                 if evaluation.decision is None:
@@ -1790,11 +1813,11 @@ def execute_backtest_run(
                 trade_count += 1
                 positions.pop(symbol, None)
                 previous_close_by_symbol.pop(symbol, None)
-                if strategy_risk_policy is not None and bool(strategy_risk_policy.enabled):
-                    cooldown_bars = int(strategy_risk_policy.reentry.cooldownBars or 0)
+                if active_risk_policy is not None and bool(active_risk_policy.enabled):
+                    cooldown_bars = int(active_risk_policy.reentry.cooldownBars or 0)
                     if cooldown_bars > 0:
                         policy_state.position_cooldown_until[symbol] = bar_index + cooldown_bars
-                    if bool(strategy_risk_policy.reentry.requireApproval):
+                    if bool(active_risk_policy.reentry.requireApproval):
                         policy_state.position_approval_required.add(symbol)
                     _record_policy_event(
                         policy_event_rows,
@@ -1845,57 +1868,55 @@ def execute_backtest_run(
             )
             previous_equity = close_equity
 
-            _apply_strategy_risk_policy(
-                strategy_risk_policy,
-                state=policy_state,
-                close_equity=close_equity,
-                current_ts=current_ts,
-                bar_index=bar_index,
-                policy_event_rows=policy_event_rows,
-            )
+            if active_risk_policy is not None:
+                _apply_strategy_risk_policy(
+                    active_risk_policy,
+                    state=policy_state,
+                    close_equity=close_equity,
+                    current_ts=current_ts,
+                    bar_index=bar_index,
+                    policy_event_rows=policy_event_rows,
+                )
 
             if index < len(session_schedule) - 1:
-                target_multiplier = _active_strategy_exposure_multiplier(
-                    policy_state,
-                    policy=strategy_risk_policy,
-                    bar_index=bar_index,
-                    current_ts=current_ts,
-                    policy_event_rows=policy_event_rows,
-                )
-                target_multiplier *= _regime_activation_multiplier(
-                    definition.strategy_config.regimePolicy,
-                    regime_row,
-                    current_ts=current_ts,
-                    policy_event_rows=policy_event_rows,
-                )
-                ranking = _score_snapshot(
-                    snapshot,
-                    definition=definition,
-                    rebalance_ts=current_ts,
-                    target_weight_multiplier=target_multiplier,
-                )
-                ranking_records = ranking.to_dict("records")
-                selection_trace_rows.extend(ranking_records)
-                if structured_policy_enabled:
-                    pending_target_weights = _schedule_rebalance_targets(
-                        ranking_records,
-                        policy=rebalance_policy,
-                        risk_policy=strategy_risk_policy,
-                        state=policy_state,
-                        positions=positions,
-                        snapshot=snapshot,
-                        previous_close_by_symbol=previous_close_by_symbol,
-                        close_equity=close_equity,
-                        current_ts=current_ts,
+                if _gate_is_active(ranking_gate_decision):
+                    target_multiplier = _active_strategy_exposure_multiplier(
+                        policy_state,
+                        policy=active_risk_policy,
                         bar_index=bar_index,
+                        current_ts=current_ts,
                         policy_event_rows=policy_event_rows,
                     )
+                    ranking = _score_snapshot(
+                        snapshot,
+                        definition=definition,
+                        rebalance_ts=current_ts,
+                        target_weight_multiplier=target_multiplier,
+                    )
+                    ranking_records = ranking.to_dict("records")
+                    selection_trace_rows.extend(ranking_records)
+                    if structured_policy_enabled:
+                        pending_target_weights = _schedule_rebalance_targets(
+                            ranking_records,
+                            policy=rebalance_policy,
+                            risk_policy=active_risk_policy,
+                            state=policy_state,
+                            positions=positions,
+                            snapshot=snapshot,
+                            previous_close_by_symbol=previous_close_by_symbol,
+                            close_equity=close_equity,
+                            current_ts=current_ts,
+                            bar_index=bar_index,
+                            policy_event_rows=policy_event_rows,
+                        )
+                    else:
+                        pending_target_weights = {
+                            str(row["symbol"]): float(row["target_weight"])
+                            for row in ranking_records
+                            if bool(row["selected"])
+                        }
                 else:
-                    pending_target_weights = {
-                        str(row["symbol"]): float(row["target_weight"])
-                        for row in ranking_records
-                        if bool(row["selected"])
-                    }
+                    pending_target_weights = None if structured_policy_enabled else {}
 
     timeseries = pd.DataFrame(timeseries_rows)
     trades = pd.DataFrame(trade_rows)

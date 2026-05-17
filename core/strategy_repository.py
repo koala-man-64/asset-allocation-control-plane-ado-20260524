@@ -29,6 +29,11 @@ def normalize_strategy_config_document(config: Any) -> Dict:
         else:
             regime_policy.pop("enabled", None)
             normalized["regimePolicy"] = regime_policy
+            if normalized.get("regimeSource") in (None, {}):
+                normalized["regimeSource"] = {
+                    "modelName": regime_policy.get("modelName") or "default-regime",
+                    "modelVersion": regime_policy.get("modelVersion"),
+                }
 
     raw_exits = normalized.get("exits")
     if isinstance(raw_exits, list):
@@ -82,6 +87,18 @@ def _set_component_ref(config: dict[str, Any], key: str, name: str | None, versi
     refs = _as_mapping(config.get("componentRefs"))
     refs[key] = {"name": name, "version": int(version or 1)}
     config["componentRefs"] = refs
+
+
+def _remove_component_ref(config: dict[str, Any], key: str) -> None:
+    refs = _as_mapping(config.get("componentRefs"))
+    if key not in refs:
+        return
+    refs = dict(refs)
+    refs.pop(key, None)
+    if refs:
+        config["componentRefs"] = refs
+    else:
+        config.pop("componentRefs", None)
 
 
 def _dual_write_component_ref(
@@ -222,6 +239,7 @@ class StrategyRepository:
                         normalized_config.get("rankingSchemaVersion")
                     )
                     universe_version = universe_ref_version or _optional_int(normalized_config.get("universeConfigVersion"))
+                    ranking_config: dict[str, Any] = {}
 
                     if ranking_schema_name:
                         ranking_revision = _resolve_revision(
@@ -260,13 +278,20 @@ class StrategyRepository:
                             version=universe_version,
                         )
 
+                    ranking_requires_regime_source = bool(ranking_config.get("regimeGate"))
                     regime_policy_name = (
                         regime_ref_name or str(normalized_config.get("regimePolicyConfigName") or "").strip() or None
                     )
                     regime_policy_version = regime_ref_version or _optional_int(
                         normalized_config.get("regimePolicyConfigVersion")
                     )
-                    if regime_policy_name:
+                    if normalized_config.get("regimeSource") in (None, {}) and isinstance(normalized_config.get("regimePolicy"), dict):
+                        regime_policy_config = _as_mapping(normalized_config.get("regimePolicy"))
+                        normalized_config["regimeSource"] = {
+                            "modelName": regime_policy_config.get("modelName") or "default-regime",
+                            "modelVersion": regime_policy_config.get("modelVersion"),
+                        }
+                    if normalized_config.get("regimeSource") in (None, {}) and regime_policy_name:
                         regime_policy_revision = _resolve_revision(
                             cur,
                             table="core.regime_policy_config_revisions",
@@ -276,13 +301,17 @@ class StrategyRepository:
                             version=regime_policy_version,
                         )
                         regime_policy_version = int(regime_policy_revision["version"])
-                        _dual_write_component_ref(
-                            normalized_config,
-                            "regimePolicy",
-                            name=regime_policy_name,
-                            version=regime_policy_version,
-                        )
-                        normalized_config["regimePolicy"] = _as_mapping(regime_policy_revision.get("config"))
+                        resolved_regime_policy = _as_mapping(regime_policy_revision.get("config"))
+                        normalized_config["regimeSource"] = {
+                            "modelName": resolved_regime_policy.get("modelName") or "default-regime",
+                            "modelVersion": resolved_regime_policy.get("modelVersion"),
+                        }
+                    regime_policy_name = None
+                    regime_policy_version = None
+                    normalized_config.pop("regimePolicy", None)
+                    normalized_config.pop("regimePolicyConfigName", None)
+                    normalized_config.pop("regimePolicyConfigVersion", None)
+                    _remove_component_ref(normalized_config, "regimePolicy")
 
                     rebalance_policy_name = rebalance_ref_name
                     rebalance_policy_version = rebalance_ref_version
@@ -303,10 +332,12 @@ class StrategyRepository:
                             version=rebalance_policy_version,
                         )
                         rebalance_policy_config = _as_mapping(rebalance_policy_revision.get("config"))
-                        normalized_config["rebalancePolicy"] = rebalance_policy_config.get(
-                            "policy",
-                            rebalance_policy_config,
+                        resolved_rebalance_policy = _as_mapping(
+                            rebalance_policy_config.get("policy", rebalance_policy_config)
                         )
+                        if rebalance_policy_config.get("regimeGate") is not None:
+                            resolved_rebalance_policy["regimeGate"] = rebalance_policy_config.get("regimeGate")
+                        normalized_config["rebalancePolicy"] = resolved_rebalance_policy
 
                     risk_policy_name = risk_ref_name or str(normalized_config.get("riskPolicyName") or "").strip() or None
                     risk_policy_version = risk_ref_version or _optional_int(normalized_config.get("riskPolicyVersion"))
@@ -327,8 +358,10 @@ class StrategyRepository:
                             version=risk_policy_version,
                         )
                         risk_policy_config = _as_mapping(risk_policy_revision.get("config"))
-                        resolved_policy = risk_policy_config.get("policy", risk_policy_config)
+                        resolved_policy = _as_mapping(risk_policy_config.get("policy", risk_policy_config))
                         normalized_config["strategyRiskPolicy"] = resolved_policy
+                        if risk_policy_config.get("regimeGate") is not None:
+                            normalized_config["riskRegimeGate"] = risk_policy_config.get("regimeGate")
 
                     exit_rule_set_name = (
                         exit_ref_name or str(normalized_config.get("exitRuleSetName") or "").strip() or None
@@ -358,6 +391,16 @@ class StrategyRepository:
                             exit_rule_set_config.get("exits")
                             if isinstance(exit_rule_set_config.get("exits"), list)
                             else []
+                        )
+                        if exit_rule_set_config.get("regimeGate") is not None:
+                            normalized_config["exitRegimeGate"] = exit_rule_set_config.get("regimeGate")
+
+                    requires_regime_source = ranking_requires_regime_source or bool(
+                        _as_mapping(normalized_config.get("rebalancePolicy")).get("regimeGate")
+                    ) or normalized_config.get("riskRegimeGate") is not None or normalized_config.get("exitRegimeGate") is not None
+                    if requires_regime_source and normalized_config.get("regimeSource") in (None, {}):
+                        raise ValueError(
+                            "regimeSource is required when ranking, rebalance, risk, or exit configuration uses regimeGate."
                         )
 
                     risk_profile_name = str(normalized_config.get("riskProfileName") or "").strip() or None

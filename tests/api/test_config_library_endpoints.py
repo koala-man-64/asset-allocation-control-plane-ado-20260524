@@ -4,95 +4,7 @@ import pytest
 
 from api.service.app import create_app
 from core.config_library_repository import ConfigLibraryRepository
-from core.regime_repository import RegimeRepository
 from tests.api._client import get_test_client
-
-
-@pytest.mark.asyncio
-async def test_save_regime_policy_validates_model_revision_and_persists(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    captured: dict[str, object] = {}
-
-    monkeypatch.setattr(
-        RegimeRepository,
-        "get_regime_model_revision",
-        lambda self, name, version=None: {"name": name, "version": version},
-    )
-
-    def fake_save(self, family_key, *, name, config, description="", **metadata):  # type: ignore[no-untyped-def]
-        captured.update(
-            {"family": family_key, "name": name, "config": config, "description": description, "metadata": metadata}
-        )
-        return {"name": name, "version": 2, "description": description, "config": config}
-
-    monkeypatch.setattr(ConfigLibraryRepository, "save_config", fake_save)
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.post(
-            "/api/regime-policies/",
-            json={
-                "name": "observe-default",
-                "description": "Observe default model",
-                "config": {"modelName": "default-regime", "modelVersion": 3, "mode": "observe_only"},
-            },
-        )
-
-    assert response.status_code == 200
-    assert response.json()["version"] == 2
-    assert captured["family"] == "regimePolicy"
-    assert captured["config"] == {"modelName": "default-regime", "modelVersion": 3, "mode": "observe_only"}
-    assert captured["metadata"]["status"] == "active"
-    assert captured["metadata"]["intended_use"] == "research"
-
-
-@pytest.mark.asyncio
-async def test_save_regime_policy_persists_activation_gate_rules(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    captured: dict[str, object] = {}
-
-    monkeypatch.setattr(
-        RegimeRepository,
-        "get_regime_model_revision",
-        lambda self, name, version=None: {"name": name, "version": version},
-    )
-
-    def fake_save(self, family_key, *, name, config, description="", **metadata):  # type: ignore[no-untyped-def]
-        captured.update(
-            {"family": family_key, "name": name, "config": config, "description": description, "metadata": metadata}
-        )
-        return {"name": name, "version": 1, "description": description, "config": config}
-
-    monkeypatch.setattr(ConfigLibraryRepository, "save_config", fake_save)
-
-    app = create_app()
-    async with get_test_client(app) as client:
-        response = await client.post(
-            "/api/regime-policies/",
-            json={
-                "name": "gate-trend",
-                "description": "Activate only in trend regimes",
-                "config": {
-                    "modelName": "default-regime",
-                    "modelVersion": 3,
-                    "mode": "activation_gate",
-                    "activation": {
-                        "allowedRegimes": ["trending_up"],
-                        "blockedRegimes": ["liquidity_stress"],
-                        "honorModelHalt": True,
-                        "blockWhenUnclassified": True,
-                        "inactiveAction": "target_zero",
-                    },
-                },
-            },
-        )
-
-    assert response.status_code == 200
-    assert captured["family"] == "regimePolicy"
-    assert captured["config"]["mode"] == "activation_gate"
-    assert captured["config"]["activation"]["allowedRegimes"] == ["trending_up"]
-    assert captured["config"]["activation"]["inactiveAction"] == "target_zero"
-
 
 @pytest.mark.asyncio
 async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -302,12 +214,10 @@ async def test_save_exit_rule_set_persists_display_metadata(monkeypatch: pytest.
                 "scope": "position",
                 "priceField": "low",
                 "value": 0.10,
-                "atrColumn": None,
                 "priority": 0,
                 "action": "exit_full",
                 "minHoldBars": 0,
                 "reference": "highest_since_entry",
-                "rankThreshold": None,
             },
             {
                 "id": "rank-decay-40",
@@ -315,13 +225,9 @@ async def test_save_exit_rule_set_persists_display_metadata(monkeypatch: pytest.
                 "description": "",
                 "visualKey": "rank_decay",
                 "scope": "position",
-                "priceField": None,
-                "value": None,
-                "atrColumn": None,
                 "priority": 1,
                 "action": "exit_full",
                 "minHoldBars": 0,
-                "reference": None,
                 "rankThreshold": 40,
             },
         ],

@@ -7,7 +7,6 @@ This hotfix repairs reusable strategy configuration library schema drift for the
 - `/api/universes/`
 - `/api/rankings/`
 - `/api/exit-rule-sets/`
-- `/api/regime-policies/`
 - `/api/risk-policies/`
 - `/api/rebalance-policies/`
 
@@ -31,7 +30,7 @@ curl.exe -f -sS "$env:API_BASE_URL/api/exit-rule-sets/"
 
 Expected result: non-404 and non-500 responses. If auth is missing, 401 is acceptable evidence that the route exists.
 
-For the UI, open `/strategy-configurations` and confirm the browser network trace has no requests to `/api/universe-configs/` or `/api/ranking-configs/`.
+For the UI, open `/strategy-configurations` and confirm the browser network trace has no requests to `/api/universe-configs/`, `/api/ranking-configs/`, or `/api/regime-policies/`.
 
 ## Rollback
 

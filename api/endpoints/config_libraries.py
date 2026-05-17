@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Literal
 
-from asset_allocation_contracts.regime import RegimeActivationPolicy
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -19,12 +18,10 @@ from api.service.exit_rule_contracts_compat import (
     ExitRuleSetConfig,
 )
 from core.config_library_repository import ConfigLibraryRepository, stable_config_hash
-from core.regime_repository import RegimeRepository
 from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy
 
 logger = logging.getLogger(__name__)
 
-regime_policy_router = APIRouter()
 risk_policy_router = APIRouter()
 exit_rule_set_router = APIRouter()
 rebalance_policy_router = APIRouter()
@@ -38,23 +35,6 @@ class ConfigUpsertRequest(BaseModel):
     thesis: str = Field(default="", max_length=4096)
     whatToMonitor: list[str] = Field(default_factory=list)
     config: dict[str, Any]
-
-
-class RegimePolicyConfigModel(BaseModel):
-    modelName: str = Field(default="default-regime", min_length=1, max_length=128)
-    modelVersion: int = Field(..., ge=1)
-    mode: Literal["observe_only", "activation_gate"] = "observe_only"
-    activation: RegimeActivationPolicy | None = None
-
-    @model_validator(mode="after")
-    def validate_policy_mode(self) -> "RegimePolicyConfigModel":
-        self.modelName = str(self.modelName or "").strip() or "default-regime"
-        if self.mode == "activation_gate" and self.activation is None:
-            raise ValueError("activation_gate regime policies require activation rules.")
-        if self.mode == "observe_only" and self.activation is not None:
-            raise ValueError("observe_only regime policies must not include activation rules.")
-        return self
-
 
 class RiskPolicyConfigModel(BaseModel):
     policy: StrategyRiskPolicy
@@ -431,57 +411,6 @@ def _exit_policy_pin_impact(
         }
     )
 
-
-@regime_policy_router.get("/")
-async def list_regime_policies(request: Request) -> dict[str, Any]:
-    validate_auth(request)
-    repo = ConfigLibraryRepository(_require_postgres_dsn(request))
-    return {"policies": repo.list_configs("regimePolicy")}
-
-
-@regime_policy_router.get("/{name}/detail")
-async def get_regime_policy_detail(name: str, request: Request) -> dict[str, Any]:
-    validate_auth(request)
-    repo = ConfigLibraryRepository(_require_postgres_dsn(request))
-    return _shape_detail(repo, "regimePolicy", name, "policy")
-
-
-@regime_policy_router.get("/{name}/revisions/{version}")
-async def get_regime_policy_revision(name: str, version: int, request: Request) -> dict[str, Any]:
-    validate_auth(request)
-    repo = ConfigLibraryRepository(_require_postgres_dsn(request))
-    revision = repo.get_revision("regimePolicy", name, version=version)
-    if not revision:
-        raise HTTPException(status_code=404, detail=f"Regime policy '{name}' version {version} not found.")
-    return revision
-
-
-@regime_policy_router.post("/")
-async def save_regime_policy(payload: ConfigUpsertRequest, request: Request) -> dict[str, Any]:
-    validate_auth(request)
-    dsn = _require_postgres_dsn(request)
-    try:
-        config = RegimePolicyConfigModel.model_validate(payload.config).model_dump(mode="json", exclude_none=True)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if not RegimeRepository(dsn).get_regime_model_revision(config["modelName"], version=int(config["modelVersion"])):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Regime model '{config['modelName']}' version {config['modelVersion']} not found.",
-        )
-    repo = ConfigLibraryRepository(dsn)
-    return _save_config(repo, "regimePolicy", payload, config)
-
-
-@regime_policy_router.delete("/{name}")
-async def archive_regime_policy(name: str, request: Request) -> dict[str, str]:
-    validate_auth(request)
-    archived = ConfigLibraryRepository(_require_postgres_dsn(request)).archive_config("regimePolicy", name)
-    if not archived:
-        raise HTTPException(status_code=404, detail=f"Regime policy '{name}' not found.")
-    return {"status": "success", "message": f"Regime policy '{name}' archived successfully"}
-
-
 @risk_policy_router.get("/")
 async def list_risk_policies(request: Request) -> dict[str, Any]:
     validate_auth(request)
@@ -510,7 +439,7 @@ async def get_risk_policy_revision(name: str, version: int, request: Request) ->
 async def save_risk_policy(payload: ConfigUpsertRequest, request: Request) -> dict[str, Any]:
     validate_auth(request)
     try:
-        config = RiskPolicyConfigModel.model_validate(payload.config).model_dump(mode="json")
+        config = RiskPolicyConfigModel.model_validate(payload.config).model_dump(mode="json", exclude_none=True)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     repo = ConfigLibraryRepository(_require_postgres_dsn(request))
@@ -555,7 +484,7 @@ async def save_rebalance_policy(payload: ConfigUpsertRequest, request: Request) 
     validate_auth(request)
     raw_config = payload.config.get("policy") if isinstance(payload.config.get("policy"), dict) else payload.config
     try:
-        config = RebalancePolicyConfigModel.model_validate(raw_config).model_dump(mode="json")
+        config = RebalancePolicyConfigModel.model_validate(raw_config).model_dump(mode="json", exclude_none=True)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     repo = ConfigLibraryRepository(_require_postgres_dsn(request))
@@ -617,7 +546,7 @@ async def get_exit_rule_set_revision(name: str, version: int, request: Request) 
 async def save_exit_rule_set(payload: ConfigUpsertRequest, request: Request) -> dict[str, Any]:
     validate_auth(request)
     try:
-        config = ExitRuleSetConfig.model_validate(payload.config).model_dump(mode="json")
+        config = ExitRuleSetConfig.model_validate(payload.config).model_dump(mode="json", exclude_none=True)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     repo = ConfigLibraryRepository(_require_postgres_dsn(request))

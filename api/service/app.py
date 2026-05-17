@@ -676,11 +676,6 @@ def create_app() -> FastAPI:
         )
         app.include_router(strategies.router, prefix=f"{api_prefix}/strategies", tags=["Strategies"])
         app.include_router(
-            config_libraries.regime_policy_router,
-            prefix=f"{api_prefix}/regime-policies",
-            tags=["Regime Policies"],
-        )
-        app.include_router(
             config_libraries.risk_policy_router,
             prefix=f"{api_prefix}/risk-policies",
             tags=["Risk Policies"],
