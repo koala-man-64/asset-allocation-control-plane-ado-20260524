@@ -132,6 +132,48 @@ UNIVERSE_FIELD_MAP: dict[str, UniverseFieldSpec] = {
         table="market_data",
         column="return_126d",
     ),
+    "qmom.adr_pct_20d": UniverseFieldSpec(
+        field_id="qmom.adr_pct_20d",
+        schema="gold",
+        table="market_data",
+        column="qmom_adr_pct_20d",
+    ),
+    "qmom.volume_ratio_1d_50d": UniverseFieldSpec(
+        field_id="qmom.volume_ratio_1d_50d",
+        schema="gold",
+        table="market_data",
+        column="qmom_volume_ratio_1d_50d",
+    ),
+    "qmom.range_contraction_5d_20d": UniverseFieldSpec(
+        field_id="qmom.range_contraction_5d_20d",
+        schema="gold",
+        table="market_data",
+        column="qmom_range_contraction_5d_20d",
+    ),
+    "qmom.breakout_close_above_20d_high": UniverseFieldSpec(
+        field_id="qmom.breakout_close_above_20d_high",
+        schema="gold",
+        table="market_data",
+        column="qmom_breakout_close_above_20d_high",
+    ),
+    "qmom.breakout_distance_20d_pct": UniverseFieldSpec(
+        field_id="qmom.breakout_distance_20d_pct",
+        schema="gold",
+        table="market_data",
+        column="qmom_breakout_distance_20d_pct",
+    ),
+    "qmom.trend_filter": UniverseFieldSpec(
+        field_id="qmom.trend_filter",
+        schema="gold",
+        table="market_data",
+        column="qmom_trend_filter",
+    ),
+    "qmom.daily_research_score": UniverseFieldSpec(
+        field_id="qmom.daily_research_score",
+        schema="gold",
+        table="market_data",
+        column="qmom_daily_research_score",
+    ),
     "security.is_active": UniverseFieldSpec(
         field_id="security.is_active",
         schema="core",

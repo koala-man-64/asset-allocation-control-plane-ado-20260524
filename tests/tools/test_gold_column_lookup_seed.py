@@ -82,3 +82,25 @@ def test_gold_column_lookup_seed_includes_curated_daily_liquidity_rows() -> None
         row = market_rows[column_name]
         assert str(row.get("status") or "").strip().lower() == "reviewed"
         assert not str(row.get("description") or "").strip().lower().startswith("todo: describe")
+
+
+def test_gold_column_lookup_seed_includes_curated_qmom_research_rows() -> None:
+    entries = _load_seed_entries()
+    market_rows = {
+        str(entry.get("column_name") or "").strip(): entry
+        for entry in entries
+        if str(entry.get("table_name") or "").strip() == "market_data"
+    }
+
+    for column_name in (
+        "qmom_adr_pct_20d",
+        "qmom_volume_ratio_1d_50d",
+        "qmom_range_contraction_5d_20d",
+        "qmom_breakout_close_above_20d_high",
+        "qmom_breakout_distance_20d_pct",
+        "qmom_trend_filter",
+        "qmom_daily_research_score",
+    ):
+        row = market_rows[column_name]
+        assert str(row.get("status") or "").strip().lower() == "reviewed"
+        assert "research" in str(row.get("description") or "").strip().lower()

@@ -8845,6 +8845,16 @@
             ],
             "title": "Intrabarconflictpolicy",
             "type": "string"
+          },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "ExitRuleSetConfig",
@@ -19481,6 +19491,16 @@
             "title": "Overalltransforms",
             "type": "array"
           },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "universeConfigName": {
             "anyOf": [
               {
@@ -19518,6 +19538,16 @@
             },
             "title": "Overalltransforms",
             "type": "array"
+          },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "universeConfigName": {
             "anyOf": [
@@ -20019,6 +20049,16 @@
             "title": "Mintradenotional",
             "type": "number"
           },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tradeDelayBars": {
             "default": 0,
             "minimum": 0.0,
@@ -20395,6 +20435,61 @@
         "title": "RegimeActivationPolicy",
         "type": "object"
       },
+      "RegimeGate": {
+        "additionalProperties": false,
+        "properties": {
+          "activeInRegimes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "trending_up",
+                    "trending_down",
+                    "mean_reverting",
+                    "low_volatility",
+                    "high_volatility",
+                    "liquidity_stress",
+                    "macro_alignment",
+                    "unclassified"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activeinregimes"
+          },
+          "inactiveInRegimes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "trending_up",
+                    "trending_down",
+                    "mean_reverting",
+                    "low_volatility",
+                    "high_volatility",
+                    "liquidity_stress",
+                    "macro_alignment",
+                    "unclassified"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactiveinregimes"
+          }
+        },
+        "title": "RegimeGate",
+        "type": "object"
+      },
       "RegimePolicy": {
         "additionalProperties": false,
         "properties": {
@@ -20535,6 +20630,34 @@
           "transitionRows"
         ],
         "title": "RegimePublicationReconcileMetadata",
+        "type": "object"
+      },
+      "RegimeSourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "modelName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Modelname",
+            "type": "string"
+          },
+          "modelVersion": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelversion"
+          }
+        },
+        "required": [
+          "modelName"
+        ],
+        "title": "RegimeSourceRef",
         "type": "object"
       },
       "RemoveBrokerAccountRequest": {
@@ -22711,6 +22834,16 @@
             "title": "Costmodel",
             "type": "string"
           },
+          "exitRegimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "exitRuleSetName": {
             "anyOf": [
               {
@@ -22857,6 +22990,16 @@
             ],
             "title": "Regimepolicyconfigversion"
           },
+          "regimeSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeSourceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "riskPolicyName": {
             "anyOf": [
               {
@@ -22894,6 +23037,16 @@
               }
             ],
             "title": "Riskprofilename"
+          },
+          "riskRegimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "strategyRiskPolicy": {
             "anyOf": [
@@ -22970,6 +23123,16 @@
             "title": "Costmodel",
             "type": "string"
           },
+          "exitRegimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "exitRuleSetName": {
             "anyOf": [
               {
@@ -23116,6 +23279,16 @@
             ],
             "title": "Regimepolicyconfigversion"
           },
+          "regimeSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeSourceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "riskPolicyName": {
             "anyOf": [
               {
@@ -23153,6 +23326,16 @@
               }
             ],
             "title": "Riskprofilename"
+          },
+          "riskRegimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "strategyRiskPolicy": {
             "anyOf": [
@@ -31887,6 +32070,13 @@
               "market.timestamp",
               "returns.return_20d",
               "returns.return_126d",
+              "qmom.adr_pct_20d",
+              "qmom.volume_ratio_1d_50d",
+              "qmom.range_contraction_5d_20d",
+              "qmom.breakout_close_above_20d_high",
+              "qmom.breakout_distance_20d_pct",
+              "qmom.trend_filter",
+              "qmom.daily_research_score",
               "quality.piotroski_f_score",
               "earnings.surprise_pct",
               "security.market_cap",
@@ -32109,6 +32299,13 @@
                 "market.timestamp",
                 "returns.return_20d",
                 "returns.return_126d",
+                "qmom.adr_pct_20d",
+                "qmom.volume_ratio_1d_50d",
+                "qmom.range_contraction_5d_20d",
+                "qmom.breakout_close_above_20d_high",
+                "qmom.breakout_distance_20d_pct",
+                "qmom.trend_filter",
+                "qmom.daily_research_score",
                 "quality.piotroski_f_score",
                 "earnings.surprise_pct",
                 "security.market_cap",
@@ -32368,6 +32565,13 @@
                 "market.timestamp",
                 "returns.return_20d",
                 "returns.return_126d",
+                "qmom.adr_pct_20d",
+                "qmom.volume_ratio_1d_50d",
+                "qmom.range_contraction_5d_20d",
+                "qmom.breakout_close_above_20d_high",
+                "qmom.breakout_distance_20d_pct",
+                "qmom.trend_filter",
+                "qmom.daily_research_score",
                 "quality.piotroski_f_score",
                 "earnings.surprise_pct",
                 "security.market_cap",

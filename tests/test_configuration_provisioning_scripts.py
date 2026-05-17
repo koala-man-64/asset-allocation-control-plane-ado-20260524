@@ -99,8 +99,9 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy"]]
     assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 86
-    assert len(ranking_names) == 37
+    assert summary["skipped"] == 87
+    assert len(ranking_names) == 38
     assert ranking_names[0] == "research_quality_momentum_compounder"
+    assert "research_qullamaggie_qmom_breakout" in ranking_names
     assert ranking_names[-1] == "overlay_cross_domain_defensive_balance_sheet_risk_off"
     assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 7

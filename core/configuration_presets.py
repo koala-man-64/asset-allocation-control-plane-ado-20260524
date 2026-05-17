@@ -1077,6 +1077,57 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
     PresetConfiguration(
         family="rankingSchema",
+        name="research_qullamaggie_qmom_breakout",
+        description=_ranking_description(
+            intent="Rank Qullamaggie-style leader breakout research candidates using governed QMom daily fields.",
+            thesis="Tight structure, prior-high breakout confirmation, trend alignment, volume expansion, and tradability are stronger together than as isolated chart traits.",
+            use_only_for="Research watchlists and next-session ranking review; this preset does not authorize trades, sizing, stops, or re-entry decisions.",
+            monitor="false breakouts, stale bars, split artifacts, low-float liquidity, volume-spike reversals, and regime dependence.",
+            caveat="All QMom fields are end-of-day research features. Same-day discretionary pivot execution requires a separate intraday engine.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "breakout_confirmation",
+                    0.3,
+                    [
+                        _ranking_factor("qmom_breakout_close_above_20d_high", "market_data", "qmom_breakout_close_above_20d_high", weight=0.55, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("qmom_breakout_distance_20d_pct", "market_data", "qmom_breakout_distance_20d_pct", weight=0.45, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "tightness",
+                    0.25,
+                    [
+                        _ranking_factor("qmom_range_contraction_5d_20d", "market_data", "qmom_range_contraction_5d_20d", weight=0.55, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("compression_score", "market_data", "compression_score", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "trend_leadership",
+                    0.25,
+                    [
+                        _ranking_factor("qmom_trend_filter", "market_data", "qmom_trend_filter", weight=0.35, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("return_20d", "market_data", "return_20d", weight=0.3, transforms=_winsorized_zscore()),
+                        _ranking_factor("return_60d", "market_data", "return_60d", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.1, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "volume_liquidity",
+                    0.2,
+                    [
+                        _ranking_factor("qmom_volume_ratio_1d_50d", "market_data", "qmom_volume_ratio_1d_50d", weight=0.35, transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_adr_pct_20d", "market_data", "qmom_adr_pct_20d", weight=0.2, transforms=_winsorized_zscore()),
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.3, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.15, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
         name="research_pullback_in_uptrend",
         description=_ranking_description(
             intent="Find liquid uptrend names pulling back toward support or Fibonacci value zones.",

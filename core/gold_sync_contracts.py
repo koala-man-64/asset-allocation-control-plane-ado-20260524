@@ -153,6 +153,13 @@ _MARKET_COLUMNS: tuple[str, ...] = (
     "fib_nearest_level",
     "fib_nearest_dist_atr",
     "fib_in_value_zone",
+    "qmom_adr_pct_20d",
+    "qmom_volume_ratio_1d_50d",
+    "qmom_range_contraction_5d_20d",
+    "qmom_breakout_close_above_20d_high",
+    "qmom_breakout_distance_20d_pct",
+    "qmom_trend_filter",
+    "qmom_daily_research_score",
 )
 _MARKET_INTEGER_COLUMNS = frozenset(
     {
@@ -222,6 +229,8 @@ _MARKET_INTEGER_COLUMNS = frozenset(
         "sr_breaks_below_support_1",
         "fib_swing_direction",
         "fib_in_value_zone",
+        "qmom_breakout_close_above_20d_high",
+        "qmom_trend_filter",
     }
 )
 _MARKET_BIGINT_COLUMNS = frozenset({"volume"})

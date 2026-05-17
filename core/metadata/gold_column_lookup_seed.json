@@ -3721,6 +3721,109 @@
     },
     {
       "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_adr_pct_20d",
+      "description": "Qullamaggie-style research input measuring 20-session average daily range as a percent of close.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Used as a volatility and tradability context feature for research ranking; it is not an executable trade signal.",
+      "calculation_expression": "rolling_mean((high - low) / close, 20)",
+      "calculation_dependencies": [
+        "high",
+        "low",
+        "close"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_volume_ratio_1d_50d",
+      "description": "Qullamaggie-style research input comparing current completed-session volume with the prior 50-session average.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "The denominator excludes the signal date to avoid look-ahead in next-session research workflows.",
+      "calculation_expression": "volume / rolling_mean(shift(volume, 1), 50)",
+      "calculation_dependencies": [
+        "volume"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_range_contraction_5d_20d",
+      "description": "Qullamaggie-style research input measuring prior completed five-session range versus prior completed twenty-session range.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "The signal-date bar is excluded so a wide breakout candle cannot contaminate the pre-breakout tightness measure.",
+      "calculation_expression": "range_5d / prior_range_20d",
+      "calculation_dependencies": [
+        "high",
+        "low",
+        "close"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_breakout_close_above_20d_high",
+      "description": "Qullamaggie-style research flag set when close is above the prior completed 20-session high.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "The 20-session high excludes the signal date, so the flag can be used for after-close research ranking without future leakage.",
+      "calculation_expression": "close > rolling_max(shift(high, 1), 20)",
+      "calculation_dependencies": [
+        "close",
+        "high"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_breakout_distance_20d_pct",
+      "description": "Qullamaggie-style research input measuring close distance above or below the prior completed 20-session high.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Positive values indicate close is above the prior 20-session high; negative values indicate close remains below it.",
+      "calculation_expression": "close / rolling_max(shift(high, 1), 20) - 1",
+      "calculation_dependencies": [
+        "close",
+        "high"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_trend_filter",
+      "description": "Qullamaggie-style research flag set when close is above the 50-session average and the 50-session average is above the 200-session average.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "This flag is a ranking and universe filter input only; it does not authorize entries or exits.",
+      "calculation_expression": "close > sma_50d and sma_50d > sma_200d",
+      "calculation_dependencies": [
+        "close",
+        "sma_50d",
+        "sma_200d"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "market_data",
+      "column_name": "qmom_daily_research_score",
+      "description": "Non-executable Qullamaggie-style research score combining breakout, trend, volume, tightness, and ADR components.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "This score is for watchlist diagnostics and research ranking only; order intent, stops, sizing, partial exits, and re-entry rules are outside the field.",
+      "calculation_expression": "100 * weighted_sum(breakout_flag, trend_filter, clipped_volume_ratio, tightness_component, adr_component)",
+      "calculation_dependencies": [
+        "qmom_breakout_close_above_20d_high",
+        "qmom_trend_filter",
+        "qmom_volume_ratio_1d_50d",
+        "qmom_range_contraction_5d_20d",
+        "qmom_adr_pct_20d"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
       "table_name": "regime_inputs_daily",
       "column_name": "qqq_close",
       "description": "Regime model input value for QQQ close.",

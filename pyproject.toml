@@ -41,8 +41,8 @@ dependencies = [
     "pydantic-settings==2.13.1",
     "PyYAML==6.0.3",
     "pydantic==2.12.5",
-    "asset-allocation-contracts==3.34.0",
-    "asset-allocation-runtime-common==3.14.0",
+    "asset-allocation-contracts==3.36.0",
+    "asset-allocation-runtime-common==3.16.0",
 ]
 
 [project.optional-dependencies]

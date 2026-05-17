@@ -84,6 +84,7 @@ EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
     "overlay_balance_sheet_safety",
     "research_cross_sectional_momentum",
     "research_donchian_breakout",
+    "research_qullamaggie_qmom_breakout",
     "research_pullback_in_uptrend",
     "research_volatility_compression_breakout",
     "research_liquid_mean_reversion",
@@ -190,7 +191,7 @@ def test_ranking_schema_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RANKING_SCHEMA_PRESETS]
 
     assert names == EXPECTED_RANKING_SCHEMA_PRESET_NAMES
-    assert len(names) == 37
+    assert len(names) == 38
     assert len(set(names)) == len(names)
 
 
@@ -371,6 +372,13 @@ def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
         ("market_data", "is_split_day"),
         ("market_data", "liquidity_stress_score"),
         ("market_data", "position_in_20d_range"),
+        ("market_data", "qmom_adr_pct_20d"),
+        ("market_data", "qmom_breakout_close_above_20d_high"),
+        ("market_data", "qmom_breakout_distance_20d_pct"),
+        ("market_data", "qmom_daily_research_score"),
+        ("market_data", "qmom_range_contraction_5d_20d"),
+        ("market_data", "qmom_trend_filter"),
+        ("market_data", "qmom_volume_ratio_1d_50d"),
         ("market_data", "range_20"),
         ("market_data", "return_1d"),
         ("market_data", "return_5d"),
@@ -480,6 +488,25 @@ def test_corporate_action_cleanliness_does_not_score_amounts_after_ascending_neg
     flag_group = next(group for group in config["groups"] if group["name"] == "corporate_action_flags")
 
     assert {factor["name"] for factor in flag_group["factors"]} == {"is_split_day", "is_dividend_day"}
+
+
+def test_qullamaggie_qmom_preset_uses_atomic_research_fields_not_composite_signal() -> None:
+    config = _ranking_preset_config("research_qullamaggie_qmom_breakout")
+    factor_names = {
+        factor["name"]
+        for group in config["groups"]
+        for factor in group["factors"]
+    }
+
+    assert "qmom_daily_research_score" not in factor_names
+    assert {
+        "qmom_breakout_close_above_20d_high",
+        "qmom_breakout_distance_20d_pct",
+        "qmom_range_contraction_5d_20d",
+        "qmom_trend_filter",
+        "qmom_volume_ratio_1d_50d",
+        "qmom_adr_pct_20d",
+    } <= factor_names
 
 
 def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:

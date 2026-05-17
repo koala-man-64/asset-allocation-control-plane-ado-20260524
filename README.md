@@ -8,8 +8,8 @@ Runtime-owned control-plane repository for:
 Local development installs versioned shared packages rather than sibling repos:
 
 ```powershell
-python -m pip install asset-allocation-contracts==3.34.0
-python -m pip install asset-allocation-runtime-common==3.14.0 --no-deps
+python -m pip install asset-allocation-contracts==3.36.0
+python -m pip install asset-allocation-runtime-common==3.16.0 --no-deps
 python -m pytest tests/api tests/monitoring -q
 ```
 

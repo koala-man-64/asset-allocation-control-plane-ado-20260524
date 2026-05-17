@@ -589,6 +589,34 @@ def test_market_sync_config_includes_market_structure_columns() -> None:
     assert int(row["fib_in_value_zone"]) == 1
 
 
+def test_market_sync_config_includes_qmom_research_columns() -> None:
+    config = sync.get_sync_config("market")
+    prepared = sync._prepare_frame(  # type: ignore[attr-defined]
+        pd.DataFrame(
+            {
+                "date": [pd.Timestamp("2026-02-28")],
+                "symbol": ["aapl"],
+                "qmom_adr_pct_20d": [0.041],
+                "qmom_volume_ratio_1d_50d": [2.5],
+                "qmom_range_contraction_5d_20d": [0.42],
+                "qmom_breakout_close_above_20d_high": [1],
+                "qmom_breakout_distance_20d_pct": [0.035],
+                "qmom_trend_filter": [1],
+                "qmom_daily_research_score": [82.5],
+            }
+        ),
+        config=config,
+    )
+
+    row = prepared.iloc[0]
+    assert "qmom_adr_pct_20d" in config.columns
+    assert "qmom_breakout_close_above_20d_high" in config.integer_columns
+    assert "qmom_trend_filter" in config.integer_columns
+    assert row["qmom_adr_pct_20d"] == pytest.approx(0.041)
+    assert int(row["qmom_breakout_close_above_20d_high"]) == 1
+    assert row["qmom_daily_research_score"] == pytest.approx(82.5)
+
+
 def test_finance_sync_config_includes_wide_ratio_columns() -> None:
     config = sync.get_sync_config("finance")
     prepared = sync._prepare_frame(  # type: ignore[attr-defined]

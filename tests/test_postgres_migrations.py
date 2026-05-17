@@ -340,6 +340,27 @@ def test_backtest_rebalance_read_surface_v8_migration_adds_residual_weights_and_
     assert "REFERENCES core.runs(run_id) ON DELETE CASCADE" in text
 
 
+def test_gold_market_qmom_research_migration_adds_columns_and_refreshes_view() -> None:
+    repo_root = _repo_root()
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0058_add_gold_market_qmom_research_columns.sql"
+    text = migration.read_text(encoding="utf-8")
+
+    for column in (
+        "qmom_adr_pct_20d",
+        "qmom_volume_ratio_1d_50d",
+        "qmom_range_contraction_5d_20d",
+        "qmom_breakout_close_above_20d_high",
+        "qmom_breakout_distance_20d_pct",
+        "qmom_trend_filter",
+        "qmom_daily_research_score",
+    ):
+        assert f"ADD COLUMN IF NOT EXISTS {column} " in text
+
+    assert "Non-executable Qullamaggie-style research score" in text
+    assert "CREATE OR REPLACE VIEW gold.market_data_by_date AS" in text
+    assert "SELECT * FROM gold.market_data;" in text
+
+
 def test_backtest_request_fingerprint_migration_adds_lookup_columns_and_indexes() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0038_backtest_request_fingerprints.sql"
