@@ -12,6 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from api.service.backtest_contracts_compat import (
     BacktestAttributionExposureResponse,
+    BacktestDataQualityEventListResponse,
     BacktestDataProvenance,
     BacktestExecutionAssumptions,
     BacktestLookupRequest,
@@ -128,6 +129,8 @@ class RollingMetricsResponse(BaseModel):
 
 
 class TradeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     execution_date: str
     symbol: str
     quantity: float
@@ -138,9 +141,13 @@ class TradeResponse(BaseModel):
     cash_after: float
     position_id: str | None = None
     trade_role: TradeRole | None = None
+    requested_target_weight: float | None = Field(default=None, ge=0, le=1)
+    executed_target_weight: float | None = Field(default=None, ge=0, le=1)
 
 
 class TradeListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     trades: list[TradeResponse]
     total: int
     limit: int
@@ -535,6 +542,8 @@ def _result_links_payload(run_id: str) -> dict[str, Any]:
             "metricsRollingUrl": f"{base_path}/metrics/rolling",
             "tradesUrl": f"{base_path}/trades",
             "closedPositionsUrl": f"{base_path}/positions/closed",
+            "policyEventsUrl": f"{base_path}/policy-events",
+            "dataQualityEventsUrl": f"{base_path}/data-quality-events",
         }
     ).model_dump(mode="json")
 
@@ -1741,6 +1750,34 @@ async def get_policy_events(
         lambda: repo.list_policy_events(run_id, limit=limit, offset=offset),
     )
     return BacktestPolicyEventListResponse.model_validate(
+        {
+            "events": events,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+    )
+
+
+@router.get("/{run_id}/data-quality-events", response_model=BacktestDataQualityEventListResponse)
+async def get_data_quality_events(
+    run_id: str,
+    request: Request,
+    limit: int = Query(default=2000, ge=1, le=10000),
+    offset: int = Query(default=0, ge=0),
+) -> BacktestDataQualityEventListResponse:
+    validate_auth(request)
+    repo = BacktestRepository(_require_postgres_dsn(request))
+    _require_published_run(repo, run_id)
+    total = _postgres_or_503(
+        "Postgres is unavailable for backtest features.",
+        lambda: repo.count_data_quality_events(run_id),
+    )
+    events = _postgres_or_503(
+        "Postgres is unavailable for backtest features.",
+        lambda: repo.list_data_quality_events(run_id, limit=limit, offset=offset),
+    )
+    return BacktestDataQualityEventListResponse.model_validate(
         {
             "events": events,
             "total": total,

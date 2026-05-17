@@ -156,6 +156,14 @@ def _map_summary_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "profit_factor": row[31],
         "expectancy_pnl": row[32],
         "expectancy_return": row[33],
+        "research_integrity_status": row[34],
+        "execution_model": row[35],
+        "execution_model_quality": row[36],
+        "approval_readiness": row[37],
+        "data_quality_event_count": row[38],
+        "policy_event_count": row[39],
+        "requested_residual_cash_weight": row[40],
+        "executed_residual_cash_weight": row[41],
     }
 
 
@@ -207,6 +215,8 @@ def _map_trade_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "cash_after": row[7],
         "position_id": row[8],
         "trade_role": row[9],
+        "requested_target_weight": row[10],
+        "executed_target_weight": row[11],
     }
 
 
@@ -232,7 +242,7 @@ def _map_closed_position_row(row: tuple[Any, ...]) -> dict[str, Any]:
 
 
 def _map_policy_event_row(row: tuple[Any, ...]) -> dict[str, Any]:
-    details = row[12]
+    details = row[17]
     if isinstance(details, str):
         try:
             details = json.loads(details)
@@ -251,8 +261,33 @@ def _map_policy_event_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "policy_id": row[9],
         "observed_value": row[10],
         "threshold_value": row[11],
+        "action": row[12],
+        "requested_target_weight": row[13],
+        "executed_target_weight": row[14],
+        "requested_residual_cash_weight": row[15],
+        "executed_residual_cash_weight": row[16],
         "details": details if isinstance(details, dict) else {},
-        "action": row[13],
+    }
+
+
+def _map_data_quality_event_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    details = row[9]
+    if isinstance(details, str):
+        try:
+            details = json.loads(details)
+        except json.JSONDecodeError:
+            details = {"raw": details}
+    return {
+        "run_id": row[0],
+        "event_seq": row[1],
+        "bar_ts": _serialize_timestamp(row[2]),
+        "severity": row[3],
+        "table_name": row[4],
+        "symbol": row[5],
+        "field_name": row[6],
+        "reason_code": row[7],
+        "action": row[8],
+        "details": details if isinstance(details, dict) else {},
     }
 
 
@@ -814,7 +849,15 @@ class BacktestRepository:
                         s.payoff_ratio,
                         s.profit_factor,
                         s.expectancy_pnl,
-                        s.expectancy_return
+                        s.expectancy_return,
+                        s.research_integrity_status,
+                        s.execution_model,
+                        s.execution_model_quality,
+                        s.approval_readiness,
+                        s.data_quality_event_count,
+                        s.policy_event_count,
+                        s.requested_residual_cash_weight,
+                        s.executed_residual_cash_weight
                     FROM core.runs AS r
                     LEFT JOIN core.backtest_run_summary AS s
                       ON s.run_id = r.run_id
@@ -943,7 +986,9 @@ class BacktestRepository:
                         slippage_cost,
                         cash_after,
                         position_id,
-                        trade_role
+                        trade_role,
+                        requested_target_weight,
+                        executed_target_weight
                     FROM core.backtest_trades
                     WHERE run_id = %s
                     ORDER BY trade_seq ASC
@@ -1022,8 +1067,12 @@ class BacktestRepository:
                         policy_id,
                         observed_value,
                         threshold_value,
-                        details,
-                        action
+                        action,
+                        requested_target_weight,
+                        executed_target_weight,
+                        requested_residual_cash_weight,
+                        executed_residual_cash_weight,
+                        details
                     FROM core.backtest_policy_events
                     WHERE run_id = %s
                     ORDER BY event_seq ASC
@@ -1039,6 +1088,41 @@ class BacktestRepository:
         with connect(dsn) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT COUNT(*) FROM core.backtest_policy_events WHERE run_id = %s", (run_id,))
+                row = cur.fetchone()
+        return int((row or (0,))[0] or 0)
+
+    def list_data_quality_events(self, run_id: str, *, limit: int, offset: int) -> list[dict[str, Any]]:
+        dsn = self._require_dsn()
+        with connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        run_id,
+                        event_seq,
+                        bar_ts,
+                        severity,
+                        table_name,
+                        symbol,
+                        field_name,
+                        reason_code,
+                        action,
+                        details
+                    FROM core.backtest_data_quality_events
+                    WHERE run_id = %s
+                    ORDER BY event_seq ASC
+                    LIMIT %s OFFSET %s
+                    """,
+                    (run_id, max(1, int(limit)), max(0, int(offset))),
+                )
+                rows = cur.fetchall()
+        return [_map_data_quality_event_row(row) for row in rows]
+
+    def count_data_quality_events(self, run_id: str) -> int:
+        dsn = self._require_dsn()
+        with connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM core.backtest_data_quality_events WHERE run_id = %s", (run_id,))
                 row = cur.fetchone()
         return int((row or (0,))[0] or 0)
 

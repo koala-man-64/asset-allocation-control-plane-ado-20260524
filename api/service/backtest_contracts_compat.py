@@ -10,6 +10,7 @@ try:  # pragma: no cover - exercised once the published shared package includes 
         BacktestLookupRequest,
         BacktestLookupResponse,
         BacktestAttributionExposureResponse,
+        BacktestDataQualityEventListResponse,
         BacktestDataProvenance,
         BacktestExecutionAssumptions,
         BacktestPolicyEventListResponse,
@@ -73,8 +74,9 @@ except Exception:  # pragma: no cover - default path while control-plane depends
     ]
     BacktestComparisonAlignment = Literal["aligned", "caveated", "blocked"]
     BacktestPolicyEventScope = Literal["strategy", "sleeve", "position", "symbol", "portfolio"]
-    BacktestPolicyEventType = Literal["rebalance", "strategy_risk", "position_exit", "reentry"]
+    BacktestPolicyEventType = Literal["rebalance", "strategy_risk", "position_exit", "reentry", "regime"]
     BacktestPolicyDecision = Literal["applied", "skipped", "blocked"]
+    BacktestDataQualityEventSeverity = Literal["warning", "error", "fatal"]
 
     class StrategyReferenceInput(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -120,6 +122,8 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         metricsRollingUrl: str = Field(..., min_length=1)
         tradesUrl: str = Field(..., min_length=1)
         closedPositionsUrl: str = Field(..., min_length=1)
+        policyEventsUrl: str | None = Field(default=None, min_length=1)
+        dataQualityEventsUrl: str | None = Field(default=None, min_length=1)
 
 
     class BacktestPolicyEvent(BaseModel):
@@ -138,6 +142,10 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         observed_value: float | None = None
         threshold_value: float | None = None
         action: str | None = Field(default=None, min_length=1, max_length=128)
+        requested_target_weight: float | None = Field(default=None, ge=0, le=1)
+        executed_target_weight: float | None = Field(default=None, ge=0, le=1)
+        requested_residual_cash_weight: float | None = Field(default=None, ge=0, le=1)
+        executed_residual_cash_weight: float | None = Field(default=None, ge=0, le=1)
         details: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -145,6 +153,30 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         model_config = ConfigDict(extra="forbid")
 
         events: list[BacktestPolicyEvent]
+        total: int
+        limit: int
+        offset: int
+
+
+    class BacktestDataQualityEvent(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        run_id: str
+        event_seq: int = Field(..., ge=0)
+        bar_ts: datetime
+        severity: BacktestDataQualityEventSeverity
+        table_name: str = Field(..., min_length=1, max_length=128)
+        symbol: str | None = Field(default=None, min_length=1, max_length=32)
+        field_name: str | None = Field(default=None, min_length=1, max_length=128)
+        reason_code: str = Field(..., min_length=1, max_length=128)
+        action: str = Field(..., min_length=1, max_length=128)
+        details: dict[str, Any] = Field(default_factory=dict)
+
+
+    class BacktestDataQualityEventListResponse(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        events: list[BacktestDataQualityEvent]
         total: int
         limit: int
         offset: int
@@ -450,6 +482,7 @@ __all__ = [
     "BacktestLookupRequest",
     "BacktestLookupResponse",
     "BacktestAttributionExposureResponse",
+    "BacktestDataQualityEventListResponse",
     "BacktestDataProvenance",
     "BacktestExecutionAssumptions",
     "BacktestPolicyEventListResponse",

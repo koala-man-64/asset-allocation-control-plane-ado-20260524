@@ -380,6 +380,8 @@ async def test_lookup_backtest_returns_completed_exact_match(monkeypatch: pytest
     assert body["run"]["run_id"] == "run-lookup-1"
     assert body["result"]["total_return"] == 0.12
     assert body["links"]["summaryUrl"] == "/api/backtests/run-lookup-1/summary"
+    assert body["links"]["policyEventsUrl"] == "/api/backtests/run-lookup-1/policy-events"
+    assert body["links"]["dataQualityEventsUrl"] == "/api/backtests/run-lookup-1/data-quality-events"
 
 
 @pytest.mark.asyncio
@@ -628,6 +630,7 @@ async def test_stream_backtest_events_emits_accepted_heartbeat_and_completed(mon
     assert "event: heartbeat" in body
     assert "event: completed" in body
     assert '"summaryUrl":"/api/backtests/run-stream-1/summary"' in body
+    assert '"dataQualityEventsUrl":"/api/backtests/run-stream-1/data-quality-events"' in body
 
 
 @pytest.mark.asyncio
@@ -729,6 +732,8 @@ async def test_get_summary_returns_postgres_summary(monkeypatch: pytest.MonkeyPa
             "profit_factor": 2.1,
             "expectancy_pnl": 68.0,
             "expectancy_return": 0.021,
+            "requested_residual_cash_weight": 0.0,
+            "executed_residual_cash_weight": 0.15,
         },
     )
 
@@ -741,6 +746,7 @@ async def test_get_summary_returns_postgres_summary(monkeypatch: pytest.MonkeyPa
     assert payload["sharpe_ratio"] == 2.5
     assert payload["gross_total_return"] == 0.123
     assert payload["closed_positions"] == 7
+    assert payload["executed_residual_cash_weight"] == 0.15
     assert payload["metadata"] == {
         "results_schema_version": 4,
         "bar_size": "5m",
@@ -1011,6 +1017,8 @@ async def test_get_trades_returns_position_lifecycle_fields(monkeypatch: pytest.
                 "cash_after": 98998.5,
                 "position_id": "pos-1",
                 "trade_role": "entry",
+                "requested_target_weight": 0.5,
+                "executed_target_weight": 0.35,
             }
         ],
     )
@@ -1023,6 +1031,8 @@ async def test_get_trades_returns_position_lifecycle_fields(monkeypatch: pytest.
     trade = response.json()["trades"][0]
     assert trade["position_id"] == "pos-1"
     assert trade["trade_role"] == "entry"
+    assert trade["requested_target_weight"] == 0.5
+    assert trade["executed_target_weight"] == 0.35
 
 
 @pytest.mark.asyncio
@@ -1072,6 +1082,95 @@ async def test_get_closed_positions_returns_paginated_payload(monkeypatch: pytes
     assert payload["total"] == 1
     assert payload["positions"][0]["position_id"] == "pos-1"
     assert payload["positions"][0]["exit_rule_id"] == "tp-1"
+
+
+@pytest.mark.asyncio
+async def test_get_policy_events_returns_target_weight_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        BacktestRepository,
+        "get_run",
+        lambda self, run_id: {
+            "run_id": run_id,
+            "status": "completed",
+            "results_ready_at": "2026-03-08T12:00:00+00:00",
+        },
+    )
+    monkeypatch.setattr(BacktestRepository, "count_policy_events", lambda self, run_id: 1)
+    monkeypatch.setattr(
+        BacktestRepository,
+        "list_policy_events",
+        lambda self, run_id, **kwargs: [
+            {
+                "run_id": run_id,
+                "event_seq": 1,
+                "bar_ts": "2026-03-08T10:05:00Z",
+                "scope": "strategy",
+                "policy_type": "rebalance",
+                "decision": "applied",
+                "reason_code": "residual_cash_reserved",
+                "action": "reserve_cash",
+                "requested_target_weight": 0.5,
+                "executed_target_weight": 0.35,
+                "requested_residual_cash_weight": 0.0,
+                "executed_residual_cash_weight": 0.15,
+                "details": {"reason": "cost_reserve"},
+            }
+        ],
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/backtests/run-1/policy-events?limit=50&offset=0")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["events"][0]["requested_target_weight"] == 0.5
+    assert payload["events"][0]["executed_residual_cash_weight"] == 0.15
+
+
+@pytest.mark.asyncio
+async def test_get_data_quality_events_returns_paginated_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        BacktestRepository,
+        "get_run",
+        lambda self, run_id: {
+            "run_id": run_id,
+            "status": "completed",
+            "results_ready_at": "2026-03-08T12:00:00+00:00",
+        },
+    )
+    monkeypatch.setattr(BacktestRepository, "count_data_quality_events", lambda self, run_id: 1)
+    monkeypatch.setattr(
+        BacktestRepository,
+        "list_data_quality_events",
+        lambda self, run_id, **kwargs: [
+            {
+                "run_id": run_id,
+                "event_seq": 1,
+                "bar_ts": "2026-03-08T10:10:00Z",
+                "severity": "warning",
+                "table_name": "portfolio",
+                "symbol": "MSFT",
+                "field_name": "cash",
+                "reason_code": "residual_cash_reserved",
+                "action": "report_only",
+                "details": {"reason": "fewer_than_top_n"},
+            }
+        ],
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/backtests/run-1/data-quality-events?limit=50&offset=0")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["events"][0]["severity"] == "warning"
+    assert payload["events"][0]["details"]["reason"] == "fewer_than_top_n"
 
 
 @pytest.mark.asyncio
@@ -1220,6 +1319,8 @@ async def test_get_run_detail_returns_config_validation_and_provenance(
     assert body["provenance"]["dataSnapshotId"] == "snap-1"
     assert body["validation"]["verdict"] == "pass"
     assert body["links"]["summaryUrl"] == "/api/backtests/run-detail-1/summary"
+    assert body["links"]["policyEventsUrl"] == "/api/backtests/run-detail-1/policy-events"
+    assert body["links"]["dataQualityEventsUrl"] == "/api/backtests/run-detail-1/data-quality-events"
 
 
 async def test_get_replay_timeline_returns_paginated_payload(monkeypatch: pytest.MonkeyPatch) -> None:

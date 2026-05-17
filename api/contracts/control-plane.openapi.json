@@ -1101,6 +1101,126 @@
         "title": "BacktestDataProvenance",
         "type": "object"
       },
+      "BacktestDataQualityEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "bar_ts": {
+            "format": "date-time",
+            "title": "Bar Ts",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "event_seq": {
+            "minimum": 0.0,
+            "title": "Event Seq",
+            "type": "integer"
+          },
+          "field_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Name"
+          },
+          "reason_code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "error",
+              "fatal"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "table_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "event_seq",
+          "bar_ts",
+          "severity",
+          "table_name",
+          "reason_code",
+          "action"
+        ],
+        "title": "BacktestDataQualityEvent",
+        "type": "object"
+      },
+      "BacktestDataQualityEventListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestDataQualityEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "events",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "BacktestDataQualityEventListResponse",
+        "type": "object"
+      },
       "BacktestExecutionAssumptions": {
         "additionalProperties": false,
         "properties": {
@@ -1549,6 +1669,32 @@
             "title": "Event Seq",
             "type": "integer"
           },
+          "executed_residual_cash_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Residual Cash Weight"
+          },
+          "executed_target_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Target Weight"
+          },
           "observed_value": {
             "anyOf": [
               {
@@ -1578,7 +1724,8 @@
               "rebalance",
               "strategy_risk",
               "position_exit",
-              "reentry"
+              "reentry",
+              "regime"
             ],
             "title": "Policy Type",
             "type": "string"
@@ -1601,6 +1748,32 @@
             "minLength": 1,
             "title": "Reason Code",
             "type": "string"
+          },
+          "requested_residual_cash_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Residual Cash Weight"
+          },
+          "requested_target_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Target Weight"
           },
           "run_id": {
             "title": "Run Id",
@@ -2123,6 +2296,18 @@
             "title": "Closedpositionsurl",
             "type": "string"
           },
+          "dataQualityEventsUrl": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataqualityeventsurl"
+          },
           "metricsRollingUrl": {
             "minLength": 1,
             "title": "Metricsrollingurl",
@@ -2132,6 +2317,18 @@
             "minLength": 1,
             "title": "Metricstimeseriesurl",
             "type": "string"
+          },
+          "policyEventsUrl": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policyeventsurl"
           },
           "summaryUrl": {
             "minLength": 1,
@@ -2820,6 +3017,19 @@
             ],
             "title": "End Date"
           },
+          "executed_residual_cash_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Residual Cash Weight"
+          },
           "execution_model": {
             "anyOf": [
               {
@@ -3087,6 +3297,19 @@
               }
             ],
             "title": "Profit Factor"
+          },
+          "requested_residual_cash_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Residual Cash Weight"
           },
           "research_integrity_status": {
             "anyOf": [
@@ -24820,6 +25043,19 @@
             ],
             "title": "End Date"
           },
+          "executed_residual_cash_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Residual Cash Weight"
+          },
           "execution_model": {
             "anyOf": [
               {
@@ -25097,6 +25333,19 @@
               }
             ],
             "title": "Profit Factor"
+          },
+          "requested_residual_cash_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Residual Cash Weight"
           },
           "research_integrity_status": {
             "anyOf": [
@@ -28944,6 +29193,7 @@
         "type": "object"
       },
       "TradeListResponse": {
+        "additionalProperties": false,
         "properties": {
           "limit": {
             "title": "Limit",
@@ -31244,6 +31494,7 @@
         "type": "object"
       },
       "TradeResponse": {
+        "additionalProperties": false,
         "properties": {
           "cash_after": {
             "title": "Cash After",
@@ -31252,6 +31503,19 @@
           "commission": {
             "title": "Commission",
             "type": "number"
+          },
+          "executed_target_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Target Weight"
           },
           "execution_date": {
             "title": "Execution Date",
@@ -31279,6 +31543,19 @@
           "quantity": {
             "title": "Quantity",
             "type": "number"
+          },
+          "requested_target_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Target Weight"
           },
           "slippage_cost": {
             "title": "Slippage Cost",
@@ -33439,6 +33716,71 @@
           }
         },
         "summary": "Get Attribution Exposure",
+        "tags": [
+          "Backtests"
+        ]
+      }
+    },
+    "/api/backtests/{run_id}/data-quality-events": {
+      "get": {
+        "operationId": "get_data_quality_events_api_backtests__run_id__data_quality_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestDataQualityEventListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Data Quality Events",
         "tags": [
           "Backtests"
         ]

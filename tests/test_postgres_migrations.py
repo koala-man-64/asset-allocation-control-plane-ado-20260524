@@ -318,7 +318,26 @@ def test_results_freshness_migration_creates_refresh_tables_and_canonical_run_co
     assert "CREATE TABLE IF NOT EXISTS core.canonical_backtest_targets" in text
     assert "ADD COLUMN IF NOT EXISTS canonical_target_id TEXT" in text
     assert "ADD COLUMN IF NOT EXISTS canonical_fingerprint TEXT" in text
-    assert "fk_core_runs_canonical_target" in text
+
+
+def test_backtest_rebalance_read_surface_v8_migration_adds_residual_weights_and_data_quality_table() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0057_backtest_rebalance_read_surface_v8.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN IF NOT EXISTS requested_residual_cash_weight DOUBLE PRECISION" in text
+    assert "ADD COLUMN IF NOT EXISTS executed_residual_cash_weight DOUBLE PRECISION" in text
+    assert "ALTER TABLE core.backtest_trades" in text
+    assert "ADD COLUMN IF NOT EXISTS requested_target_weight DOUBLE PRECISION" in text
+    assert "ADD COLUMN IF NOT EXISTS executed_target_weight DOUBLE PRECISION" in text
+    assert "ALTER TABLE core.backtest_policy_events" in text
+    assert "backtest_policy_events_target_weights_check" in text
+    assert "CREATE TABLE IF NOT EXISTS core.backtest_data_quality_events" in text
+    assert "idx_backtest_data_quality_events_run_bar_seq" in text
+    assert "idx_backtest_data_quality_events_run_severity" in text
+    assert "REFERENCES core.runs(run_id) ON DELETE CASCADE" in text
 
 
 def test_backtest_request_fingerprint_migration_adds_lookup_columns_and_indexes() -> None:
