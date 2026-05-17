@@ -189,9 +189,26 @@ class FakeSchwabGateway:
             }
         }
 
-    def list_orders(self, *, account_number: str, subject: str | None, status: str | None) -> dict[str, Any]:
+    def list_orders(
+        self,
+        *,
+        account_number: str,
+        subject: str | None,
+        max_results: int | None = None,
+        from_entered_time: str | None = None,
+        to_entered_time: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
         self.calls.append(
-            {"operation": "orders", "account_number": account_number, "subject": subject, "status": status}
+            {
+                "operation": "orders",
+                "account_number": account_number,
+                "subject": subject,
+                "max_results": max_results,
+                "from_entered_time": from_entered_time,
+                "to_entered_time": to_entered_time,
+                "status": status,
+            }
         )
         return {
             "orders": [
@@ -542,6 +559,15 @@ def test_schwab_refresh_persists_connected_snapshot_positions_orders_and_activit
 
     assert outcome.status == "completed"
     assert [call["operation"] for call in gateway.calls] == ["balance", "positions", "orders", "transactions"]
+    orders_call = gateway.calls[2]
+    assert orders_call["max_results"] == 3000
+    assert orders_call["from_entered_time"].endswith("Z")
+    assert orders_call["to_entered_time"].endswith("Z")
+    assert "T" in orders_call["from_entered_time"]
+    assert "T" in orders_call["to_entered_time"]
+    transactions_call = gateway.calls[3]
+    assert transactions_call["start_date"] == orders_call["from_entered_time"]
+    assert transactions_call["end_date"] == orders_call["to_entered_time"]
     saved = repo.saved[0]
     saved_account = saved["account"]
     assert saved_account.readiness == "ready"

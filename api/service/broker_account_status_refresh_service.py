@@ -167,6 +167,10 @@ def _to_datetime(value: Any) -> datetime | None:
         return None
 
 
+def _to_utc_z(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def _mask_account(value: Any) -> str | None:
     text = str(value or "").strip()
     if not text:
@@ -656,6 +660,8 @@ class BrokerAccountStatusRefreshService:
 
         sync_run_id = self._sync_run_id()
         activity_start = checked_at - timedelta(days=90)
+        activity_start_text = _to_utc_z(activity_start)
+        checked_at_text = _to_utc_z(checked_at)
         balance = self._schwab_gateway.get_balance(
             account_number=record.providerAccountKey,
             subject="broker-account-refresh",
@@ -667,13 +673,16 @@ class BrokerAccountStatusRefreshService:
         orders_payload = self._schwab_gateway.list_orders(
             account_number=record.providerAccountKey,
             subject="broker-account-refresh",
+            max_results=3000,
+            from_entered_time=activity_start_text,
+            to_entered_time=checked_at_text,
             status="WORKING",
         )
         transactions_payload = self._schwab_gateway.list_transactions(
             account_number=record.providerAccountKey,
             subject="broker-account-refresh",
-            start_date=activity_start.date().isoformat(),
-            end_date=checked_at.date().isoformat(),
+            start_date=activity_start_text,
+            end_date=checked_at_text,
         )
         positions = positions_from_payload(
             record.account,

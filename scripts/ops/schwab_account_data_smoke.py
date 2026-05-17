@@ -227,6 +227,8 @@ def run_account_data_smoke(
                 subject=subject,
                 account_number=account_number,
                 max_results=10,
+                from_entered_time=start_text,
+                to_entered_time=end_text,
                 status=order_status,
             ),
             output=output,

@@ -111,7 +111,9 @@ class FakeSchwabReadGateway:
         to_entered_time=None,
         status=None,
     ):
-        self.calls.append(f"orders:{account_number}:{subject}:{max_results}:{status}")
+        self.calls.append(
+            f"orders:{account_number}:{subject}:{max_results}:{bool(from_entered_time)}:{bool(to_entered_time)}:{status}"
+        )
         return [{"orderId": "order-1", "status": "WORKING"}]
 
     def list_transactions(
@@ -152,7 +154,7 @@ def test_schwab_account_data_smoke_uses_read_paths_only() -> None:
         "accounts:operator:positions",
         "balance:hash-123456789:operator",
         "positions:hash-123456789:operator",
-        "orders:hash-123456789:operator:10:WORKING",
+        "orders:hash-123456789:operator:10:True:True:WORKING",
         "transactions:hash-123456789:operator:True:True",
         "user_preference:operator",
     ]
