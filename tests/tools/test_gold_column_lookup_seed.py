@@ -104,3 +104,27 @@ def test_gold_column_lookup_seed_includes_curated_qmom_research_rows() -> None:
         row = market_rows[column_name]
         assert str(row.get("status") or "").strip().lower() == "reviewed"
         assert "research" in str(row.get("description") or "").strip().lower()
+
+
+def test_gold_column_lookup_seed_includes_curated_runner_discovery_rows() -> None:
+    entries = _load_seed_entries()
+    market_rows = {
+        str(entry.get("column_name") or "").strip(): entry
+        for entry in entries
+        if str(entry.get("table_name") or "").strip() == "market_data"
+    }
+
+    for column_name in (
+        "runner_distance_to_20d_high_pct",
+        "runner_distance_to_55d_high_pct",
+        "runner_base_age_days",
+        "runner_volume_dryup_10d_50d",
+        "runner_close_location_value",
+        "runner_range_expansion_atr",
+        "runner_days_since_breakout",
+        "runner_breakout_hold_1d",
+        "runner_failed_breakout_1d",
+    ):
+        row = market_rows[column_name]
+        assert str(row.get("status") or "").strip().lower() == "reviewed"
+        assert "runner-discovery" in str(row.get("description") or "").strip().lower()

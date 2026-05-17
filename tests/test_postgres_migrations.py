@@ -361,6 +361,29 @@ def test_gold_market_qmom_research_migration_adds_columns_and_refreshes_view() -
     assert "SELECT * FROM gold.market_data;" in text
 
 
+def test_gold_market_runner_discovery_migration_adds_columns_and_refreshes_view() -> None:
+    repo_root = _repo_root()
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0059_add_gold_market_runner_discovery_columns.sql"
+    text = migration.read_text(encoding="utf-8")
+
+    for column in (
+        "runner_distance_to_20d_high_pct",
+        "runner_distance_to_55d_high_pct",
+        "runner_base_age_days",
+        "runner_volume_dryup_10d_50d",
+        "runner_close_location_value",
+        "runner_range_expansion_atr",
+        "runner_days_since_breakout",
+        "runner_breakout_hold_1d",
+        "runner_failed_breakout_1d",
+    ):
+        assert f"ADD COLUMN IF NOT EXISTS {column} " in text
+
+    assert "Runner-discovery research input" in text
+    assert "CREATE OR REPLACE VIEW gold.market_data_by_date AS" in text
+    assert "SELECT * FROM gold.market_data;" in text
+
+
 def test_backtest_request_fingerprint_migration_adds_lookup_columns_and_indexes() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0038_backtest_request_fingerprints.sql"

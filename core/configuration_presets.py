@@ -561,6 +561,26 @@ UNIVERSE_PRESETS: tuple[PresetConfiguration, ...] = (
             ]
         ),
     ),
+    PresetConfiguration(
+        family="universe",
+        name="u21_runner_pre_breakout_candidates",
+        description="Liquid US runner-watchlist candidates that are still below the prior 20-day high and forming a valid near-pivot base.",
+        config=_universe(
+            [
+                *_live_current_clauses(),
+                *_market_hygiene_clauses(),
+                _condition("security.country", "eq", value="US"),
+                _condition("market.close", "gte", value=2),
+                _condition("market.dollar_volume_20d", "gte", value=5_000_000),
+                _condition("qmom.breakout_close_above_20d_high", "eq", value=0),
+                _condition("runner.distance_to_20d_high_pct", "gte", value=-0.12),
+                _condition("runner.distance_to_20d_high_pct", "lte", value=0),
+                _condition("runner.distance_to_55d_high_pct", "is_not_null"),
+                _condition("runner.base_age_days", "is_not_null"),
+                _condition("runner.volume_dryup_10d_50d", "is_not_null"),
+            ]
+        ),
+    ),
 )
 
 REBALANCE_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
@@ -1121,6 +1141,151 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                         _ranking_factor("qmom_adr_pct_20d", "market_data", "qmom_adr_pct_20d", weight=0.2, transforms=_winsorized_zscore()),
                         _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.3, transforms=_log_percentile_rank()),
                         _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.15, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_runner_pre_breakout_coil",
+        description=_ranking_description(
+            intent="Rank liquid leaders coiling near prior highs before an explosive runner-style breakout.",
+            thesis="The best pre-breakout candidates combine proximity to a prior high, a mature quiet base, volume dry-up, and existing leadership before the ignition bar appears.",
+            use_only_for="Research watchlists and next-session review; this does not model intraday pivot buys, sizing, stops, or re-entry attempts.",
+            monitor="false positives from stale bases, low-float pump risk, earnings gaps, liquidity stress, and regime dependence.",
+            caveat="This is a daily after-close approximation of a discretionary setup. Intraday pivot fidelity requires a separate execution engine.",
+        ),
+        config=_ranking_schema(
+            "u21_runner_pre_breakout_candidates",
+            [
+                _ranking_group(
+                    "setup_proximity",
+                    0.35,
+                    [
+                        _ranking_factor("runner_distance_to_20d_high_pct", "market_data", "runner_distance_to_20d_high_pct", weight=0.25, transforms=_abs_inverse_minmax()),
+                        _ranking_factor("runner_distance_to_55d_high_pct", "market_data", "runner_distance_to_55d_high_pct", weight=0.2, transforms=_abs_inverse_minmax()),
+                        _ranking_factor("qmom_breakout_close_above_20d_high", "market_data", "qmom_breakout_close_above_20d_high", weight=0.55, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                    ],
+                ),
+                _ranking_group(
+                    "quiet_base",
+                    0.35,
+                    [
+                        _ranking_factor("runner_base_age_days", "market_data", "runner_base_age_days", weight=0.35, transforms=_percentile_rank()),
+                        _ranking_factor("runner_volume_dryup_10d_50d", "market_data", "runner_volume_dryup_10d_50d", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_range_contraction_5d_20d", "market_data", "qmom_range_contraction_5d_20d", weight=0.3, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "leadership_liquidity",
+                    0.3,
+                    [
+                        _ranking_factor("return_60d", "market_data", "return_60d", weight=0.3, transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_trend_filter", "market_data", "qmom_trend_filter", weight=0.25, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.3, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.15, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_runner_day0_ignition",
+        description=_ranking_description(
+            intent="Rank day-zero runner ignition bars with breakout, volume, range expansion, and close-near-high confirmation.",
+            thesis="A daily runner candidate should clear the prior high, expand range versus prior ATR, trade abnormal volume, and finish near the session high rather than fade.",
+            use_only_for="After-close research ranking for the next review cycle; not same-day execution, order routing, or live-trading approval.",
+            monitor="gap reversals, failed breakouts, offering/halt risk, liquidity stress, split artifacts, and extended-price chase risk.",
+            caveat="Same-day discretionary breakout entries cannot be reproduced from this daily after-close preset.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "ignition_bar",
+                    0.45,
+                    [
+                        _ranking_factor("qmom_breakout_close_above_20d_high", "market_data", "qmom_breakout_close_above_20d_high", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("runner_range_expansion_atr", "market_data", "runner_range_expansion_atr", weight=0.35, transforms=_winsorized_zscore()),
+                        _ranking_factor("runner_close_location_value", "market_data", "runner_close_location_value", weight=0.35, transforms=_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "volume_confirmation",
+                    0.25,
+                    [
+                        _ranking_factor("qmom_volume_ratio_1d_50d", "market_data", "qmom_volume_ratio_1d_50d", weight=0.4, transforms=_winsorized_zscore()),
+                        _ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.35, transforms=_winsorized_zscore()),
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.25, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "leader_context",
+                    0.2,
+                    [
+                        _ranking_factor("runner_distance_to_20d_high_pct", "market_data", "runner_distance_to_20d_high_pct", weight=0.3, transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_trend_filter", "market_data", "qmom_trend_filter", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("return_20d", "market_data", "return_20d", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("return_60d", "market_data", "return_60d", weight=0.15, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "execution_risk_proxy",
+                    0.1,
+                    [
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.6, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.4, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_runner_day1_survivor",
+        description=_ranking_description(
+            intent="Rank runner breakouts that survived the next daily bar instead of immediately losing the breakout pivot.",
+            thesis="A breakout that holds the pivot on day one with continued leadership and liquidity is more useful than a one-bar spike that immediately fails.",
+            use_only_for="Post-breakout survivor research and watchlist triage; not pyramiding, stops, partial exits, or broker execution.",
+            monitor="late chase risk, failed retests, volume collapse, liquidity stress, and event-driven reversals.",
+            caveat="This confirms daily survival after the fact; it is not an intraday hold/re-entry model.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "survival",
+                    0.45,
+                    [
+                        _ranking_factor("runner_breakout_hold_1d", "market_data", "runner_breakout_hold_1d", weight=0.45, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("runner_failed_breakout_1d", "market_data", "runner_failed_breakout_1d", weight=0.35, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("runner_days_since_breakout", "market_data", "runner_days_since_breakout", weight=0.2, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "follow_through",
+                    0.25,
+                    [
+                        _ranking_factor("runner_close_location_value", "market_data", "runner_close_location_value", weight=0.35, transforms=_percentile_rank()),
+                        _ranking_factor("runner_range_expansion_atr", "market_data", "runner_range_expansion_atr", weight=0.3, transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_volume_ratio_1d_50d", "market_data", "qmom_volume_ratio_1d_50d", weight=0.35, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "leadership",
+                    0.2,
+                    [
+                        _ranking_factor("qmom_trend_filter", "market_data", "qmom_trend_filter", weight=0.35, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("return_20d", "market_data", "return_20d", weight=0.35, transforms=_winsorized_zscore()),
+                        _ranking_factor("return_60d", "market_data", "return_60d", weight=0.3, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "liquidity",
+                    0.1,
+                    [
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.7, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.3, direction="asc", transforms=_winsorized_zscore()),
                     ],
                 ),
             ]

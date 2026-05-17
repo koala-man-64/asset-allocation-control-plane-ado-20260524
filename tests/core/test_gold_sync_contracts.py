@@ -617,6 +617,38 @@ def test_market_sync_config_includes_qmom_research_columns() -> None:
     assert row["qmom_daily_research_score"] == pytest.approx(82.5)
 
 
+def test_market_sync_config_includes_runner_discovery_columns() -> None:
+    config = sync.get_sync_config("market")
+    prepared = sync._prepare_frame(  # type: ignore[attr-defined]
+        pd.DataFrame(
+            {
+                "date": [pd.Timestamp("2026-02-28")],
+                "symbol": ["aapl"],
+                "runner_distance_to_20d_high_pct": [-0.012],
+                "runner_distance_to_55d_high_pct": [-0.032],
+                "runner_base_age_days": [14],
+                "runner_volume_dryup_10d_50d": [0.56],
+                "runner_close_location_value": [0.91],
+                "runner_range_expansion_atr": [3.2],
+                "runner_days_since_breakout": [1],
+                "runner_breakout_hold_1d": [1],
+                "runner_failed_breakout_1d": [0],
+            }
+        ),
+        config=config,
+    )
+
+    row = prepared.iloc[0]
+    assert "runner_distance_to_20d_high_pct" in config.columns
+    assert "runner_base_age_days" in config.integer_columns
+    assert "runner_days_since_breakout" in config.integer_columns
+    assert "runner_breakout_hold_1d" in config.integer_columns
+    assert "runner_failed_breakout_1d" in config.integer_columns
+    assert row["runner_distance_to_20d_high_pct"] == pytest.approx(-0.012)
+    assert int(row["runner_base_age_days"]) == 14
+    assert int(row["runner_breakout_hold_1d"]) == 1
+
+
 def test_finance_sync_config_includes_wide_ratio_columns() -> None:
     config = sync.get_sync_config("finance")
     prepared = sync._prepare_frame(  # type: ignore[attr-defined]

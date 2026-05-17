@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from core.configuration_presets import (
@@ -13,6 +14,7 @@ from core.configuration_presets import (
     iter_presets,
 )
 from core.ranking_engine.contracts import RankingSchemaConfig
+from core.ranking_engine.service import _evaluate_universe_mask, _score_rankings_dataframe
 from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP
 from core.gold_column_lookup_catalog import expected_gold_lookup_columns
@@ -39,6 +41,7 @@ EXPECTED_UNIVERSE_PRESET_NAMES = [
     "u18_event_shock_controlled",
     "u19_sector_deconcentration",
     "u20_cyclical_participation",
+    "u21_runner_pre_breakout_candidates",
 ]
 
 EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
@@ -85,6 +88,9 @@ EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
     "research_cross_sectional_momentum",
     "research_donchian_breakout",
     "research_qullamaggie_qmom_breakout",
+    "research_runner_pre_breakout_coil",
+    "research_runner_day0_ignition",
+    "research_runner_day1_survivor",
     "research_pullback_in_uptrend",
     "research_volatility_compression_breakout",
     "research_liquid_mean_reversion",
@@ -155,6 +161,13 @@ def _ranking_preset_config(name: str) -> dict[str, Any]:
     raise AssertionError(f"Missing ranking preset {name}")
 
 
+def _universe_preset_config(name: str) -> dict[str, Any]:
+    for preset in UNIVERSE_PRESETS:
+        if preset.name == name:
+            return preset.config
+    raise AssertionError(f"Missing universe preset {name}")
+
+
 def _ranking_factor(config: dict[str, Any], factor_name: str) -> dict[str, Any]:
     for group in config["groups"]:
         for factor in group["factors"]:
@@ -167,7 +180,7 @@ def test_universe_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in UNIVERSE_PRESETS]
 
     assert names == EXPECTED_UNIVERSE_PRESET_NAMES
-    assert len(names) == 20
+    assert len(names) == 21
     assert len(set(names)) == len(names)
 
 
@@ -191,7 +204,7 @@ def test_ranking_schema_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RANKING_SCHEMA_PRESETS]
 
     assert names == EXPECTED_RANKING_SCHEMA_PRESET_NAMES
-    assert len(names) == 38
+    assert len(names) == 41
     assert len(set(names)) == len(names)
 
 
@@ -387,6 +400,15 @@ def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
         ("market_data", "sma_20_gt_sma_50"),
         ("market_data", "sma_50_gt_sma_200"),
         ("market_data", "split_coefficient"),
+        ("market_data", "runner_base_age_days"),
+        ("market_data", "runner_breakout_hold_1d"),
+        ("market_data", "runner_close_location_value"),
+        ("market_data", "runner_days_since_breakout"),
+        ("market_data", "runner_distance_to_20d_high_pct"),
+        ("market_data", "runner_distance_to_55d_high_pct"),
+        ("market_data", "runner_failed_breakout_1d"),
+        ("market_data", "runner_range_expansion_atr"),
+        ("market_data", "runner_volume_dryup_10d_50d"),
         ("market_data", "sr_in_support_1_zone"),
         ("market_data", "sr_support_1_dist_atr"),
         ("market_data", "sr_support_1_strength"),
@@ -507,6 +529,114 @@ def test_qullamaggie_qmom_preset_uses_atomic_research_fields_not_composite_signa
         "qmom_volume_ratio_1d_50d",
         "qmom_adr_pct_20d",
     } <= factor_names
+
+
+@pytest.mark.parametrize(
+    ("preset_name", "required_factors"),
+    [
+        (
+            "research_runner_pre_breakout_coil",
+            {
+                "runner_distance_to_20d_high_pct",
+                "runner_distance_to_55d_high_pct",
+                "runner_base_age_days",
+                "runner_volume_dryup_10d_50d",
+                "qmom_breakout_close_above_20d_high",
+            },
+        ),
+        (
+            "research_runner_day0_ignition",
+            {
+                "qmom_breakout_close_above_20d_high",
+                "runner_range_expansion_atr",
+                "runner_close_location_value",
+                "qmom_volume_ratio_1d_50d",
+            },
+        ),
+        (
+            "research_runner_day1_survivor",
+            {
+                "runner_breakout_hold_1d",
+                "runner_failed_breakout_1d",
+                "runner_days_since_breakout",
+                "runner_close_location_value",
+            },
+        ),
+    ],
+)
+def test_runner_discovery_presets_use_governed_daily_fields(preset_name: str, required_factors: set[str]) -> None:
+    config = _ranking_preset_config(preset_name)
+    factor_names = {
+        factor["name"]
+        for group in config["groups"]
+        for factor in group["factors"]
+    }
+
+    assert required_factors <= factor_names
+    assert "qmom_daily_research_score" not in factor_names
+
+
+def test_runner_pre_breakout_coil_scores_proximity_without_rewarding_breakouts() -> None:
+    config = _ranking_preset_config("research_runner_pre_breakout_coil")
+    distance_20d = _ranking_factor(config, "runner_distance_to_20d_high_pct")
+    distance_55d = _ranking_factor(config, "runner_distance_to_55d_high_pct")
+    breakout_flag = _ranking_factor(config, "qmom_breakout_close_above_20d_high")
+
+    assert config["universeConfigName"] == "u21_runner_pre_breakout_candidates"
+    assert [transform["type"] for transform in distance_20d["transforms"]] == ["abs", "minmax", "negate"]
+    assert [transform["type"] for transform in distance_55d["transforms"]] == ["abs", "minmax", "negate"]
+    assert breakout_flag["direction"] == "asc"
+
+
+def test_runner_pre_breakout_universe_excludes_tiny_breakout_rows() -> None:
+    universe = UniverseDefinition.model_validate(_universe_preset_config("u21_runner_pre_breakout_candidates"))
+    candidates = pd.DataFrame(
+        {
+            "symbol": ["COIL", "TINY"],
+            "market_data__date": [pd.Timestamp("2026-05-14").date(), pd.Timestamp("2026-05-14").date()],
+            "market_data__close": [9.95, 10.01],
+            "market_data__dollar_volume_20d": [8_000_000.0, 8_000_000.0],
+            "market_data__qmom_breakout_close_above_20d_high": [0, 1],
+            "market_data__runner_distance_to_20d_high_pct": [-0.005, 0.001],
+            "market_data__runner_distance_to_55d_high_pct": [-0.02, -0.02],
+            "market_data__runner_base_age_days": [22, 22],
+            "market_data__runner_volume_dryup_10d_50d": [0.5, 0.5],
+            "symbols__status": [True, True],
+            "symbols__sector": ["Technology", "Technology"],
+            "symbols__delisting_date": [pd.NaT, pd.NaT],
+            "symbols__country": ["US", "US"],
+        }
+    )
+
+    mask = _evaluate_universe_mask(candidates, universe.root)
+
+    assert candidates.loc[mask, "symbol"].tolist() == ["COIL"]
+
+
+def test_runner_pre_breakout_coil_ranks_near_below_high_above_extended_breakout() -> None:
+    schema = RankingSchemaConfig.model_validate(_ranking_preset_config("research_runner_pre_breakout_coil"))
+    ranked = _score_rankings_dataframe(
+        pd.DataFrame(
+            {
+                "date": [pd.Timestamp("2026-05-14").date(), pd.Timestamp("2026-05-14").date()],
+                "symbol": ["COIL", "EXTD"],
+                "market_data__runner_distance_to_20d_high_pct": [-0.01, 0.2],
+                "market_data__runner_distance_to_55d_high_pct": [-0.02, 0.22],
+                "market_data__qmom_breakout_close_above_20d_high": [0, 1],
+                "market_data__runner_base_age_days": [30, 30],
+                "market_data__runner_volume_dryup_10d_50d": [0.45, 0.45],
+                "market_data__qmom_range_contraction_5d_20d": [0.4, 0.4],
+                "market_data__return_60d": [0.5, 0.5],
+                "market_data__qmom_trend_filter": [1, 1],
+                "market_data__dollar_volume_20d": [20_000_000.0, 20_000_000.0],
+                "market_data__liquidity_stress_score": [0.1, 0.1],
+            }
+        ),
+        schema,
+    )
+
+    assert ranked.iloc[0]["symbol"] == "COIL"
+    assert ranked.iloc[0]["rank"] == 1
 
 
 def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
