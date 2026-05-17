@@ -38,6 +38,14 @@ FAMILY_SCHEMA_REQUIREMENTS = {
             ("core", "rebalance_policy_config_revisions", "published_at"),
         ),
     },
+    "rankingSchema": {
+        "objects": ("core.ranking_schemas", "core.ranking_schema_revisions"),
+        "columns": (
+            ("core", "ranking_schema_revisions", "status"),
+            ("core", "ranking_schema_revisions", "config_hash"),
+            ("core", "ranking_schema_revisions", "published_at"),
+        ),
+    },
     "riskPolicy": {
         "objects": ("core.risk_policy_configs", "core.risk_policy_config_revisions"),
         "columns": (
@@ -72,6 +80,7 @@ def _assert_family_schema_exists(dsn: str, families: list[str]) -> None:
     from asset_allocation_runtime_common.foundation.postgres import connect
 
     missing: list[str] = []
+    ranking_factor_columns = _ranking_schema_factor_columns() if "rankingSchema" in families else set()
     with connect(dsn) as conn:
         with conn.cursor() as cur:
             for family in families:
@@ -95,6 +104,19 @@ def _assert_family_schema_exists(dsn: str, families: list[str]) -> None:
                     )
                     if cur.fetchone() is None:
                         missing.append(f"{table_schema}.{table_name}.{column_name}")
+            for table_schema, table_name, column_name in sorted(ranking_factor_columns):
+                cur.execute(
+                    """
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                      AND table_name = %s
+                      AND column_name = %s
+                    """,
+                    (table_schema, table_name, column_name),
+                )
+                if cur.fetchone() is None:
+                    missing.append(f"{table_schema}.{table_name}.{column_name}")
     if missing:
         raise RuntimeError(
             "Preset configuration provisioning requires Postgres migrations first. "
@@ -102,22 +124,93 @@ def _assert_family_schema_exists(dsn: str, families: list[str]) -> None:
         )
 
 
+def _normalize_requested_families(families: list[str] | None) -> list[str]:
+    requested = set(families or PRESETS_BY_FAMILY)
+    unknown = sorted(requested - set(PRESETS_BY_FAMILY))
+    if unknown:
+        raise ValueError(f"Unknown preset families: {', '.join(unknown)}")
+    return [family for family in PRESETS_BY_FAMILY if family in requested]
+
+
+def _ranking_schema_factor_refs(config: dict[str, Any]) -> set[tuple[str, str]]:
+    refs: set[tuple[str, str]] = set()
+    for group in config.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        for factor in group.get("factors") or []:
+            if not isinstance(factor, dict):
+                continue
+            table = str(factor.get("table") or "").strip()
+            column = str(factor.get("column") or "").strip()
+            if table and column:
+                refs.add((table, column))
+    return refs
+
+
+def _ranking_schema_factor_columns() -> set[tuple[str, str, str]]:
+    columns: set[tuple[str, str, str]] = set()
+    for preset in PRESETS_BY_FAMILY.get("rankingSchema", ()):
+        for table_name, column_name in _ranking_schema_factor_refs(preset.config):
+            table_schema = "core" if table_name == "symbols" else "gold"
+            columns.add((table_schema, table_name, column_name))
+    return columns
+
+
+def _assert_ranking_schema_factor_refs_supported(preset_name: str, config: dict[str, Any]) -> None:
+    from core.gold_column_lookup_catalog import expected_gold_lookup_columns
+
+    supported_columns = expected_gold_lookup_columns()
+    missing = sorted(
+        f"{table_name}.{column_name}"
+        for table_name, column_name in _ranking_schema_factor_refs(config)
+        if column_name not in supported_columns.get(table_name, ())
+    )
+    if missing:
+        raise ValueError(
+            f"Ranking schema preset '{preset_name}' references unsupported factor columns: "
+            f"{', '.join(missing)}"
+        )
+
+
 def provision_preset_configurations(dsn: str, families: list[str] | None = None) -> dict[str, Any]:
     from core.config_library_repository import ConfigLibraryRepository
     from core.configuration_presets import iter_presets
+    from core.ranking_engine.contracts import RankingSchemaConfig
+    from core.ranking_repository import RankingRepository
     from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
     from core.universe_repository import UniverseRepository
 
-    requested_families = families or list(PRESETS_BY_FAMILY)
+    requested_families = _normalize_requested_families(families)
     _assert_family_schema_exists(dsn, requested_families)
 
     universe_repo = UniverseRepository(dsn)
+    ranking_repo = RankingRepository(dsn)
     config_library_repo = ConfigLibraryRepository(dsn)
+    provisioned_universe_names: set[str] = set()
     results: list[dict[str, Any]] = []
     for preset in iter_presets(requested_families):
         if preset.family == "universe":
             normalized_config = UniverseDefinition.model_validate(preset.config).model_dump(exclude_none=True)
             saved = universe_repo.create_universe_config_if_missing(
+                name=preset.name,
+                description=preset.description,
+                config=normalized_config,
+            )
+            provisioned_universe_names.add(preset.name)
+        elif preset.family == "rankingSchema":
+            normalized_config = RankingSchemaConfig.model_validate(preset.config).model_dump(
+                mode="json",
+                exclude_none=True,
+            )
+            _assert_ranking_schema_factor_refs_supported(preset.name, normalized_config)
+            universe_config_name = str(normalized_config.get("universeConfigName") or "")
+            if universe_config_name and universe_config_name not in provisioned_universe_names:
+                if universe_repo.get_universe_config(universe_config_name) is None:
+                    raise ValueError(
+                        f"Ranking schema preset '{preset.name}' references missing universe "
+                        f"config '{universe_config_name}'. Provision the universe family first."
+                    )
+            saved = ranking_repo.create_ranking_schema_if_missing(
                 name=preset.name,
                 description=preset.description,
                 config=normalized_config,

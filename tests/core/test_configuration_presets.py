@@ -4,9 +4,18 @@ from typing import Any
 
 import pytest
 
-from core.configuration_presets import REBALANCE_POLICY_PRESETS, RISK_POLICY_PRESETS, UNIVERSE_PRESETS, iter_presets
+from core.configuration_presets import (
+    RANKING_SCHEMA_PRESETS,
+    REBALANCE_POLICY_PRESETS,
+    RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS,
+    RISK_POLICY_PRESETS,
+    UNIVERSE_PRESETS,
+    iter_presets,
+)
+from core.ranking_engine.contracts import RankingSchemaConfig
 from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP
+from core.gold_column_lookup_catalog import expected_gold_lookup_columns
 
 
 EXPECTED_UNIVERSE_PRESET_NAMES = [
@@ -67,6 +76,59 @@ EXPECTED_RISK_POLICY_PRESET_NAMES = [
     "ncb07_strategy_stress_de_risk",
 ]
 
+EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
+    "research_quality_momentum_compounder",
+    "overlay_defensive_low_vol_quality",
+    "research_value_quality_blend",
+    "research_deep_value_distress_watch",
+    "overlay_balance_sheet_safety",
+    "research_cross_sectional_momentum",
+    "research_donchian_breakout",
+    "research_pullback_in_uptrend",
+    "research_volatility_compression_breakout",
+    "research_liquid_mean_reversion",
+    "research_low_drawdown_momentum",
+    "research_dividend_quality_income",
+    "research_free_cash_flow_value",
+    "research_piotroski_deep_value",
+    "research_small_cap_liquid_momentum",
+    "research_mega_cap_quality_stability",
+    "research_analyst_revision_momentum",
+    "research_revision_breadth",
+    "research_earnings_surprise_drift",
+    "research_earnings_consistency",
+    "overlay_earnings_risk_avoider",
+    "research_high_dispersion_contrarian",
+    "diagnostic_consensus_confidence",
+    "overlay_liquidity_stress_avoider",
+    "diagnostic_corporate_action_cleanliness",
+    "research_cross_domain_regime_gated_quality_momentum",
+    "research_cross_domain_analyst_earnings_confirmation",
+    "research_cross_domain_dispersion_fundamental_backstop",
+    "research_cross_domain_quiet_compounder_low_hype",
+    "research_cross_domain_quality_value_trend_sanity",
+    "overlay_cross_domain_capacity_liquid_stability",
+    "research_cross_domain_contract_momentum_quality",
+    "research_cross_domain_policy_spend_inflection",
+    "research_cross_domain_earnings_drift_macro_clearance",
+    "research_cross_domain_vol_compression_before_catalyst",
+    "research_cross_domain_target_dislocation_stability",
+    "overlay_cross_domain_defensive_balance_sheet_risk_off",
+]
+
+EXPECTED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES = [
+    "research_strategy_broken_growth_improving_internals",
+    "research_strategy_quiet_compounders_pre_rerating",
+    "research_strategy_analyst_dispersion_collapse",
+    "research_strategy_earnings_growth_over_price_growth",
+    "research_strategy_ai_augmented_deep_value_proxy",
+    "research_strategy_earnings_overreaction_mean_reversion",
+    "research_strategy_target_driven_momentum_continuation",
+    "research_strategy_volatility_compression_expansion",
+    "research_strategy_target_price_dislocation_mean_reversion",
+    "research_strategy_liquidity_vacuum_rebound",
+]
+
 
 def _walk(value: Any):
     if isinstance(value, dict):
@@ -78,6 +140,26 @@ def _walk(value: Any):
             yield from _walk(item)
     else:
         yield value
+
+
+def _all_ranking_schema_presets():
+    yield from RANKING_SCHEMA_PRESETS
+    yield from RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS
+
+
+def _ranking_preset_config(name: str) -> dict[str, Any]:
+    for preset in _all_ranking_schema_presets():
+        if preset.name == name:
+            return preset.config
+    raise AssertionError(f"Missing ranking preset {name}")
+
+
+def _ranking_factor(config: dict[str, Any], factor_name: str) -> dict[str, Any]:
+    for group in config["groups"]:
+        for factor in group["factors"]:
+            if factor["name"] == factor_name:
+                return factor
+    raise AssertionError(f"Missing ranking factor {factor_name}")
 
 
 def test_universe_presets_have_expected_unique_names() -> None:
@@ -102,6 +184,23 @@ def test_risk_policy_presets_have_expected_unique_names() -> None:
     assert names == EXPECTED_RISK_POLICY_PRESET_NAMES
     assert len(names) == 7
     assert len(set(names)) == len(names)
+
+
+def test_ranking_schema_presets_have_expected_unique_names() -> None:
+    names = [preset.name for preset in RANKING_SCHEMA_PRESETS]
+
+    assert names == EXPECTED_RANKING_SCHEMA_PRESET_NAMES
+    assert len(names) == 37
+    assert len(set(names)) == len(names)
+
+
+def test_research_strategy_ranking_schema_presets_have_expected_unique_names() -> None:
+    names = [preset.name for preset in RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS]
+
+    assert names == EXPECTED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES
+    assert len(names) == 10
+    assert len(set(names)) == len(names)
+    assert all(name.startswith("research_strategy_") for name in names)
 
 
 def test_universe_presets_validate_against_universe_definition() -> None:
@@ -131,6 +230,17 @@ def test_risk_policy_presets_validate_against_strategy_risk_policy() -> None:
         # These are reusable NAV circuit-breaker overlays, not complete operating-mode risk policies.
         assert validated.operatingMode is None
         assert validated.stopLoss is not None or validated.takeProfit is not None
+
+
+def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None:
+    known_universes = {preset.name for preset in UNIVERSE_PRESETS}
+
+    for preset in _all_ranking_schema_presets():
+        assert preset.family == "rankingSchema"
+        validated = RankingSchemaConfig.model_validate(preset.config)
+        assert validated.universeConfigName in known_universes
+        assert validated.groups
+        assert validated.overallTransforms
 
 
 def test_universe_presets_only_use_supported_fields_and_literal_values() -> None:
@@ -205,6 +315,173 @@ def test_risk_policy_presets_use_static_supported_nav_circuit_values() -> None:
         ), preset.name
 
 
+def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
+    allowed_factor_refs = {
+        ("earnings_data", "beat_rate_8q"),
+        ("earnings_data", "days_since_earnings"),
+        ("earnings_data", "days_until_next_earnings"),
+        ("earnings_data", "has_upcoming_earnings"),
+        ("earnings_data", "is_earnings_day"),
+        ("earnings_data", "surprise_mean_4q"),
+        ("earnings_data", "surprise_pct"),
+        ("earnings_data", "surprise_std_8q"),
+        ("finance_data", "cash_ratio"),
+        ("finance_data", "current_ratio"),
+        ("finance_data", "debt_to_equity"),
+        ("finance_data", "dividend_yield"),
+        ("finance_data", "earnings_per_share"),
+        ("finance_data", "ev_to_sales"),
+        ("finance_data", "ev_to_ebitda"),
+        ("finance_data", "free_cash_flow"),
+        ("finance_data", "market_cap"),
+        ("finance_data", "pe_ratio"),
+        ("finance_data", "piotroski_f_score"),
+        ("finance_data", "price_to_book"),
+        ("finance_data", "price_to_cash_flow"),
+        ("finance_data", "price_to_free_cash_flow"),
+        ("finance_data", "price_to_sales"),
+        ("finance_data", "quick_ratio"),
+        ("finance_data", "return_on_assets"),
+        ("finance_data", "return_on_equity"),
+        ("government_signal_issuer_daily", "contract_award_count_30d"),
+        ("government_signal_issuer_daily", "contract_award_count_90d"),
+        ("government_signal_issuer_daily", "contract_cancellation_count_90d"),
+        ("government_signal_issuer_daily", "contract_obligation_delta_usd_30d"),
+        ("government_signal_issuer_daily", "contract_obligation_delta_usd_90d"),
+        ("government_signal_issuer_daily", "contract_outlay_delta_usd_90d"),
+        ("government_signal_issuer_daily", "contract_protest_count_90d"),
+        ("government_signal_issuer_daily", "contract_termination_count_90d"),
+        ("government_signal_issuer_daily", "contract_unique_awarding_agencies_90d"),
+        ("market_data", "above_donchian_high_20d"),
+        ("market_data", "above_sma_50"),
+        ("market_data", "amihud_20d"),
+        ("market_data", "amihud_z_252d"),
+        ("market_data", "bb_width_20d"),
+        ("market_data", "compression_score"),
+        ("market_data", "crosses_above_donchian_high_20d"),
+        ("market_data", "crosses_above_donchian_high_55d"),
+        ("market_data", "dist_donchian_high_20d_atr"),
+        ("market_data", "dividend_amount"),
+        ("market_data", "dollar_volume_20d"),
+        ("market_data", "dollar_volume_z_252d"),
+        ("market_data", "drawdown_1y"),
+        ("market_data", "fib_in_value_zone"),
+        ("market_data", "gap_atr"),
+        ("market_data", "is_dividend_day"),
+        ("market_data", "is_split_day"),
+        ("market_data", "liquidity_stress_score"),
+        ("market_data", "position_in_20d_range"),
+        ("market_data", "range_20"),
+        ("market_data", "return_1d"),
+        ("market_data", "return_5d"),
+        ("market_data", "return_20d"),
+        ("market_data", "return_60d"),
+        ("market_data", "sma_20_gt_sma_50"),
+        ("market_data", "sma_50_gt_sma_200"),
+        ("market_data", "split_coefficient"),
+        ("market_data", "sr_in_support_1_zone"),
+        ("market_data", "sr_support_1_dist_atr"),
+        ("market_data", "sr_support_1_strength"),
+        ("market_data", "trend_50_200"),
+        ("market_data", "true_range"),
+        ("market_data", "vol_20d"),
+        ("market_data", "vol_60d"),
+        ("market_data", "volume_pct_rank_252d"),
+        ("market_data", "volume_z_20d"),
+        ("price_target_data", "disp_abs"),
+        ("price_target_data", "disp_norm"),
+        ("price_target_data", "disp_norm_change_30d"),
+        ("price_target_data", "disp_std_norm"),
+        ("price_target_data", "disp_z"),
+        ("price_target_data", "rev_intensity"),
+        ("price_target_data", "rev_net"),
+        ("price_target_data", "rev_ratio"),
+        ("price_target_data", "tp_cnt_est"),
+        ("price_target_data", "tp_cnt_est_rev_down"),
+        ("price_target_data", "tp_cnt_est_rev_up"),
+        ("price_target_data", "tp_mean_change_30d"),
+        ("price_target_data", "tp_mean_slope_90d"),
+    }
+    allowed_transform_types = {
+        "percentile_rank",
+        "zscore",
+        "minmax",
+        "clip",
+        "winsorize",
+        "coalesce",
+        "log1p",
+        "negate",
+        "abs",
+    }
+
+    for preset in _all_ranking_schema_presets():
+        config = preset.config
+        assert set(config) == {"universeConfigName", "groups", "overallTransforms"}
+        for group in config["groups"]:
+            assert group["weight"] > 0
+            for factor in group["factors"]:
+                assert (factor["table"], factor["column"]) in allowed_factor_refs
+                assert factor["direction"] in {"asc", "desc"}
+                assert factor["missingValuePolicy"] in {"exclude", "zero"}
+                assert factor["weight"] > 0
+        transforms = [
+            node
+            for node in _walk(config)
+            if isinstance(node, dict) and set(node) == {"type", "params"}
+        ]
+        assert transforms
+        assert {transform["type"] for transform in transforms} <= allowed_transform_types
+        assert not any(
+            isinstance(value, str) and ("${" in value or "}" in value)
+            for value in _walk(config)
+        ), preset.name
+
+
+def test_ranking_schema_factor_refs_exist_in_gold_lookup_catalog() -> None:
+    supported_columns = expected_gold_lookup_columns()
+    missing = sorted(
+        f"{factor['table']}.{factor['column']}"
+        for preset in _all_ranking_schema_presets()
+        for group in preset.config["groups"]
+        for factor in group["factors"]
+        if factor["column"] not in supported_columns.get(factor["table"], ())
+    )
+
+    assert missing == []
+
+
+def test_ranking_schema_presets_avoid_ascending_log_clip_and_abs_transform_traps() -> None:
+    unsafe_after_engine_ascending = {"abs", "clip", "log1p"}
+
+    offenders = []
+    for preset in _all_ranking_schema_presets():
+        for group in preset.config["groups"]:
+            for factor in group["factors"]:
+                if factor["direction"] != "asc":
+                    continue
+                transform_types = {transform["type"] for transform in factor["transforms"]}
+                blocked = sorted(transform_types & unsafe_after_engine_ascending)
+                if blocked:
+                    offenders.append(f"{preset.name}.{factor['name']}:{','.join(blocked)}")
+
+    assert offenders == []
+
+
+def test_pullback_support_distance_scores_nearer_support_higher() -> None:
+    config = _ranking_preset_config("research_pullback_in_uptrend")
+    factor = _ranking_factor(config, "sr_support_1_dist_atr")
+
+    assert factor["direction"] == "desc"
+    assert [transform["type"] for transform in factor["transforms"]] == ["abs", "minmax", "negate"]
+
+
+def test_corporate_action_cleanliness_does_not_score_amounts_after_ascending_negation() -> None:
+    config = _ranking_preset_config("diagnostic_corporate_action_cleanliness")
+    flag_group = next(group for group in config["groups"] if group["name"] == "corporate_action_flags")
+
+    assert {factor["name"] for factor in flag_group["factors"]} == {"is_split_day", "is_dividend_day"}
+
+
 def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
     thresholds: set[float] = set()
     for preset in UNIVERSE_PRESETS:
@@ -222,9 +499,19 @@ def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
 
 
 def test_iter_presets_defaults_to_all_registered_families_and_rejects_unknown_family() -> None:
-    assert iter_presets() == (*UNIVERSE_PRESETS, *REBALANCE_POLICY_PRESETS, *RISK_POLICY_PRESETS)
+    assert iter_presets() == (
+        *UNIVERSE_PRESETS,
+        *RANKING_SCHEMA_PRESETS,
+        *REBALANCE_POLICY_PRESETS,
+        *RISK_POLICY_PRESETS,
+    )
+    assert iter_presets(["rankingSchema"]) == RANKING_SCHEMA_PRESETS
     assert iter_presets(["rebalancePolicy"]) == REBALANCE_POLICY_PRESETS
     assert iter_presets(["riskPolicy"]) == RISK_POLICY_PRESETS
+    assert not any(
+        preset.name.startswith("research_strategy_")
+        for preset in iter_presets(["rankingSchema"])
+    )
 
     with pytest.raises(ValueError, match="Unknown preset configuration family"):
         iter_presets(["universe", "ranking"])

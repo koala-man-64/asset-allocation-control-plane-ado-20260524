@@ -31,6 +31,8 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "to_regclass" in text
     assert "core.universe_configs" in text
     assert "core.universe_config_revisions" in text
+    assert "core.ranking_schemas" in text
+    assert "core.ranking_schema_revisions" in text
     assert "core.rebalance_policy_configs" in text
     assert "core.rebalance_policy_config_revisions" in text
     assert "core.risk_policy_configs" in text
@@ -40,15 +42,28 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "published_at" in text
     assert "Postgres migrations first" in text
     assert "create_universe_config_if_missing" in text
+    assert "create_ranking_schema_if_missing" in text
+    assert "_assert_ranking_schema_factor_refs_supported" in text
     assert "create_config_if_missing" in text
+    assert "rankingSchema" in text
     assert "rebalancePolicy" in text
     assert "riskPolicy" in text
+
+
+def test_configuration_provisioner_normalizes_family_order_for_dependencies() -> None:
+    from scripts.ops.provision import provision_configurations as provisioner
+
+    assert provisioner._normalize_requested_families(["rankingSchema", "universe"]) == [
+        "universe",
+        "rankingSchema",
+    ]
 
 
 def test_configuration_provisioner_defaults_to_all_registered_families(monkeypatch) -> None:
     from scripts.ops.provision import provision_configurations as provisioner
 
     schema_checks: list[list[str]] = []
+    ranking_names: list[str] = []
     library_families: list[str] = []
 
     def fake_schema_check(_dsn: str, families: list[str]) -> None:
@@ -61,10 +76,18 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
         library_families.append(family_key)
         return {"name": name, "version": 1, "description": description, "config": config, "created": False}
 
+    def fake_ranking_create(self, *, name, config, description=""):  # type: ignore[no-untyped-def]
+        ranking_names.append(name)
+        return {"name": name, "version": 1, "description": description, "config": config, "created": False}
+
     monkeypatch.setattr(provisioner, "_assert_family_schema_exists", fake_schema_check)
     monkeypatch.setattr(
         "core.universe_repository.UniverseRepository.create_universe_config_if_missing",
         fake_universe_create,
+    )
+    monkeypatch.setattr(
+        "core.ranking_repository.RankingRepository.create_ranking_schema_if_missing",
+        fake_ranking_create,
     )
     monkeypatch.setattr(
         "core.config_library_repository.ConfigLibraryRepository.create_config_if_missing",
@@ -73,8 +96,11 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
 
     summary = provisioner.provision_preset_configurations("postgresql://user:pass@localhost/db")
 
-    assert schema_checks == [["universe", "rebalancePolicy", "riskPolicy"]]
-    assert summary["families"] == ["universe", "rebalancePolicy", "riskPolicy"]
+    assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy"]]
+    assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 49
+    assert summary["skipped"] == 86
+    assert len(ranking_names) == 37
+    assert ranking_names[0] == "research_quality_momentum_compounder"
+    assert ranking_names[-1] == "overlay_cross_domain_defensive_balance_sheet_risk_off"
     assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 7

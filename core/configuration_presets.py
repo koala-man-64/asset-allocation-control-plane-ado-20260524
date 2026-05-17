@@ -115,6 +115,104 @@ def _nav_circuit_breaker_policy(
     return {"policy": policy}
 
 
+def _ranking_transform(transform_type: str, **params: Any) -> dict[str, Any]:
+    return {"type": transform_type, "params": params}
+
+
+def _winsorized_zscore() -> list[dict[str, Any]]:
+    return [
+        _ranking_transform("winsorize", lowerQuantile=0.01, upperQuantile=0.99),
+        _ranking_transform("zscore"),
+    ]
+
+
+def _percentile_rank() -> list[dict[str, Any]]:
+    return [_ranking_transform("percentile_rank")]
+
+
+def _log_percentile_rank() -> list[dict[str, Any]]:
+    return [_ranking_transform("log1p"), _ranking_transform("percentile_rank")]
+
+
+def _log_inverse_percentile_rank() -> list[dict[str, Any]]:
+    return [_ranking_transform("log1p"), _ranking_transform("percentile_rank"), _ranking_transform("negate")]
+
+
+def _abs_minmax() -> list[dict[str, Any]]:
+    return [_ranking_transform("abs"), _ranking_transform("minmax")]
+
+
+def _abs_inverse_minmax() -> list[dict[str, Any]]:
+    return [_ranking_transform("abs"), _ranking_transform("minmax"), _ranking_transform("negate")]
+
+
+def _coalesce_zero_percentile() -> list[dict[str, Any]]:
+    return [_ranking_transform("coalesce", value=0), _ranking_transform("percentile_rank")]
+
+
+def _ranking_factor(
+    name: str,
+    table: str,
+    column: str,
+    *,
+    weight: float = 1.0,
+    direction: str = "desc",
+    missing_policy: str = "exclude",
+    transforms: list[dict[str, Any]] | None = None,
+    missing_value_policy: str | None = None,
+) -> dict[str, Any]:
+    resolved_missing_policy = missing_value_policy or missing_policy
+    return {
+        "name": name,
+        "table": table,
+        "column": column,
+        "weight": weight,
+        "direction": direction,
+        "missingValuePolicy": resolved_missing_policy,
+        "transforms": list(transforms or []),
+    }
+
+
+def _ranking_group(
+    name: str,
+    weight: float,
+    factors: list[dict[str, Any]],
+    *,
+    transforms: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "weight": weight,
+        "factors": factors,
+        "transforms": list(transforms or _percentile_rank()),
+    }
+
+
+def _ranking_schema(
+    groups: list[dict[str, Any]] | str,
+    legacy_groups: list[dict[str, Any]] | None = None,
+    *,
+    universe_config_name: str = "u01_us_liquid_core",
+    overall_transforms: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if isinstance(groups, str):
+        universe_config_name = groups
+        groups = list(legacy_groups or [])
+    return {
+        "universeConfigName": universe_config_name,
+        "groups": groups,
+        "overallTransforms": list(overall_transforms or _percentile_rank()),
+    }
+
+
+def _ranking_description(*, intent: str, thesis: str, use_only_for: str, monitor: str, caveat: str) -> str:
+    return (
+        "System preset for research/evaluation, not an approved alpha or trading recommendation. "
+        f"Intent: {intent} Thesis: {thesis} Use only for: {use_only_for} "
+        f"Monitor: {monitor} Caveat: {caveat}"
+    )
+
+
 def _live_current_clauses() -> list[dict[str, Any]]:
     return [
         _condition("security.is_active", "eq", value=True),
@@ -848,8 +946,894 @@ RISK_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
 )
 
+# Curated ranking schema presets use current catalog fields and governance text.
+RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_quality_momentum_compounder",
+        description=_ranking_description(
+            intent="Rank liquid names by combined trend, quality, and tradability.",
+            thesis="Persistent momentum is more useful when paired with profitable, financially healthy issuers.",
+            use_only_for="Core multi-factor research after sector, cost, and capacity validation.",
+            monitor="momentum reversal, sector crowding, liquidity bucket returns, and turnover.",
+            caveat="Point-in-time fundamentals and out-of-sample net returns must be proven before use.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("momentum", 0.4, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("return_60d", "market_data", "return_60d", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.4, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.34, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.33, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.33, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.6, transforms=_log_percentile_rank()), _ranking_factor("amihud_z_252d", "market_data", "amihud_z_252d", weight=0.4, direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="overlay_defensive_low_vol_quality",
+        description=_ranking_description(
+            intent="Favor quality names with lower volatility and gap risk.",
+            thesis="Defensive ranks should reward stable fundamentals and penalize fragile price behavior.",
+            use_only_for="Risk overlay or defensive sleeve research.",
+            monitor="beta drift, defensive-sector concentration, and rally underperformance.",
+            caveat="This is a risk-control rank, not a standalone return forecast.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("quality", 0.45, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.4, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("risk", 0.35, [_ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("vol_60d", "market_data", "vol_60d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.7, transforms=_log_percentile_rank()), _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_value_quality_blend",
+        description=_ranking_description(
+            intent="Blend cheapness with quality and balance-sheet strength.",
+            thesis="Valuation is more credible when cheap names also show profitability and solvency.",
+            use_only_for="Fundamental value research with sector-neutral diagnostics.",
+            monitor="sector concentration, value-trap drawdowns, and stale fundamental coverage.",
+            caveat="Do not use without point-in-time financial statement lag controls.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("value", 0.45, [_ranking_factor("pe_ratio", "finance_data", "pe_ratio", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_sales", "finance_data", "price_to_sales", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_book", "finance_data", "price_to_book", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("ev_to_ebitda", "finance_data", "ev_to_ebitda", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.35, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.4, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("balance_sheet", 0.2, [_ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.5, transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_deep_value_distress_watch",
+        description=_ranking_description(
+            intent="Surface very cheap names while retaining solvency and liquidity checks.",
+            thesis="Deep value may work only when distress and exit-risk are explicitly controlled.",
+            use_only_for="Contrarian research and distress-review queues.",
+            monitor="financial distress, liquidity, sector bias, and negative earnings denominators.",
+            caveat="High value-trap risk; require manual review before strategy use.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("deep_value", 0.6, [_ranking_factor("price_to_sales", "finance_data", "price_to_sales", weight=0.34, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_book", "finance_data", "price_to_book", weight=0.33, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_free_cash_flow", "finance_data", "price_to_free_cash_flow", weight=0.33, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("safety", 0.25, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.5, transforms=_percentile_rank()), _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="overlay_balance_sheet_safety",
+        description=_ranking_description(
+            intent="Rank issuers by balance-sheet resilience.",
+            thesis="Leverage and liquidity ratios are useful downside controls even when weak as alpha signals.",
+            use_only_for="Eligibility, sizing, or de-risk overlays.",
+            monitor="statement freshness, restatements, sector leverage norms, and missing coverage.",
+            caveat="Accounting lag can make this stale in fast-moving stress.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("liquidity_ratios", 0.55, [_ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.34, transforms=_winsorized_zscore()), _ranking_factor("quick_ratio", "finance_data", "quick_ratio", weight=0.33, transforms=_winsorized_zscore()), _ranking_factor("cash_ratio", "finance_data", "cash_ratio", weight=0.33, transforms=_winsorized_zscore())]),
+                _ranking_group("leverage", 0.3, [_ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.15, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", transforms=_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_sectional_momentum",
+        description=_ranking_description(
+            intent="Rank liquid names by recent cross-sectional price strength.",
+            thesis="Multi-horizon momentum can identify leadership when liquidity and trend confirmation agree.",
+            use_only_for="Momentum research with crowding and reversal controls.",
+            monitor="factor crowding, reversal days, drawdown, turnover, and sector concentration.",
+            caveat="Direction and horizons must be frozen before backtest inspection.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("returns", 0.6, [_ranking_factor("return_5d", "market_data", "return_5d", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("return_20d", "market_data", "return_20d", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("return_60d", "market_data", "return_60d", weight=0.4, transforms=_winsorized_zscore())]),
+                _ranking_group("trend", 0.25, [_ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("sma_20_gt_sma_50", "market_data", "sma_20_gt_sma_50", weight=0.25, transforms=_percentile_rank()), _ranking_factor("sma_50_gt_sma_200", "market_data", "sma_50_gt_sma_200", weight=0.25, transforms=_percentile_rank())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_donchian_breakout",
+        description=_ranking_description(
+            intent="Rank breakout candidates with trend, volume, and liquidity confirmation.",
+            thesis="Breakouts above 20d and 55d ranges are more credible with volume and trend support.",
+            use_only_for="Breakout research and watchlist prioritization.",
+            monitor="false breakout rate, earnings proximity, gap risk, and liquidity stress.",
+            caveat="Highly regime-sensitive and should not stand alone.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("breakout", 0.45, [_ranking_factor("crosses_above_donchian_high_20d", "market_data", "crosses_above_donchian_high_20d", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("crosses_above_donchian_high_55d", "market_data", "crosses_above_donchian_high_55d", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("dist_donchian_high_20d_atr", "market_data", "dist_donchian_high_20d_atr", weight=0.4, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("volume", 0.25, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.6, transforms=_winsorized_zscore()), _ranking_factor("volume_pct_rank_252d", "market_data", "volume_pct_rank_252d", weight=0.4, transforms=_percentile_rank())]),
+                _ranking_group("trend", 0.2, [_ranking_factor("trend_50_200", "market_data", "trend_50_200", transforms=_winsorized_zscore())]),
+                _ranking_group("risk", 0.1, [_ranking_factor("gap_atr", "market_data", "gap_atr", direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_pullback_in_uptrend",
+        description=_ranking_description(
+            intent="Find liquid uptrend names pulling back toward support or Fibonacci value zones.",
+            thesis="Trend-following entries may improve when price is near support rather than extended.",
+            use_only_for="Entry-timing research, not independent alpha approval.",
+            monitor="support failure, stale levels, liquidity, and event gaps.",
+            caveat="Support/resistance features are fragile and need execution review.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("trend", 0.35, [_ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.6, transforms=_winsorized_zscore()), _ranking_factor("sma_50_gt_sma_200", "market_data", "sma_50_gt_sma_200", weight=0.4, transforms=_percentile_rank())]),
+                _ranking_group("pullback", 0.35, [_ranking_factor("sr_in_support_1_zone", "market_data", "sr_in_support_1_zone", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("sr_support_1_dist_atr", "market_data", "sr_support_1_dist_atr", weight=0.35, transforms=_abs_inverse_minmax()), _ranking_factor("fib_in_value_zone", "market_data", "fib_in_value_zone", weight=0.35, transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+                _ranking_group("quality", 0.2, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", transforms=_percentile_rank())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_volatility_compression_breakout",
+        description=_ranking_description(
+            intent="Rank compressed names with volume and trend confirmation.",
+            thesis="Low range and narrow bands can precede expansion when confirmed by liquidity and trend.",
+            use_only_for="Pre-breakout research screens.",
+            monitor="failed expansion, stale volume, regime dependence, and turnover.",
+            caveat="Compression alone is not directional alpha.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("compression", 0.4, [_ranking_factor("compression_score", "market_data", "compression_score", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("bb_width_20d", "market_data", "bb_width_20d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("range_20", "market_data", "range_20", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("volume", 0.3, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("volume_pct_rank_252d", "market_data", "volume_pct_rank_252d", weight=0.5, transforms=_percentile_rank())]),
+                _ranking_group("trend", 0.2, [_ranking_factor("trend_50_200", "market_data", "trend_50_200", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_liquid_mean_reversion",
+        description=_ranking_description(
+            intent="Rank liquid oversold names near technical support.",
+            thesis="Short-horizon reversion is more credible when price stress occurs in liquid, quality names.",
+            use_only_for="Tactical research and watchlists with strict cost controls.",
+            monitor="falling-knife losses, holding period, spreads, and stop behavior.",
+            caveat="Use only with short-horizon validation and execution-cost assumptions.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("oversold", 0.4, [_ranking_factor("position_in_20d_range", "market_data", "position_in_20d_range", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("support", 0.25, [_ranking_factor("sr_in_support_1_zone", "market_data", "sr_in_support_1_zone", weight=0.5, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("sr_support_1_strength", "market_data", "sr_support_1_strength", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.25, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.7, transforms=_log_percentile_rank()), _ranking_factor("amihud_z_252d", "market_data", "amihud_z_252d", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.1, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", transforms=_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_low_drawdown_momentum",
+        description=_ranking_description(
+            intent="Rank momentum while penalizing fragile volatility and drawdown profiles.",
+            thesis="Leadership with shallower drawdowns may survive better after costs and risk controls.",
+            use_only_for="Risk-adjusted momentum research.",
+            monitor="momentum decay, drawdown clustering, volatility state, and liquidity.",
+            caveat="Can miss high-beta leadership in strong risk-on regimes.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("momentum", 0.45, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.45, transforms=_winsorized_zscore()), _ranking_factor("return_60d", "market_data", "return_60d", weight=0.55, transforms=_winsorized_zscore())]),
+                _ranking_group("risk_adjustment", 0.35, [_ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_dividend_quality_income",
+        description=_ranking_description(
+            intent="Rank dividend yield only when quality and balance-sheet controls agree.",
+            thesis="Income signals need quality overlays to avoid dividend traps and ex-date artifacts.",
+            use_only_for="Income-oriented research and defensive sleeve review.",
+            monitor="dividend cuts, ex-date handling, leverage, and payout sustainability proxies.",
+            caveat="Dividend data must be ex-date correct and split-adjusted.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("income", 0.35, [_ranking_factor("dividend_yield", "finance_data", "dividend_yield", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.35, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.5, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("safety", 0.2, [_ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("event_adjustment", 0.1, [_ranking_factor("is_dividend_day", "market_data", "is_dividend_day", direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_free_cash_flow_value",
+        description=_ranking_description(
+            intent="Rank cheap cash-generative names with quality controls.",
+            thesis="Free-cash-flow valuation is stronger when absolute cash generation and profitability agree.",
+            use_only_for="Fundamental value research.",
+            monitor="negative denominators, stale statements, sector accounting differences, and liquidity.",
+            caveat="Invalid ratio denominators must be excluded, not zero-filled.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("valuation", 0.45, [_ranking_factor("price_to_free_cash_flow", "finance_data", "price_to_free_cash_flow", weight=0.55, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_cash_flow", "finance_data", "price_to_cash_flow", weight=0.45, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("cash_generation", 0.3, [_ranking_factor("free_cash_flow", "finance_data", "free_cash_flow", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.25, [_ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.5, transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_piotroski_deep_value",
+        description=_ranking_description(
+            intent="Combine Piotroski financial health with deep value fields.",
+            thesis="Cheap names with stronger accounting health may avoid the worst cheap-junk traps.",
+            use_only_for="Deep-value validation and portfolio construction research.",
+            monitor="small-cap capacity, liquidity, sector bias, and accounting lag.",
+            caveat="Still requires distress review and liquidity gates.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("value", 0.45, [_ranking_factor("price_to_book", "finance_data", "price_to_book", weight=0.4, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_sales", "finance_data", "price_to_sales", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("pe_ratio", "finance_data", "pe_ratio", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("piotroski", 0.4, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", transforms=_percentile_rank())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_small_cap_liquid_momentum",
+        description=_ranking_description(
+            intent="Rank smaller-cap names only when liquidity and momentum are adequate.",
+            thesis="Size exposure can be researched without accepting dead liquidity.",
+            use_only_for="Capacity-bounded small/mid-cap research.",
+            monitor="ADV, exit days, spreads, market-cap concentration, and crowding.",
+            caveat="Position sizing must be capped by liquidity; this rank is not capacity proof.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("size", 0.25, [_ranking_factor("market_cap", "finance_data", "market_cap", transforms=_log_inverse_percentile_rank())]),
+                _ranking_group("liquidity", 0.35, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.6, transforms=_log_percentile_rank()), _ranking_factor("amihud_20d", "market_data", "amihud_20d", weight=0.4, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("momentum", 0.4, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("return_60d", "market_data", "return_60d", weight=0.5, transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_mega_cap_quality_stability",
+        description=_ranking_description(
+            intent="Rank scalable large-cap quality and stability candidates.",
+            thesis="Large, liquid issuers with quality and lower risk are better suited to high-capacity research.",
+            use_only_for="Capacity-oriented core sleeve evaluation.",
+            monitor="mega-cap crowding, factor overlap, sector concentration, and beta drift.",
+            caveat="Scalability does not prove alpha.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("size", 0.25, [_ranking_factor("market_cap", "finance_data", "market_cap", transforms=_log_percentile_rank())]),
+                _ranking_group("quality", 0.4, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.4, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("risk", 0.2, [_ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_analyst_revision_momentum",
+        description=_ranking_description(
+            intent="Rank positive analyst revision momentum with earnings and liquidity support.",
+            thesis="Revision breadth and intensity may identify catalysts before fully reflected in price.",
+            use_only_for="Catalyst research with timestamp and stale-target controls.",
+            monitor="analyst herding, stale targets, earnings proximity, and coverage bias.",
+            caveat="Requires strict point-in-time analyst revision availability.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("revisions", 0.55, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("rev_ratio", "price_target_data", "rev_ratio", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_slope_90d", "price_target_data", "tp_mean_slope_90d", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("earnings", 0.25, [_ranking_factor("surprise_pct", "earnings_data", "surprise_pct", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_revision_breadth",
+        description=_ranking_description(
+            intent="Rank broad analyst upgrade participation and penalize downgrade breadth.",
+            thesis="A wider set of upward revisions is cleaner than one-off target changes.",
+            use_only_for="Analyst breadth research with coverage-bias diagnostics.",
+            monitor="coverage count, stale targets, sector herding, and downgrade reversals.",
+            caveat="Sparse coverage should be excluded rather than zero-filled.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("breadth", 0.5, [_ranking_factor("tp_cnt_est_rev_up", "price_target_data", "tp_cnt_est_rev_up", weight=0.55, transforms=_log_percentile_rank()), _ranking_factor("tp_cnt_est_rev_down", "price_target_data", "tp_cnt_est_rev_down", weight=0.45, transforms=_log_inverse_percentile_rank())]),
+                _ranking_group("coverage_quality", 0.2, [_ranking_factor("tp_cnt_est", "price_target_data", "tp_cnt_est", transforms=_log_percentile_rank())]),
+                _ranking_group("dispersion_control", 0.15, [_ranking_factor("disp_std_norm", "price_target_data", "disp_std_norm", direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("momentum", 0.15, [_ranking_factor("return_20d", "market_data", "return_20d", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_earnings_surprise_drift",
+        description=_ranking_description(
+            intent="Rank positive earnings surprise names during the post-event drift window.",
+            thesis="Positive surprise and recent event timing can support PEAD research.",
+            use_only_for="Event-window research with explicit timestamp validation.",
+            monitor="pre/post-market timing, event decay, liquidity, and next earnings date.",
+            caveat="Future event leakage and consensus revision timing are blocking risks.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("surprise", 0.45, [_ranking_factor("surprise_pct", "earnings_data", "surprise_pct", weight=0.6, transforms=_winsorized_zscore()), _ranking_factor("surprise_mean_4q", "earnings_data", "surprise_mean_4q", weight=0.4, transforms=_winsorized_zscore())]),
+                _ranking_group("timing", 0.2, [_ranking_factor("days_since_earnings", "earnings_data", "days_since_earnings", direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("momentum", 0.2, [_ranking_factor("return_5d", "market_data", "return_5d", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("return_20d", "market_data", "return_20d", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_earnings_consistency",
+        description=_ranking_description(
+            intent="Rank issuers with consistent earnings beats and lower surprise volatility.",
+            thesis="Repeated positive surprises may proxy for execution quality when surprise volatility is controlled.",
+            use_only_for="Quality-of-beats research.",
+            monitor="estimate-cycle crowding, accounting changes, and stale earnings histories.",
+            caveat="Backward-looking consistency is not a forward catalyst by itself.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("consistency", 0.5, [_ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("surprise_mean_4q", "earnings_data", "surprise_mean_4q", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("surprise_std_8q", "earnings_data", "surprise_std_8q", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.35, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.5, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("risk", 0.15, [_ranking_factor("gap_atr", "market_data", "gap_atr", direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="overlay_earnings_risk_avoider",
+        description=_ranking_description(
+            intent="Prefer names away from near-term earnings event risk.",
+            thesis="Earnings-day and near-event exposure should be separately controlled from alpha selection.",
+            use_only_for="Risk overlay, blackout, or sizing control research.",
+            monitor="calendar freshness, future timestamp leakage, gap risk, and liquidity.",
+            caveat="This deliberately avoids some catalysts and is not a return-seeking rank.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("event_distance", 0.45, [_ranking_factor("has_upcoming_earnings", "earnings_data", "has_upcoming_earnings", weight=0.35, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("is_earnings_day", "earnings_data", "is_earnings_day", weight=0.35, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("days_until_next_earnings", "earnings_data", "days_until_next_earnings", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.25, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+                _ranking_group("low_vol", 0.3, [_ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_high_dispersion_contrarian",
+        description=_ranking_description(
+            intent="Rank high-disagreement names with value and quality overlays.",
+            thesis="High target dispersion may identify misunderstood securities when cheapness and quality are present.",
+            use_only_for="Contrarian research with diversified baskets.",
+            monitor="thesis risk, dispersion persistence, coverage bias, and drawdown.",
+            caveat="Uncertainty is not edge; this requires the strongest validation.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("disagreement", 0.35, [_ranking_factor("disp_z", "price_target_data", "disp_z", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("disp_norm", "price_target_data", "disp_norm", weight=0.5, transforms=_winsorized_zscore())]),
+                _ranking_group("value", 0.35, [_ranking_factor("price_to_book", "finance_data", "price_to_book", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_sales", "finance_data", "price_to_sales", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.2, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", transforms=_percentile_rank())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="diagnostic_consensus_confidence",
+        description=_ranking_description(
+            intent="Score analyst coverage quality and low target dispersion as a data-confidence diagnostic.",
+            thesis="More coverage and lower dispersion can improve interpretability of analyst-driven ranks.",
+            use_only_for="Data-confidence filtering or diagnostic reporting.",
+            monitor="large-cap bias, stale targets, broker corrections, and sector coverage gaps.",
+            caveat="Coverage quality is not alpha and should not drive selection alone.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("coverage", 0.35, [_ranking_factor("tp_cnt_est", "price_target_data", "tp_cnt_est", transforms=_log_percentile_rank())]),
+                _ranking_group("agreement", 0.35, [_ranking_factor("disp_abs", "price_target_data", "disp_abs", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("disp_std_norm", "price_target_data", "disp_std_norm", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.2, [_ranking_factor("return_on_assets", "finance_data", "return_on_assets", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="overlay_liquidity_stress_avoider",
+        description=_ranking_description(
+            intent="Prefer names with better tradability and lower liquidity stress.",
+            thesis="Execution survivability should be a first-class overlay for ranking-driven portfolios.",
+            use_only_for="Liquidity gate, sizing overlay, or capacity diagnostics.",
+            monitor="ADV, Amihud stress, halt/zero-volume handling, and exit days.",
+            caveat="Tradability protects execution but does not prove return edge.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("liquidity", 0.6, [_ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("amihud_z_252d", "market_data", "amihud_z_252d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("dollar_volume_z_252d", "market_data", "dollar_volume_z_252d", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.2, transforms=_log_percentile_rank())]),
+                _ranking_group("risk", 0.25, [_ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("size", 0.15, [_ranking_factor("market_cap", "finance_data", "market_cap", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="diagnostic_corporate_action_cleanliness",
+        description=_ranking_description(
+            intent="Rank away from rows likely contaminated by split or dividend event handling.",
+            thesis="Corporate-action artifacts can fabricate false returns, volatility, breakouts, and support levels.",
+            use_only_for="Data quality diagnostic or exclusion overlay.",
+            monitor="split coefficients, ex-date handling, dividend completeness, and unexplained return outliers.",
+            caveat="This is a QA overlay, not a security-selection alpha.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("corporate_action_flags", 0.4, [_ranking_factor("is_split_day", "market_data", "is_split_day", weight=0.55, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("is_dividend_day", "market_data", "is_dividend_day", weight=0.45, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+                _ranking_group("liquidity", 0.3, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+                _ranking_group("price_risk", 0.3, [_ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.5, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("true_range", "market_data", "true_range", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_regime_gated_quality_momentum",
+        description=_ranking_description(
+            intent="Rank liquid quality momentum candidates for use behind an external regime gate.",
+            thesis="Momentum is more durable when it is supported by issuer quality, liquidity, and lower fragility.",
+            use_only_for="Research ranking when strategy-level regime gates control activation.",
+            monitor="regime gate state, beta attribution, momentum reversals, quality drift, and liquidity buckets.",
+            caveat="Regime state is not scored here because regime tables are date-level, not issuer-level ranking factors.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("momentum", 0.35, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("return_60d", "market_data", "return_60d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("quality", 0.35, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.34, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.33, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.33, transforms=_winsorized_zscore())]),
+                _ranking_group("risk_liquidity", 0.3, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.35, transforms=_log_percentile_rank()), _ranking_factor("vol_60d", "market_data", "vol_60d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("amihud_z_252d", "market_data", "amihud_z_252d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.15, direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_analyst_earnings_confirmation",
+        description=_ranking_description(
+            intent="Rank analyst revision momentum only when earnings consistency and market confirmation agree.",
+            thesis="Revisions are more useful when repeated earnings execution confirms the direction of analyst changes.",
+            use_only_for="Research screens after point-in-time earnings and target timestamps are verified.",
+            monitor="revision crowding, stale target observations, earnings release timing, and coverage bias.",
+            caveat="Do not use as live alpha without strict decision-time alignment for earnings and analyst data.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("analyst_revision", 0.4, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("rev_ratio", "price_target_data", "rev_ratio", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.25, transforms=_winsorized_zscore())]),
+                _ranking_group("earnings_confirmation", 0.25, [_ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("surprise_mean_4q", "earnings_data", "surprise_mean_4q", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("surprise_std_8q", "earnings_data", "surprise_std_8q", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("market_confirmation", 0.2, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.35, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_dispersion_fundamental_backstop",
+        description=_ranking_description(
+            intent="Rank analyst-dispersion collapse candidates with earnings, balance-sheet, and trend backstops.",
+            thesis="Consensus formation is more credible when shrinking dispersion is supported by coverage quality and issuer stability.",
+            use_only_for="Analyst-dispersion research and post-catalyst watchlists.",
+            monitor="stale analyst panels, thin coverage, dispersion re-widening, and earnings instability.",
+            caveat="Dispersion collapse can reflect analyst capitulation after price movement rather than forward edge.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("dispersion_collapse", 0.4, [_ranking_factor("disp_z", "price_target_data", "disp_z", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("disp_norm_change_30d", "price_target_data", "disp_norm_change_30d", weight=0.4, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("disp_std_norm", "price_target_data", "disp_std_norm", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("fundamental_backstop", 0.25, [_ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("surprise_std_8q", "earnings_data", "surprise_std_8q", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.25, transforms=_percentile_rank()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("confirmation", 0.2, [_ranking_factor("tp_cnt_est", "price_target_data", "tp_cnt_est", weight=0.35, transforms=_log_percentile_rank()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.35, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_quiet_compounder_low_hype",
+        description=_ranking_description(
+            intent="Rank quality compounders with stable earnings, compressed volatility, and muted analyst hype.",
+            thesis="Lower-noise compounders may be easier to own before revisions and target changes become crowded.",
+            use_only_for="Lower-turnover compounder research and pre-crowding watchlists.",
+            monitor="sector concentration, stale fundamentals, volatility regime change, and revision intensity.",
+            caveat="Low hype is a proxy and can also mean neglect for good reason.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("issuer_quality", 0.35, [_ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.4, transforms=_percentile_rank())]),
+                _ranking_group("earnings_stability", 0.25, [_ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("surprise_std_8q", "earnings_data", "surprise_std_8q", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("surprise_mean_4q", "earnings_data", "surprise_mean_4q", weight=0.25, transforms=_winsorized_zscore())]),
+                _ranking_group("quiet_market", 0.25, [_ranking_factor("vol_60d", "market_data", "vol_60d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("range_20", "market_data", "range_20", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("bb_width_20d", "market_data", "bb_width_20d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.2, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("low_hype", 0.15, [_ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("disp_norm", "price_target_data", "disp_norm", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.3, transforms=_abs_inverse_minmax())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_quality_value_trend_sanity",
+        description=_ranking_description(
+            intent="Rank cheap names only when quality, balance-sheet, and trend sanity checks are present.",
+            thesis="Value is more investable when the issuer is not financially broken and price action is not deteriorating.",
+            use_only_for="Value research after invalid denominator and sector-bias diagnostics.",
+            monitor="negative denominators, value traps, sector concentration, and trend breakdowns.",
+            caveat="Valuation levels are accounting-lagged and require point-in-time statement controls.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("valuation", 0.35, [_ranking_factor("pe_ratio", "finance_data", "pe_ratio", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("ev_to_ebitda", "finance_data", "ev_to_ebitda", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("ev_to_sales", "finance_data", "ev_to_sales", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_free_cash_flow", "finance_data", "price_to_free_cash_flow", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("quality_balance", 0.3, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.3, transforms=_percentile_rank()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("trend_sanity", 0.2, [_ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.4, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("sma_50_gt_sma_200", "market_data", "sma_50_gt_sma_200", weight=0.25, transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="overlay_cross_domain_capacity_liquid_stability",
+        description=_ranking_description(
+            intent="Rank names by institutional tradability, stability, and balance-sheet support.",
+            thesis="Capacity and exit quality should be explicit before ranking ideas become investable.",
+            use_only_for="Sizing, capacity, and risk-control overlays for ranking-driven portfolios.",
+            monitor="ADV participation, Amihud stress, liquidity-stress drift, volatility spikes, and market-cap buckets.",
+            caveat="This overlay improves implementability but is not an independent return signal.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("capacity_liquidity", 0.45, [_ranking_factor("market_cap", "finance_data", "market_cap", weight=0.25, transforms=_log_percentile_rank()), _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.3, transforms=_log_percentile_rank()), _ranking_factor("amihud_20d", "market_data", "amihud_20d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.2, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("stability", 0.3, [_ranking_factor("vol_60d", "market_data", "vol_60d", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.35, transforms=_winsorized_zscore())]),
+                _ranking_group("balance_quality", 0.25, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.35, transforms=_percentile_rank()), _ranking_factor("cash_ratio", "finance_data", "cash_ratio", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.35, transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_contract_momentum_quality",
+        description=_ranking_description(
+            intent="Rank government-contract momentum only when financial sanity and market liquidity support it.",
+            thesis="Procurement activity is more useful when issuer mapping is clean, balance sheets are sane, and controversy signals are controlled.",
+            use_only_for="Government-signal research sleeves after issuer mapping and event timestamp audits.",
+            monitor="contract feed freshness, mapping quality, protests, terminations, cancellations, and sector concentration.",
+            caveat="Government contract activity does not guarantee shareholder value and is sparse across the broader universe.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("contract_tailwind", 0.35, [_ranking_factor("contract_award_count_90d", "government_signal_issuer_daily", "contract_award_count_90d", weight=0.3, transforms=_percentile_rank()), _ranking_factor("contract_obligation_delta_usd_90d", "government_signal_issuer_daily", "contract_obligation_delta_usd_90d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("contract_outlay_delta_usd_90d", "government_signal_issuer_daily", "contract_outlay_delta_usd_90d", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("contract_unique_awarding_agencies_90d", "government_signal_issuer_daily", "contract_unique_awarding_agencies_90d", weight=0.15, transforms=_percentile_rank())]),
+                _ranking_group("controversy_penalty", 0.15, [_ranking_factor("contract_protest_count_90d", "government_signal_issuer_daily", "contract_protest_count_90d", weight=0.4, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("contract_termination_count_90d", "government_signal_issuer_daily", "contract_termination_count_90d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("contract_cancellation_count_90d", "government_signal_issuer_daily", "contract_cancellation_count_90d", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("financial_sanity", 0.25, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.35, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("free_cash_flow", "finance_data", "free_cash_flow", weight=0.15, transforms=_winsorized_zscore())]),
+                _ranking_group("market_confirmation", 0.25, [_ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.4, transforms=_log_percentile_rank()), _ranking_factor("market_cap", "finance_data", "market_cap", weight=0.25, transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_policy_spend_inflection",
+        description=_ranking_description(
+            intent="Rank policy-spend inflection candidates with analyst and cash-flow confirmation.",
+            thesis="Rising contract activity is more credible when analysts and cash generation begin to confirm the inflection.",
+            use_only_for="Specialist policy-spend research after government data freshness checks.",
+            monitor="award-to-revenue conversion, contract modifications, feed latency, revision fade, and liquidity.",
+            caveat="Government-signal sparsity can bias the rank toward a narrow contractor universe.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("policy_spend", 0.35, [_ranking_factor("contract_award_count_30d", "government_signal_issuer_daily", "contract_award_count_30d", weight=0.25, transforms=_percentile_rank()), _ranking_factor("contract_award_count_90d", "government_signal_issuer_daily", "contract_award_count_90d", weight=0.2, transforms=_percentile_rank()), _ranking_factor("contract_obligation_delta_usd_30d", "government_signal_issuer_daily", "contract_obligation_delta_usd_30d", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("contract_obligation_delta_usd_90d", "government_signal_issuer_daily", "contract_obligation_delta_usd_90d", weight=0.25, transforms=_winsorized_zscore())]),
+                _ranking_group("analyst_confirmation", 0.25, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("rev_ratio", "price_target_data", "rev_ratio", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_slope_90d", "price_target_data", "tp_mean_slope_90d", weight=0.35, transforms=_winsorized_zscore())]),
+                _ranking_group("cash_quality", 0.25, [_ranking_factor("free_cash_flow", "finance_data", "free_cash_flow", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.35, transforms=_percentile_rank())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_earnings_drift_macro_clearance",
+        description=_ranking_description(
+            intent="Rank post-earnings drift candidates for use only when macro and event gates are clear.",
+            thesis="Positive earnings behavior is more actionable when revisions and price follow-through confirm it.",
+            use_only_for="Post-earnings research with external macro-event and blackout gates.",
+            monitor="earnings timestamp alignment, revision fade, next earnings proximity, gap reversals, and market regime.",
+            caveat="Macro clearance is handled outside this issuer-level ranking schema.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("earnings_drift", 0.35, [_ranking_factor("surprise_pct", "earnings_data", "surprise_pct", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("surprise_mean_4q", "earnings_data", "surprise_mean_4q", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("days_since_earnings", "earnings_data", "days_since_earnings", weight=0.2, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("analyst_support", 0.25, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.4, transforms=_winsorized_zscore())]),
+                _ranking_group("market_follow_through", 0.25, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.35, transforms=_winsorized_zscore())]),
+                _ranking_group("risk_liquidity", 0.15, [_ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.45, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.55, transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_vol_compression_before_catalyst",
+        description=_ranking_description(
+            intent="Rank volatility-compression candidates with upcoming catalyst and analyst support.",
+            thesis="Compression is more interesting when a near catalyst and positive revisions can unlock expansion.",
+            use_only_for="Catalyst watchlists with external earnings-window and regime gates.",
+            monitor="earnings date drift, false breakouts, stale revisions, volume expansion, and liquidity.",
+            caveat="Ranking cannot express the desired catalyst window bounds; gate those in strategy configuration.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("compression", 0.3, [_ranking_factor("range_20", "market_data", "range_20", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("bb_width_20d", "market_data", "bb_width_20d", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("compression_score", "market_data", "compression_score", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("catalyst_context", 0.2, [_ranking_factor("has_upcoming_earnings", "earnings_data", "has_upcoming_earnings", weight=0.4, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("days_until_next_earnings", "earnings_data", "days_until_next_earnings", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("surprise_std_8q", "earnings_data", "surprise_std_8q", weight=0.35, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("analyst_support", 0.2, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("disp_norm", "price_target_data", "disp_norm", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("expansion_confirmation", 0.2, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.4, transforms=_winsorized_zscore()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_cross_domain_target_dislocation_stability",
+        description=_ranking_description(
+            intent="Rank target-price dislocation candidates only when analyst support and price stabilization agree.",
+            thesis="Oversold names with positive target support need liquidity and stabilization to avoid falling-knife behavior.",
+            use_only_for="Mean-reversion research and watchlists with explicit execution controls.",
+            monitor="target staleness, dispersion expansion, support failure, liquidity stress, and downgrade risk.",
+            caveat="This approximates target dislocation; the ranking schema does not compute target upside directly.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("analyst_support", 0.3, [_ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("disp_norm_change_30d", "price_target_data", "disp_norm_change_30d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("disp_norm", "price_target_data", "disp_norm", weight=0.2, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("price_dislocation", 0.25, [_ranking_factor("return_5d", "market_data", "return_5d", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("position_in_20d_range", "market_data", "position_in_20d_range", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("stabilization", 0.25, [_ranking_factor("sr_in_support_1_zone", "market_data", "sr_in_support_1_zone", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("sr_support_1_strength", "market_data", "sr_support_1_strength", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.2, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="overlay_cross_domain_defensive_balance_sheet_risk_off",
+        description=_ranking_description(
+            intent="Rank defensive balance-sheet survivors for use during externally gated risk-off regimes.",
+            thesis="In fragile markets, low leverage, liquidity ratios, low volatility, and earnings stability matter more than raw upside.",
+            use_only_for="Risk-off overlays and defensive sleeve research with strategy-level regime activation.",
+            monitor="credit stress, defensive-sector concentration, liquidity stress, earnings stability, and dividend traps.",
+            caveat="This is a defensive overlay; regime activation is outside the issuer-level ranking schema.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("balance_sheet", 0.4, [_ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("quick_ratio", "finance_data", "quick_ratio", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("cash_ratio", "finance_data", "cash_ratio", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("quality_income", 0.2, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.4, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("dividend_yield", "finance_data", "dividend_yield", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("market_defense", 0.25, [_ranking_factor("vol_60d", "market_data", "vol_60d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.2, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("event_liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.6, transforms=_log_percentile_rank()), _ranking_factor("is_dividend_day", "market_data", "is_dividend_day", weight=0.2, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("is_split_day", "market_data", "is_split_day", weight=0.2, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+            ]
+        ),
+    ),
+)
+
+RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_broken_growth_improving_internals",
+        description=_ranking_description(
+            intent="Approximate broken-growth names with improving internals using available executable factors.",
+            thesis="A large drawdown can be worth researching when analyst revisions, profitability, and cash generation improve.",
+            use_only_for="Research triage where revenue slope and EBITDA margin deltas are not yet available as ranking factors.",
+            monitor="drawdown severity, analyst revision breadth, dispersion narrowing, free-cash-flow quality, and liquidity.",
+            caveat="Revenue YoY, revenue slope, and EBITDA margin stabilization are proxied, not directly measured.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("broken_price", 0.2, [_ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.7, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("return_60d", "market_data", "return_60d", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("internal_quality_proxy", 0.3, [_ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("free_cash_flow", "finance_data", "free_cash_flow", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.25, transforms=_percentile_rank())]),
+                _ranking_group("analyst_improvement", 0.35, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("disp_norm_change_30d", "price_target_data", "disp_norm_change_30d", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_quiet_compounders_pre_rerating",
+        description=_ranking_description(
+            intent="Approximate quiet compounders with low volatility, consistent fundamentals, and low analyst hype.",
+            thesis="Low-noise quality names can re-rate when consistency persists before target changes become crowded.",
+            use_only_for="Long-horizon compounder research and pre-rerating watchlists.",
+            monitor="volatility compression, range compression, earnings surprise volatility, revision intensity, and coverage drift.",
+            caveat="Revenue-growth stability and 90d target-change neutrality are approximated with available fields.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("quiet_price", 0.25, [_ranking_factor("vol_60d", "market_data", "vol_60d", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("range_20", "market_data", "range_20", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("bb_width_20d", "market_data", "bb_width_20d", weight=0.25, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.15, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("financial_consistency_proxy", 0.4, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.25, transforms=_percentile_rank()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("beat_rate_8q", "earnings_data", "beat_rate_8q", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("surprise_std_8q", "earnings_data", "surprise_std_8q", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("low_hype", 0.2, [_ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.35, transforms=_abs_inverse_minmax()), _ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("disp_norm", "price_target_data", "disp_norm", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_analyst_dispersion_collapse",
+        description=_ranking_description(
+            intent="Rank analyst-dispersion collapse candidates with positive trend confirmation.",
+            thesis="A narrowing target range after high disagreement can mark consensus formation when price confirms.",
+            use_only_for="Analyst-dispersion event research and watchlist prioritization.",
+            monitor="stale target updates, coverage count, dispersion reversals, and trend confirmation decay.",
+            caveat="Dispersion collapse is a catalyst proxy, not a standalone entry signal.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("collapse_event", 0.45, [_ranking_factor("disp_z", "price_target_data", "disp_z", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("disp_norm_change_30d", "price_target_data", "disp_norm_change_30d", weight=0.4, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("disp_std_norm", "price_target_data", "disp_std_norm", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("confirmation", 0.25, [_ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.4, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.25, transforms=_winsorized_zscore())]),
+                _ranking_group("coverage_quality", 0.2, [_ranking_factor("tp_cnt_est", "price_target_data", "tp_cnt_est", transforms=_log_percentile_rank())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_earnings_growth_over_price_growth",
+        description=_ranking_description(
+            intent="Approximate earnings-growth-over-price-growth by rewarding earnings/cash-flow strength and penalizing recent price run-up.",
+            thesis="Fundamental growth may be underappreciated when earnings proxies improve faster than recent price momentum.",
+            use_only_for="Research until explicit 3y price CAGR and income-statement growth factors exist.",
+            monitor="EPS quality, cash-flow quality, valuation traps, and stale or negative denominator effects.",
+            caveat="This is a proxy; it does not compute price CAGR, EPS YoY, or net-income CAGR directly.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("earnings_growth_proxy", 0.35, [_ranking_factor("earnings_per_share", "finance_data", "earnings_per_share", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("free_cash_flow", "finance_data", "free_cash_flow", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("return_on_equity", "finance_data", "return_on_equity", weight=0.25, transforms=_winsorized_zscore())]),
+                _ranking_group("price_growth_penalty", 0.2, [_ranking_factor("return_60d", "market_data", "return_60d", weight=0.6, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("return_20d", "market_data", "return_20d", weight=0.4, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("valuation_support", 0.3, [_ranking_factor("pe_ratio", "finance_data", "pe_ratio", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_cash_flow", "finance_data", "price_to_cash_flow", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_free_cash_flow", "finance_data", "price_to_free_cash_flow", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_ai_augmented_deep_value_proxy",
+        description=_ranking_description(
+            intent="Rank deep-value candidates with trend and balance-sheet sanity checks for explanation workflows.",
+            thesis="Cheap multiples are more useful when the name is not a falling knife and solvency/liquidity are acceptable.",
+            use_only_for="Fact-grounded screener inputs for research narratives; explanations must cite computed fields only.",
+            monitor="negative denominators, stale fundamentals, trend breaks, leverage, liquidity, and sector concentration.",
+            caveat="Forward PE, debt-to-assets, and LLM judgment are not encoded in this ranking schema.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("value_composite", 0.4, [_ranking_factor("pe_ratio", "finance_data", "pe_ratio", weight=0.2, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("ev_to_sales", "finance_data", "ev_to_sales", weight=0.2, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("ev_to_ebitda", "finance_data", "ev_to_ebitda", weight=0.2, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_book", "finance_data", "price_to_book", weight=0.2, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("price_to_free_cash_flow", "finance_data", "price_to_free_cash_flow", weight=0.2, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("not_falling_knife", 0.25, [_ranking_factor("sma_50_gt_sma_200", "market_data", "sma_50_gt_sma_200", weight=0.35, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.35, transforms=_winsorized_zscore())]),
+                _ranking_group("balance_sheet_sanity", 0.25, [_ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("current_ratio", "finance_data", "current_ratio", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.3, transforms=_percentile_rank())]),
+                _ranking_group("liquidity", 0.1, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_earnings_overreaction_mean_reversion",
+        description=_ranking_description(
+            intent="Rank earnings overreaction candidates for mean-reversion research.",
+            thesis="Large earnings gaps with volume confirmation can overextend and later mean-revert in liquid names.",
+            use_only_for="Short-horizon tactical research with strict event and execution controls.",
+            monitor="earnings timestamp quality, gap direction, volume spike, falling-knife losses, and holding period.",
+            caveat="The schema ranks event stress; entry, target, and stop logic must be handled outside the preset.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("earnings_event", 0.2, [_ranking_factor("is_earnings_day", "earnings_data", "is_earnings_day", weight=0.45, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("surprise_pct", "earnings_data", "surprise_pct", weight=0.3, transforms=_abs_minmax()), _ranking_factor("days_since_earnings", "earnings_data", "days_since_earnings", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("overreaction", 0.3, [_ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("return_1d", "market_data", "return_1d", weight=0.35, transforms=_abs_minmax()), _ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("volume_confirmation", 0.2, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", transforms=_winsorized_zscore())]),
+                _ranking_group("stabilization_anchor", 0.1, [_ranking_factor("sr_in_support_1_zone", "market_data", "sr_in_support_1_zone", weight=0.5, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("position_in_20d_range", "market_data", "position_in_20d_range", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_target_driven_momentum_continuation",
+        description=_ranking_description(
+            intent="Rank target-driven momentum continuation candidates with revision burst and trend confirmation.",
+            thesis="Analyst target upgrades can reinforce price momentum when volume and liquidity confirm.",
+            use_only_for="Two-to-four-week catalyst momentum research with explicit trend-break exits.",
+            monitor="revision crowding, stale targets, earnings proximity, trend breaks, and turnover.",
+            caveat="Pullback/breakout entry rules and exits are outside this ranking schema.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("revision_burst", 0.4, [_ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("rev_intensity", "price_target_data", "rev_intensity", weight=0.25, transforms=_winsorized_zscore()), _ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("rev_ratio", "price_target_data", "rev_ratio", weight=0.2, transforms=_winsorized_zscore())]),
+                _ranking_group("trend_confirmation", 0.3, [_ranking_factor("return_20d", "market_data", "return_20d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+                _ranking_group("volume_confirmation", 0.15, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_volatility_compression_expansion",
+        description=_ranking_description(
+            intent="Rank volatility compression candidates that are beginning to expand through breakout confirmation.",
+            thesis="Low range and narrow bands matter more when a 20d breakout and volume expansion appear together.",
+            use_only_for="Long-only expansion research and watchlist ordering.",
+            monitor="false breakouts, event gaps, stale volume, and regime sensitivity.",
+            caveat="Compression and breakout ranking does not define position sizing or stop placement.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("compression", 0.3, [_ranking_factor("range_20", "market_data", "range_20", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("bb_width_20d", "market_data", "bb_width_20d", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("compression_score", "market_data", "compression_score", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("breakout_trigger", 0.3, [_ranking_factor("crosses_above_donchian_high_20d", "market_data", "crosses_above_donchian_high_20d", weight=0.45, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("above_donchian_high_20d", "market_data", "above_donchian_high_20d", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("dist_donchian_high_20d_atr", "market_data", "dist_donchian_high_20d_atr", weight=0.25, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("volume_expansion", 0.25, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.15, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_target_price_dislocation_mean_reversion",
+        description=_ranking_description(
+            intent="Approximate target-price dislocation mean reversion using positive target revisions and oversold price action.",
+            thesis="Oversold names with non-bearish analyst revisions and controlled dispersion can rebound after dislocation.",
+            use_only_for="Mean-reversion research until explicit target-upside factors are available.",
+            monitor="target staleness, dispersion expansion, downgrade risk, capitulation volume, and stabilization.",
+            caveat="Upside-to-target is not directly computed because ranking schemas cannot divide target price by current price.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("target_support_proxy", 0.3, [_ranking_factor("tp_mean_change_30d", "price_target_data", "tp_mean_change_30d", weight=0.35, transforms=_winsorized_zscore()), _ranking_factor("rev_net", "price_target_data", "rev_net", weight=0.3, transforms=_winsorized_zscore()), _ranking_factor("rev_ratio", "price_target_data", "rev_ratio", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("disp_norm_change_30d", "price_target_data", "disp_norm_change_30d", weight=0.15, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("price_dislocation", 0.3, [_ranking_factor("return_5d", "market_data", "return_5d", weight=0.4, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("position_in_20d_range", "market_data", "position_in_20d_range", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("drawdown_1y", "market_data", "drawdown_1y", weight=0.3, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("capitulation_or_stabilization", 0.2, [_ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.5, transforms=_winsorized_zscore()), _ranking_factor("above_sma_50", "market_data", "above_sma_50", weight=0.5, transforms=_coalesce_zero_percentile(), missing_policy="zero")]),
+                _ranking_group("liquidity", 0.2, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", transforms=_log_percentile_rank())]),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_strategy_liquidity_vacuum_rebound",
+        description=_ranking_description(
+            intent="Rank liquidity-vacuum rebound candidates after sharp low-volume down moves.",
+            thesis="A large down day on weak relative volume and wide range can create short-term rebound setups in liquid names.",
+            use_only_for="Tactical rebound research with strict liquidity, slippage, and stop controls.",
+            monitor="news catalysts, continued selling, spread widening, volume confirmation, and exit discipline.",
+            caveat="The preset approximates volume/average-volume with volume_z_20d and does not encode exit targets.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group("vacuum_event", 0.35, [_ranking_factor("return_1d", "market_data", "return_1d", weight=0.35, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.3, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("true_range", "market_data", "true_range", weight=0.2, transforms=_winsorized_zscore()), _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.15, transforms=_winsorized_zscore())]),
+                _ranking_group("rebound_anchor", 0.2, [_ranking_factor("position_in_20d_range", "market_data", "position_in_20d_range", weight=0.4, direction="asc", transforms=_winsorized_zscore()), _ranking_factor("sr_in_support_1_zone", "market_data", "sr_in_support_1_zone", weight=0.3, transforms=_coalesce_zero_percentile(), missing_policy="zero"), _ranking_factor("sr_support_1_strength", "market_data", "sr_support_1_strength", weight=0.3, transforms=_winsorized_zscore())]),
+                _ranking_group("quality_sanity", 0.15, [_ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.5, transforms=_percentile_rank()), _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.5, direction="asc", transforms=_winsorized_zscore())]),
+                _ranking_group("liquidity", 0.3, [_ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.65, transforms=_log_percentile_rank()), _ranking_factor("amihud_z_252d", "market_data", "amihud_z_252d", weight=0.35, direction="asc", transforms=_winsorized_zscore())]),
+            ]
+        ),
+    ),
+)
+
 PRESETS_BY_FAMILY: dict[str, tuple[PresetConfiguration, ...]] = {
     "universe": UNIVERSE_PRESETS,
+    "rankingSchema": RANKING_SCHEMA_PRESETS,
     "rebalancePolicy": REBALANCE_POLICY_PRESETS,
     "riskPolicy": RISK_POLICY_PRESETS,
 }

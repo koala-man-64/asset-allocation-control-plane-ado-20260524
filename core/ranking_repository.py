@@ -16,6 +16,50 @@ def _stable_config_hash(config: dict[str, Any]) -> str:
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
 
+def _coerce_config_payload(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("Ranking schema config payload must be a JSON object.")
+
+
+def _upsert_published_ranking_schema_revision(
+    cur: Any,
+    *,
+    name: str,
+    version: int,
+    description: str,
+    payload: str,
+    config_hash: str,
+) -> None:
+    cur.execute(
+        """
+        INSERT INTO core.ranking_schema_revisions (
+            schema_name,
+            version,
+            description,
+            config,
+            status,
+            config_hash,
+            published_at,
+            created_at
+        )
+        VALUES (%s, %s, %s, %s, 'published', %s, NOW(), NOW())
+        ON CONFLICT (schema_name, version)
+        DO UPDATE SET
+            description = EXCLUDED.description,
+            config = EXCLUDED.config,
+            status = EXCLUDED.status,
+            config_hash = EXCLUDED.config_hash,
+            published_at = COALESCE(core.ranking_schema_revisions.published_at, EXCLUDED.published_at)
+        """,
+        (name, version, description, payload, config_hash),
+    )
+
+
 class RankingRepository:
     def __init__(self, dsn: Optional[str] = None):
         self.dsn = dsn or os.environ.get("POSTGRES_DSN")
@@ -100,6 +144,78 @@ class RankingRepository:
                     (name, next_version, description, payload, config_hash),
                 )
         return {"name": name, "version": next_version, "description": description, "config": config}
+
+    def create_ranking_schema_if_missing(
+        self,
+        *,
+        name: str,
+        config: dict[str, Any],
+        description: str = "",
+    ) -> dict[str, Any]:
+        if not self.dsn:
+            raise ValueError("Database connection not configured")
+
+        payload = json.dumps(config)
+        config_hash = _stable_config_hash(config)
+        with connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT version, description, config
+                    FROM {RANKING_SCHEMAS_TABLE}
+                    WHERE name = %s
+                    """,
+                    (name,),
+                )
+                row = cur.fetchone()
+                if row:
+                    existing_config = _coerce_config_payload(row[2])
+                    if _stable_config_hash(existing_config) != config_hash:
+                        raise ValueError(
+                            f"Ranking schema '{name}' already exists with different config. "
+                            "Rename the preset or reconcile the existing row before provisioning."
+                        )
+                    existing_version = int(row[0])
+                    existing_description = str(row[1] or "")
+                    _upsert_published_ranking_schema_revision(
+                        cur,
+                        name=name,
+                        version=existing_version,
+                        description=existing_description,
+                        payload=json.dumps(existing_config),
+                        config_hash=config_hash,
+                    )
+                    return {
+                        "name": name,
+                        "version": existing_version,
+                        "description": existing_description,
+                        "config": existing_config,
+                        "created": False,
+                    }
+
+                cur.execute(
+                    f"""
+                    INSERT INTO {RANKING_SCHEMAS_TABLE} (
+                        name,
+                        description,
+                        version,
+                        config,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES (%s, %s, 1, %s, NOW(), NOW())
+                    """,
+                    (name, description, payload),
+                )
+                _upsert_published_ranking_schema_revision(
+                    cur,
+                    name=name,
+                    version=1,
+                    description=description,
+                    payload=payload,
+                    config_hash=config_hash,
+                )
+        return {"name": name, "version": 1, "description": description, "config": config, "created": True}
 
     def get_ranking_schema_revision(self, name: str, version: int | None = None) -> Optional[dict[str, Any]]:
         if not self.dsn:
