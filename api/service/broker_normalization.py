@@ -84,9 +84,27 @@ def positions_from_payload(
                     averageEntryPrice=_to_float(_first_present(raw, "averageEntryPrice", "avgEntryPrice", "averagePrice")),
                     lastPrice=_to_float(_first_present(raw, "lastPrice", "currentPrice", "current_price")),
                     costBasis=_to_float(_first_present(raw, "costBasis", "cost_basis", "total_cost_dollars")),
-                    unrealizedPnl=_to_float(_first_present(raw, "unrealizedPnl", "unrealizedPL", "unrealized_pl")),
+                    unrealizedPnl=_to_float(
+                        _first_present(
+                            raw,
+                            "unrealizedPnl",
+                            "unrealizedPL",
+                            "unrealized_pl",
+                            "openProfitLoss",
+                            "longOpenProfitLoss",
+                            "shortOpenProfitLoss",
+                        )
+                    ),
                     unrealizedPnlPercent=_to_float(_first_present(raw, "unrealizedPnlPercent", "unrealizedPLPct", "unrealized_plpc")),
-                    dayPnl=_to_float(_first_present(raw, "dayPnl", "unrealizedDayGain", "unrealized_intraday_pl")),
+                    dayPnl=_to_float(
+                        _first_present(
+                            raw,
+                            "dayPnl",
+                            "unrealizedDayGain",
+                            "unrealized_intraday_pl",
+                            "currentDayProfitLoss",
+                        )
+                    ),
                     asOf=observed_at,
                     sourceObservedAt=observed_at,
                     ingestedAt=checked_at,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from asset_allocation_contracts.trade_desk import (
     TradeBlotterRow,
     TradeDataFreshness,
     TradeOrder,
+    TradePnlSnapshot,
     TradePosition,
 )
 from asset_allocation_runtime_common.kalshi_accounts import (
@@ -129,6 +131,94 @@ def _first_present(payload: Any, *keys: str) -> Any:
         snake_keys.append(key)
         snake_keys.append(_camel_to_snake(key))
     return _get_value(payload, *snake_keys)
+
+
+def _latest_timestamp(*values: datetime | None) -> datetime | None:
+    present = [value for value in values if value is not None]
+    return max(present) if present else None
+
+
+def _sum_optional_values(values: list[float | None], *, empty_value: float | None = None) -> float | None:
+    if not values:
+        return empty_value
+
+    total = 0.0
+    for value in values:
+        if value is None:
+            return None
+        numeric = float(value)
+        if not math.isfinite(numeric):
+            return None
+        total += numeric
+    return total
+
+
+def _position_snapshot_as_of(positions: list[TradePosition] | None) -> datetime | None:
+    if positions is None:
+        return None
+    return _latest_timestamp(*[(position.asOf or position.sourceObservedAt) for position in positions])
+
+
+def _activity_realized_pnl_snapshot(
+    activities: list[TradeBlotterRow] | None,
+) -> tuple[float | None, datetime | None]:
+    if activities is None:
+        return None, None
+
+    realized_rows = [row for row in activities if row.realizedPnl is not None]
+    if not realized_rows:
+        return None, None
+
+    realized_total = _sum_optional_values([row.realizedPnl for row in realized_rows])
+    realized_as_of = _latest_timestamp(*[row.occurredAt for row in realized_rows])
+    return realized_total, realized_as_of
+
+
+def _kalshi_realized_pnl_snapshot(snapshot: KalshiAccountSnapshot) -> tuple[float | None, datetime | None]:
+    realized_values: list[float | None] = []
+    as_of_values: list[datetime | None] = []
+    for position in snapshot.positions.market_positions:
+        realized_values.append(_to_float(position.realized_pnl_dollars))
+        as_of_values.append(_to_datetime(position.last_updated_ts) or snapshot.generated_at)
+
+    realized_total = _sum_optional_values(realized_values)
+    if realized_total is None:
+        return None, None
+    realized_as_of = _latest_timestamp(*as_of_values) or snapshot.generated_at
+    return realized_total, realized_as_of
+
+
+def _account_pnl_snapshot(
+    *,
+    positions: list[TradePosition] | None,
+    activities: list[TradeBlotterRow] | None = None,
+    checked_at: datetime,
+    realized_pnl: float | None = None,
+    realized_as_of: datetime | None = None,
+) -> TradePnlSnapshot | None:
+    day_pnl = None if positions is None else _sum_optional_values([position.dayPnl for position in positions], empty_value=0.0)
+    unrealized_pnl = (
+        None if positions is None else _sum_optional_values([position.unrealizedPnl for position in positions], empty_value=0.0)
+    )
+
+    if realized_pnl is None:
+        realized_pnl, realized_as_of = _activity_realized_pnl_snapshot(activities)
+
+    if day_pnl is None and unrealized_pnl is None and realized_pnl is None:
+        return None
+
+    position_as_of = _position_snapshot_as_of(positions)
+    if positions is not None and position_as_of is None:
+        position_as_of = checked_at
+    if realized_pnl is not None and realized_as_of is None:
+        realized_as_of = checked_at
+
+    return TradePnlSnapshot(
+        asOf=_latest_timestamp(position_as_of, realized_as_of) or checked_at,
+        dayPnl=day_pnl,
+        realizedPnl=realized_pnl,
+        unrealizedPnl=unrealized_pnl,
+    )
 
 
 def _camel_to_snake(value: str) -> str:
@@ -432,7 +522,7 @@ class BrokerAccountStatusRefreshService:
         )
 
     def _is_due(self, account: TradeAccountSummary) -> bool:
-        latest = self._latest_timestamp(
+        latest = _latest_timestamp(
             account.lastSyncedAt,
             account.snapshotAsOf,
             account.freshness.balancesAsOf,
@@ -508,6 +598,11 @@ class BrokerAccountStatusRefreshService:
             ),
             position_count=len(positions),
             open_order_count=len(orders),
+            pnl=_account_pnl_snapshot(
+                positions=positions,
+                activities=activities,
+                checked_at=checked_at,
+            ),
         )
         detail = record.detail.model_copy(update={"account": updated})
         self._trade_repo.save_account_snapshot(
@@ -608,6 +703,11 @@ class BrokerAccountStatusRefreshService:
             equity=self._etrade_equity(balance),
             position_count=len(positions),
             open_order_count=len(orders),
+            pnl=_account_pnl_snapshot(
+                positions=positions,
+                activities=activity,
+                checked_at=checked_at,
+            ),
         )
         detail = record.detail.model_copy(update={"account": updated})
         self._trade_repo.save_account_snapshot(
@@ -703,6 +803,11 @@ class BrokerAccountStatusRefreshService:
             equity=self._schwab_balance(balance, "liquidationValue", "accountValue", "equity"),
             position_count=len(positions),
             open_order_count=len(orders),
+            pnl=_account_pnl_snapshot(
+                positions=positions,
+                activities=activity,
+                checked_at=checked_at,
+            ),
         )
         detail = record.detail.model_copy(update={"account": updated})
         self._trade_repo.save_account_snapshot(
@@ -890,6 +995,7 @@ class BrokerAccountStatusRefreshService:
         positions = project_kalshi_positions(snapshot) if "positions" not in failures else None
         orders = project_kalshi_orders(snapshot) if "orders" not in failures else None
         activities = project_kalshi_fills(snapshot) if "fills" not in failures else None
+        realized_pnl, realized_as_of = _kalshi_realized_pnl_snapshot(snapshot)
         open_order_count = len(
             [order for order in orders or [] if order.status not in {"filled", "cancelled", "rejected", "expired"}]
         )
@@ -905,6 +1011,13 @@ class BrokerAccountStatusRefreshService:
             position_count=len(positions or []),
             open_order_count=open_order_count,
             degraded_domains=failures,
+            pnl=_account_pnl_snapshot(
+                positions=positions,
+                activities=activities,
+                checked_at=checked_at,
+                realized_pnl=realized_pnl,
+                realized_as_of=realized_as_of,
+            ),
         )
         detail = record.detail.model_copy(update={"account": updated})
         self._trade_repo.save_account_snapshot(
@@ -939,6 +1052,7 @@ class BrokerAccountStatusRefreshService:
         base_currency: str | None = None,
         position_count: int = 0,
         open_order_count: int = 0,
+        pnl: TradePnlSnapshot | None = None,
     ) -> TradeAccountSummary:
         readiness = account.readiness
         readiness_reason = account.readinessReason
@@ -969,6 +1083,7 @@ class BrokerAccountStatusRefreshService:
                 "equity": equity if equity is not None else account.equity,
                 "openOrderCount": max(0, open_order_count),
                 "positionCount": max(0, position_count),
+                "pnl": pnl,
                 "lastSyncedAt": checked_at,
                 "snapshotAsOf": checked_at,
                 "sourceObservedAt": checked_at,
@@ -998,6 +1113,7 @@ class BrokerAccountStatusRefreshService:
         position_count: int,
         open_order_count: int,
         degraded_domains: Mapping[str, str],
+        pnl: TradePnlSnapshot | None = None,
     ) -> TradeAccountSummary:
         degraded = bool(degraded_domains)
         readiness = (
@@ -1048,6 +1164,7 @@ class BrokerAccountStatusRefreshService:
                 "equity": equity if equity is not None else account.equity,
                 "openOrderCount": max(0, open_order_count),
                 "positionCount": max(0, position_count),
+                "pnl": pnl,
                 "lastSyncedAt": checked_at,
                 "snapshotAsOf": checked_at,
                 "sourceObservedAt": checked_at,
@@ -1096,7 +1213,7 @@ class BrokerAccountStatusRefreshService:
         message: str,
         reconnect_required: bool,
     ) -> TradeAccountSummary:
-        had_success = self._latest_timestamp(
+        had_success = _latest_timestamp(
             account.lastSyncedAt,
             account.freshness.balancesAsOf,
             account.freshness.positionsAsOf,
@@ -1409,7 +1526,7 @@ class BrokerAccountStatusRefreshService:
     def _connection_health(self, account: TradeAccountSummary) -> BrokerConnectionHealth:
         sync_status = self._sync_status(account.freshness)
         can_read = account.capabilities.canReadAccount
-        latest = self._latest_timestamp(
+        latest = _latest_timestamp(
             account.lastSyncedAt,
             account.snapshotAsOf,
             account.freshness.balancesAsOf,
@@ -1441,12 +1558,6 @@ class BrokerAccountStatusRefreshService:
             failureMessage=account.capabilities.unsupportedReason if not can_read else None,
             syncPaused=False,
         )
-
-    @staticmethod
-    def _latest_timestamp(*values: datetime | None) -> datetime | None:
-        populated = [value for value in values if value is not None]
-        return max(populated) if populated else None
-
 
 async def run_broker_account_status_refresh_loop(
     service: BrokerAccountStatusRefreshService,

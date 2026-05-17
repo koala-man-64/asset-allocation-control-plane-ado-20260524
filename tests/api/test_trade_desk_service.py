@@ -321,6 +321,7 @@ def test_global_trade_metrics_do_not_treat_null_pnl_as_zero() -> None:
     assert metrics["total_pnl"].status == "partial"
     assert metrics["total_pnl"].value == 1_900
     assert "excludes 1 enabled account" in metrics["total_pnl"].warnings[0]
+    assert any("acct-live (alpaca live): realized P/L is not available" in warning for warning in metrics["total_pnl"].warnings)
     assert metrics["day_pnl"].status == "partial"
     assert metrics["day_pnl"].value == -10
 

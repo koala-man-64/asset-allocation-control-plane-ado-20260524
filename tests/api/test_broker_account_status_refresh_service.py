@@ -101,6 +101,8 @@ class FakeAlpacaGateway:
                 "qty": "10",
                 "market_value": "4200",
                 "avg_entry_price": "390",
+                "unrealized_pl": "300",
+                "unrealized_intraday_pl": "25",
             }
         ]
 
@@ -180,13 +182,14 @@ class FakeSchwabGateway:
                             "assetType": "EQUITY",
                             "description": "Microsoft Corp",
                         },
-                        "longQuantity": "3",
-                        "marketValue": "900",
-                        "averagePrice": "250",
-                        "currentDayProfitLoss": "12",
-                    }
-                ]
-            }
+                    "longQuantity": "3",
+                    "marketValue": "900",
+                    "averagePrice": "250",
+                    "longOpenProfitLoss": "150",
+                    "currentDayProfitLoss": "12",
+                }
+            ]
+        }
         }
 
     def list_orders(
@@ -488,6 +491,11 @@ def test_alpaca_refresh_persists_connected_snapshot_positions_and_orders() -> No
     assert saved_account.equity == 150_000
     assert saved_account.positionCount == 1
     assert saved_account.openOrderCount == 1
+    assert saved_account.pnl is not None
+    assert saved_account.pnl.asOf == saved_account.snapshotAsOf
+    assert saved_account.pnl.dayPnl == 25
+    assert saved_account.pnl.realizedPnl is None
+    assert saved_account.pnl.unrealizedPnl == 300
     assert saved["positions"][0].symbol == "MSFT"
     assert saved["orders"][0].providerOrderId == "alpaca-order-1"
     assert saved["activities"][0].providerEventId == "alpaca-activity-1"
@@ -580,6 +588,11 @@ def test_schwab_refresh_persists_connected_snapshot_positions_orders_and_activit
     assert saved_account.equity == 150_000
     assert saved_account.positionCount == 1
     assert saved_account.openOrderCount == 1
+    assert saved_account.pnl is not None
+    assert saved_account.pnl.asOf == saved_account.snapshotAsOf
+    assert saved_account.pnl.dayPnl == 12
+    assert saved_account.pnl.realizedPnl is None
+    assert saved_account.pnl.unrealizedPnl == 150
     assert saved_account.freshness.balancesState == "fresh"
     assert saved_account.freshness.positionsState == "fresh"
     assert saved_account.freshness.ordersState == "fresh"
@@ -698,6 +711,11 @@ def test_kalshi_refresh_uses_explicit_balance_path_without_schwab_fallthrough() 
     assert saved_account.capabilities.supportsEquities is False
     assert saved_account.capabilities.readOnly is False
     assert saved_account.capabilities.unsupportedReason is None
+    assert saved_account.pnl is not None
+    assert saved_account.pnl.asOf is not None
+    assert saved_account.pnl.dayPnl is None
+    assert saved_account.pnl.realizedPnl == 1
+    assert saved_account.pnl.unrealizedPnl is None
 
 
 def test_kalshi_paper_refresh_uses_demo_balance_path() -> None:

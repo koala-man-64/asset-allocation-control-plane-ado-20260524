@@ -19,6 +19,7 @@ from asset_allocation_contracts.trade_desk import (
 from core.trade_desk_repository import TradeAccountRecord
 
 _ENVIRONMENT_ORDER: dict[TradeEnvironment, int] = {"paper": 0, "sandbox": 1, "live": 2}
+_MAX_EXCLUSION_WARNINGS = 3
 
 
 def _finite(value: float | int | None) -> float | None:
@@ -47,6 +48,11 @@ def _metric_status(total_accounts: int, included_count: int) -> TradeMetricStatu
     if included_count < total_accounts:
         return "partial"
     return "available"
+
+
+def _account_label(account: TradeAccountSummary) -> str:
+    name = account.name.strip() if account.name else account.accountId
+    return f"{name} ({account.provider} {account.environment})"
 
 
 def _account_positions_as_of(account: TradeAccountSummary) -> datetime | None:
@@ -82,6 +88,76 @@ def _pnl_field(field_name: str) -> Callable[[TradeAccountSummary], float | None]
     return extract
 
 
+def _unreadable_reason(account: TradeAccountSummary) -> str | None:
+    if account.capabilities.canReadAccount:
+        return None
+    detail = account.readinessReason or account.capabilities.unsupportedReason or "Reconnect required."
+    return f"{_account_label(account)}: account unreadable. {detail}"
+
+
+def _freshness_reason(account: TradeAccountSummary, *, state: str, detail: str, fallback: str) -> str | None:
+    freshness_state = getattr(account.freshness, state)
+    if freshness_state == "fresh":
+        return None
+    stale_reason = account.freshness.staleReason or account.readinessReason or fallback
+    return f"{_account_label(account)}: {detail} {freshness_state}. {stale_reason}"
+
+
+def _buying_power_exclusion_reason(account: TradeAccountSummary) -> str:
+    unreadable = _unreadable_reason(account)
+    if unreadable is not None:
+        return unreadable
+    freshness = _freshness_reason(
+        account,
+        state="balancesState",
+        detail="balances snapshot is",
+        fallback="Buying power is not available in the latest broker snapshot.",
+    )
+    if freshness is not None:
+        return freshness
+    return f"{_account_label(account)}: buying power is missing from the latest broker snapshot."
+
+
+def _pnl_exclusion_reason(account: TradeAccountSummary, *, field_name: str, label: str) -> str:
+    unreadable = _unreadable_reason(account)
+    if unreadable is not None:
+        return unreadable
+    freshness = _freshness_reason(
+        account,
+        state="positionsState",
+        detail="positions snapshot is",
+        fallback=f"{label} is not available in the latest broker snapshot.",
+    )
+    if freshness is not None:
+        return freshness
+    if account.pnl is None:
+        return f"{_account_label(account)}: account P/L snapshot is missing."
+    if getattr(account.pnl, field_name) is None:
+        return f"{_account_label(account)}: {label} is not available in the latest broker snapshot."
+    return f"{_account_label(account)}: {label} is not finite."
+
+
+def _total_pnl_exclusion_reason(account: TradeAccountSummary) -> str:
+    unreadable = _unreadable_reason(account)
+    if unreadable is not None:
+        return unreadable
+    freshness = _freshness_reason(
+        account,
+        state="positionsState",
+        detail="positions snapshot is",
+        fallback="Total P/L is not available in the latest broker snapshot.",
+    )
+    if freshness is not None:
+        return freshness
+    if account.pnl is None:
+        return f"{_account_label(account)}: account P/L snapshot is missing."
+    if _finite(account.pnl.realizedPnl) is None:
+        return f"{_account_label(account)}: realized P/L is not available in the latest broker snapshot."
+    if _finite(account.pnl.unrealizedPnl) is None:
+        return f"{_account_label(account)}: unrealized P/L is not available in the latest broker snapshot."
+    return f"{_account_label(account)}: total P/L is not finite."
+
+
 @dataclass(frozen=True)
 class TradeMetricBuilder:
     metric_id: str
@@ -90,6 +166,7 @@ class TradeMetricBuilder:
     contribution: Callable[[TradeAccountSummary], float | None]
     as_of: Callable[[TradeAccountSummary], datetime | None]
     requires_single_currency: bool = False
+    exclusion_reason: Callable[[TradeAccountSummary], str] | None = None
 
     def build(self, accounts: Sequence[TradeAccountSummary], coverage: TradeMetricCoverage) -> TradeMetricValue:
         account_values = [(account, self.contribution(account)) for account in accounts]
@@ -101,9 +178,15 @@ class TradeMetricBuilder:
         if not accounts:
             warnings.append("No enabled trade accounts are available for global metric aggregation.")
         elif included_count < len(accounts):
-            warnings.append(
-                f"{self.label} excludes {len(accounts) - included_count} enabled account(s) with missing or non-finite values."
-            )
+            warnings.append(f"{self.label} excludes {len(accounts) - included_count} enabled account(s).")
+            if self.exclusion_reason is not None:
+                excluded = [account for account, value in account_values if value is None]
+                for account in excluded[:_MAX_EXCLUSION_WARNINGS]:
+                    warnings.append(self.exclusion_reason(account))
+                if len(excluded) > _MAX_EXCLUSION_WARNINGS:
+                    warnings.append(
+                        f"{self.label} has {len(excluded) - _MAX_EXCLUSION_WARNINGS} additional excluded account(s)."
+                    )
         if mixed_currency:
             warnings.append(f"{self.label} spans multiple account currencies; global total requires FX conversion.")
 
@@ -170,6 +253,7 @@ GLOBAL_TRADE_METRIC_BUILDERS: tuple[TradeMetricBuilder, ...] = (
         contribution=lambda account: _finite(account.buyingPower),
         as_of=_account_balances_as_of,
         requires_single_currency=True,
+        exclusion_reason=_buying_power_exclusion_reason,
     ),
     TradeMetricBuilder(
         metric_id="total_pnl",
@@ -178,6 +262,7 @@ GLOBAL_TRADE_METRIC_BUILDERS: tuple[TradeMetricBuilder, ...] = (
         contribution=_total_pnl,
         as_of=_account_pnl_as_of,
         requires_single_currency=True,
+        exclusion_reason=_total_pnl_exclusion_reason,
     ),
     TradeMetricBuilder(
         metric_id="day_pnl",
@@ -186,6 +271,7 @@ GLOBAL_TRADE_METRIC_BUILDERS: tuple[TradeMetricBuilder, ...] = (
         contribution=_pnl_field("dayPnl"),
         as_of=_account_pnl_as_of,
         requires_single_currency=True,
+        exclusion_reason=lambda account: _pnl_exclusion_reason(account, field_name="dayPnl", label="daily P/L"),
     ),
     TradeMetricBuilder(
         metric_id="realized_pnl",
@@ -194,6 +280,9 @@ GLOBAL_TRADE_METRIC_BUILDERS: tuple[TradeMetricBuilder, ...] = (
         contribution=_pnl_field("realizedPnl"),
         as_of=_account_pnl_as_of,
         requires_single_currency=True,
+        exclusion_reason=lambda account: _pnl_exclusion_reason(
+            account, field_name="realizedPnl", label="realized P/L"
+        ),
     ),
     TradeMetricBuilder(
         metric_id="unrealized_pnl",
@@ -202,6 +291,9 @@ GLOBAL_TRADE_METRIC_BUILDERS: tuple[TradeMetricBuilder, ...] = (
         contribution=_pnl_field("unrealizedPnl"),
         as_of=_account_pnl_as_of,
         requires_single_currency=True,
+        exclusion_reason=lambda account: _pnl_exclusion_reason(
+            account, field_name="unrealizedPnl", label="unrealized P/L"
+        ),
     ),
 )
 
@@ -227,6 +319,21 @@ def build_global_trade_metric_feed(
         warnings.append("Global metrics cover multiple execution environments; use segments for environment-level review.")
     if coverage.mixedCurrency:
         warnings.append("Global currency totals are unavailable when enabled accounts use multiple base currencies.")
+    unreadable_accounts = [account for account in accounts if not account.capabilities.canReadAccount]
+    if unreadable_accounts:
+        warnings.append(f"{len(unreadable_accounts)} enabled account(s) are currently unreadable or require reconnect.")
+    stale_accounts = [
+        account
+        for account in accounts
+        if account.capabilities.canReadAccount
+        and (
+            account.freshness.balancesState != "fresh"
+            or account.freshness.positionsState != "fresh"
+            or account.freshness.ordersState != "fresh"
+        )
+    ]
+    if stale_accounts:
+        warnings.append(f"{len(stale_accounts)} enabled account(s) are using stale broker snapshots.")
 
     return TradeMetricFeedResponse(
         scope="global",
