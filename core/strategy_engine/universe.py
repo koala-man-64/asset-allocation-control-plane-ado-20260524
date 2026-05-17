@@ -710,11 +710,7 @@ def _fetch_condition_symbols(
     symbol_identifier = _quote_identifier("symbol")
     column_identifier = _quote_identifier(source_column.name)
     as_of_identifier = _quote_identifier(table_spec.as_of_column)
-    candidate_value_sql = (
-        field_spec.candidate_sql.format(column=column_identifier)
-        if field_spec.candidate_sql
-        else column_identifier
-    )
+    candidate_value_sql = _render_candidate_sql(field_spec.candidate_sql, column_identifier)
     query = f"""
         WITH latest AS (
             SELECT DISTINCT ON ({symbol_identifier})
@@ -763,6 +759,13 @@ def _build_predicate(
     if comparator is None:
         raise ValueError(f"Unsupported operator '{condition.operator}'.")
     return f"candidate_value {comparator} %s", [coerced_value]
+
+
+def _render_candidate_sql(template: str | None, column_identifier: str) -> str:
+    if not template:
+        return column_identifier
+    # Templates can contain SQL regex quantifiers like \d{4}; only replace our token.
+    return template.replace("{column}", column_identifier)
 
 
 def _coerce_values(values: list[Any], column_spec: UniverseColumnSpec) -> list[Any]:

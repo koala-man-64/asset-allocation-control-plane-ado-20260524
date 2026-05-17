@@ -16,6 +16,32 @@ class _FakeConn:
         return None
 
 
+class _RecordingCursor:
+    query: str = ""
+    params: list[object] | None = None
+
+    def __enter__(self) -> "_RecordingCursor":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:  # type: ignore[override]
+        return None
+
+    def execute(self, query: str, params: list[object]) -> None:
+        self.query = query
+        self.params = params
+
+    def fetchall(self) -> list[tuple[str]]:
+        return [("AAPL",)]
+
+
+class _RecordingConn:
+    def __init__(self) -> None:
+        self.cursor_instance = _RecordingCursor()
+
+    def cursor(self) -> _RecordingCursor:
+        return self.cursor_instance
+
+
 def test_build_table_specs_keeps_only_gold_tables_with_symbol_and_as_of() -> None:
     specs = universe_service._build_table_specs(
         [
@@ -272,6 +298,52 @@ def test_preview_gold_universe_warns_when_no_symbols_match(monkeypatch) -> None:
     assert preview["previewLimit"] == 25
     assert preview["truncated"] is False
     assert preview["asOf"] is None
+
+
+def test_fetch_condition_symbols_renders_regex_candidate_sql_without_formatting_error() -> None:
+    conn = _RecordingConn()
+    table_spec = universe_service.UniverseTableSpec(
+        schema="core",
+        name="symbols",
+        as_of_column="updated_at",
+        columns={
+            "delisting_date": universe_service.UniverseColumnSpec(
+                name="delisting_date",
+                data_type="text",
+                value_kind="string",
+                operators=universe_service._STRING_OPERATORS,
+            )
+        },
+    )
+    universe = universe_service._normalize_universe_definition(
+        {
+            "source": "postgres_gold",
+            "root": {
+                "kind": "group",
+                "operator": "and",
+                "clauses": [
+                    {
+                        "kind": "condition",
+                        "field": "security.delisted_at",
+                        "operator": "is_not_null",
+                    }
+                ],
+            },
+        }
+    )
+    condition = universe.root.clauses[0]
+
+    symbols = universe_service._fetch_condition_symbols(
+        conn,
+        table_spec,
+        universe_service.UNIVERSE_FIELD_MAP["security.delisted_at"],
+        condition,
+    )
+
+    assert symbols == {"AAPL"}
+    assert "{column}" not in conn.cursor_instance.query
+    assert '"delisting_date"' in conn.cursor_instance.query
+    assert "^\\d{4}-\\d{2}-\\d{2}$" in conn.cursor_instance.query
 
 
 def test_preview_gold_universe_rejects_unknown_field_id() -> None:
