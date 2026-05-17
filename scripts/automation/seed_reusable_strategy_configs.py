@@ -215,6 +215,30 @@ RANKINGS: dict[str, dict[str, Any]] = {
 }
 
 REBALANCE_POLICIES: dict[str, dict[str, Any]] = {
+    "daily_last_trading_day": {
+        "description": "Daily rebalance on last trading day at close, next-bar execution.",
+        "config": {
+            "frequency": "daily",
+            "cadence": "daily",
+            "dayRule": "last_trading_day",
+            "anchor": "close",
+            "tradeDelayBars": 1,
+            "driftThresholdBps": 25,
+            "maxTurnoverPerRebalance": 0.12,
+        },
+    },
+    "weekly_last_trading_day": {
+        "description": "Weekly rebalance on last trading day at close, next-bar execution.",
+        "config": {
+            "frequency": "weekly",
+            "cadence": "weekly",
+            "dayRule": "last_trading_day",
+            "anchor": "close",
+            "tradeDelayBars": 1,
+            "driftThresholdBps": 75,
+            "maxTurnoverPerRebalance": 0.20,
+        },
+    },
     "monthly_last_trading_day": {
         "description": "Monthly rebalance on last trading day at close, next-bar execution.",
         "config": {
@@ -600,9 +624,15 @@ def first_pass_matrix() -> list[dict[str, Any]]:
     for universe, ranking, rebalance, exit_policy in product(
         ["us_large_liquid", "us_mid_large_liquid"],
         ["momentum_12_1", "quality_momentum", "value_quality_momentum"],
-        ["monthly_last_trading_day", "quarterly_last_trading_day"],
+        [
+            "daily_last_trading_day",
+            "weekly_last_trading_day",
+            "monthly_last_trading_day",
+            "quarterly_last_trading_day",
+        ],
         ["rebalance_only", "rank_decay_exit"],
     ):
+        rebalance_cadence = rebalance.split("_", 1)[0]
         rows.append(
             {
                 "name": f"{universe}__{ranking}__{rebalance}__{exit_policy}",
@@ -625,7 +655,7 @@ def first_pass_matrix() -> list[dict[str, Any]]:
                     "riskPolicyVersion": 1,
                     "exitRuleSetName": exit_policy,
                     "exitRuleSetVersion": 1,
-                    "rebalance": "monthly" if rebalance.startswith("monthly") else "quarterly",
+                    "rebalance": rebalance_cadence,
                     "longOnly": True,
                     "topN": 25,
                     "lookbackWindow": 252,
@@ -638,10 +668,10 @@ def first_pass_matrix() -> list[dict[str, Any]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Seed reusable strategy config starters and emit the 24-run matrix.")
+    parser = argparse.ArgumentParser(description="Seed reusable strategy config starters and emit the 48-run matrix.")
     parser.add_argument("--dsn", default=os.environ.get("POSTGRES_DSN"))
     parser.add_argument("--seed", action="store_true", help="Seed starter presets into Postgres.")
-    parser.add_argument("--emit-matrix", action="store_true", help="Print the first-pass 24-run matrix as JSON.")
+    parser.add_argument("--emit-matrix", action="store_true", help="Print the first-pass 48-run matrix as JSON.")
     args = parser.parse_args()
 
     if args.seed:

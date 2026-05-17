@@ -53,6 +53,8 @@ EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
     "rp18_quarterly_defensive_control",
     "rp19_quarterly_model_validation",
     "rp20_quarterly_index_aligned",
+    "rp21_daily_active_rotation",
+    "rp22_weekly_core_rotation",
 ]
 
 EXPECTED_RISK_POLICY_PRESET_NAMES = [
@@ -90,7 +92,7 @@ def test_rebalance_policy_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in REBALANCE_POLICY_PRESETS]
 
     assert names == EXPECTED_REBALANCE_POLICY_PRESET_NAMES
-    assert len(names) == 20
+    assert len(names) == 22
     assert len(set(names)) == len(names)
 
 
@@ -113,9 +115,10 @@ def test_rebalance_policy_presets_validate_against_rebalance_policy() -> None:
     for preset in REBALANCE_POLICY_PRESETS:
         assert preset.family == "rebalancePolicy"
         validated = RebalancePolicy.model_validate(preset.config)
-        assert validated.cadence in {"monthly", "quarterly"}
+        assert validated.cadence in {"daily", "weekly", "monthly", "quarterly"}
         assert validated.dayRule in {"first_trading_day", "last_trading_day"}
         assert validated.anchor in {"close", "next_open"}
+    assert {preset.config["cadence"] for preset in REBALANCE_POLICY_PRESETS} >= {"daily", "weekly"}
 
 
 def test_risk_policy_presets_validate_against_strategy_risk_policy() -> None:
@@ -147,17 +150,21 @@ def test_universe_presets_only_use_supported_fields_and_literal_values() -> None
 
 
 def test_rebalance_policy_presets_use_static_supported_values() -> None:
+    required_keys = {
+        "cadence",
+        "dayRule",
+        "anchor",
+        "tradeDelayBars",
+        "driftThresholdBps",
+        "maxTurnoverPerRebalance",
+    }
     for preset in REBALANCE_POLICY_PRESETS:
         config = preset.config
-        assert set(config) == {
-            "cadence",
-            "dayRule",
-            "anchor",
-            "tradeDelayBars",
-            "driftThresholdBps",
-            "maxTurnoverPerRebalance",
-        }
-        assert config["cadence"] in {"monthly", "quarterly"}
+        config_keys = set(config)
+        assert config_keys == required_keys or config_keys == required_keys | {"frequency"}
+        assert config["cadence"] in {"daily", "weekly", "monthly", "quarterly"}
+        if "frequency" in config:
+            assert config["frequency"] == config["cadence"]
         assert config["dayRule"] in {"first_trading_day", "last_trading_day"}
         assert config["anchor"] in {"close", "next_open"}
         assert isinstance(config["tradeDelayBars"], int)

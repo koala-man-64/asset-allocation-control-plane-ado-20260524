@@ -76,5 +76,5 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert schema_checks == [["universe", "rebalancePolicy", "riskPolicy"]]
     assert summary["families"] == ["universe", "rebalancePolicy", "riskPolicy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 47
-    assert library_families == ["rebalancePolicy"] * 20 + ["riskPolicy"] * 7
+    assert summary["skipped"] == 49
+    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 7

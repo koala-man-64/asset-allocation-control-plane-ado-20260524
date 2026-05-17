@@ -50,8 +50,9 @@ def _rebalance_policy(
     trade_delay_bars: int,
     drift_threshold_bps: int,
     max_turnover_per_rebalance: float,
+    frequency: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    policy = {
         "cadence": cadence,
         "dayRule": day_rule,
         "anchor": anchor,
@@ -59,6 +60,9 @@ def _rebalance_policy(
         "driftThresholdBps": drift_threshold_bps,
         "maxTurnoverPerRebalance": max_turnover_per_rebalance,
     }
+    if frequency is not None:
+        policy["frequency"] = frequency
+    return policy
 
 
 def _nav_circuit_breaker_policy(
@@ -720,6 +724,34 @@ REBALANCE_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
             trade_delay_bars=0,
             drift_threshold_bps=100,
             max_turnover_per_rebalance=0.30,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp21_daily_active_rotation",
+        description="Daily active-rotation rebalance for fast research loops with tight drift and turnover controls.",
+        config=_rebalance_policy(
+            cadence="daily",
+            frequency="daily",
+            day_rule="last_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=25,
+            max_turnover_per_rebalance=0.12,
+        ),
+    ),
+    PresetConfiguration(
+        family="rebalancePolicy",
+        name="rp22_weekly_core_rotation",
+        description="Weekly core rotation rebalance with moderate drift tolerance and capacity-aware turnover.",
+        config=_rebalance_policy(
+            cadence="weekly",
+            frequency="weekly",
+            day_rule="last_trading_day",
+            anchor="next_open",
+            trade_delay_bars=0,
+            drift_threshold_bps=75,
+            max_turnover_per_rebalance=0.20,
         ),
     ),
 )

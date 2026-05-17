@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from asset_allocation_contracts.strategy import RiskPolicyConfig
 
-from scripts.automation.seed_reusable_strategy_configs import RISK_POLICIES, first_pass_matrix
+from scripts.automation.seed_reusable_strategy_configs import REBALANCE_POLICIES, RISK_POLICIES, first_pass_matrix
 
 
 def test_complete_risk_policy_presets_validate_against_contract() -> None:
@@ -33,3 +33,11 @@ def test_first_pass_matrix_uses_complete_core_risk_policy() -> None:
 
     assert rows
     assert {row["config"]["riskPolicyName"] for row in rows} == {"core_diversified_long"}
+    assert len(rows) == 48
+    assert {row["config"]["rebalance"] for row in rows} == {"daily", "weekly", "monthly", "quarterly"}
+
+
+def test_seed_rebalance_policies_include_daily_and_weekly_configs() -> None:
+    assert {"daily_last_trading_day", "weekly_last_trading_day"}.issubset(REBALANCE_POLICIES)
+    assert REBALANCE_POLICIES["daily_last_trading_day"]["config"]["frequency"] == "daily"
+    assert REBALANCE_POLICIES["weekly_last_trading_day"]["config"]["frequency"] == "weekly"
