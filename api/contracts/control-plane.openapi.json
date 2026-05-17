@@ -28974,6 +28974,263 @@
         "title": "TradeListResponse",
         "type": "object"
       },
+      "TradeMetricCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "accountCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Accountcount",
+            "type": "integer"
+          },
+          "currencies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Currencies",
+            "type": "array"
+          },
+          "environments": {
+            "items": {
+              "enum": [
+                "paper",
+                "sandbox",
+                "live"
+              ],
+              "type": "string"
+            },
+            "title": "Environments",
+            "type": "array"
+          },
+          "includedAccountCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Includedaccountcount",
+            "type": "integer"
+          },
+          "mixedCurrency": {
+            "default": false,
+            "title": "Mixedcurrency",
+            "type": "boolean"
+          },
+          "mixedEnvironment": {
+            "default": false,
+            "title": "Mixedenvironment",
+            "type": "boolean"
+          }
+        },
+        "title": "TradeMetricCoverage",
+        "type": "object"
+      },
+      "TradeMetricFeedResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/TradeMetricCoverage"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "title": "Generatedat",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/TradeMetricValue"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "scope": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "generatedAt"
+        ],
+        "title": "TradeMetricFeedResponse",
+        "type": "object"
+      },
+      "TradeMetricSegmentValue": {
+        "additionalProperties": false,
+        "properties": {
+          "accountCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Accountcount",
+            "type": "integer"
+          },
+          "asOf": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "environment": {
+            "enum": [
+              "paper",
+              "sandbox",
+              "live"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "segmentId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Segmentid",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "segmentId",
+          "environment",
+          "status"
+        ],
+        "title": "TradeMetricSegmentValue",
+        "type": "object"
+      },
+      "TradeMetricValue": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "label": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "metricId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Metricid",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TradeMetricSegmentValue"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "valueType": {
+            "enum": [
+              "count",
+              "currency"
+            ],
+            "title": "Valuetype",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metricId",
+          "label",
+          "valueType",
+          "status"
+        ],
+        "title": "TradeMetricValue",
+        "type": "object"
+      },
       "TradeNormalizationWarning": {
         "additionalProperties": false,
         "properties": {
@@ -54166,6 +54423,27 @@
           }
         },
         "summary": "Get Trade Positions",
+        "tags": [
+          "Trade Desk"
+        ]
+      }
+    },
+    "/api/trade-metrics/global": {
+      "get": {
+        "operationId": "get_global_trade_metrics_api_trade_metrics_global_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeMetricFeedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Global Trade Metrics",
         "tags": [
           "Trade Desk"
         ]

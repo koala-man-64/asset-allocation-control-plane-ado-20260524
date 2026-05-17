@@ -12,6 +12,7 @@ from asset_allocation_contracts.trade_desk import (
     TradeOrderCancelRequest,
     TradeOrderPlaceRequest,
     TradeOrderPreviewRequest,
+    TradePnlSnapshot,
 )
 
 from alpaca import AlpacaAmbiguousWriteError
@@ -69,6 +70,45 @@ def _live_account(*, freshness: TradeDataFreshness | None = None) -> TradeAccoun
                     "canSubmitLive": True,
                 }
             ),
+        }
+    )
+
+
+def _metric_account(
+    account_id: str,
+    *,
+    environment: str,
+    currency: str = "USD",
+    position_count: int = 0,
+    buying_power: float = 0.0,
+    realized_pnl: float | None = None,
+    unrealized_pnl: float | None = None,
+    day_pnl: float | None = None,
+) -> TradeAccountSummary:
+    now = _now()
+    return _account().model_copy(
+        update={
+            "accountId": account_id,
+            "name": account_id,
+            "environment": environment,
+            "baseCurrency": currency,
+            "positionCount": position_count,
+            "buyingPower": buying_power,
+            "pnl": TradePnlSnapshot(
+                realizedPnl=realized_pnl,
+                unrealizedPnl=unrealized_pnl,
+                dayPnl=day_pnl,
+                asOf=now,
+            ),
+            "freshness": TradeDataFreshness(
+                balancesState="fresh",
+                positionsState="fresh",
+                ordersState="fresh",
+                balancesAsOf=now,
+                positionsAsOf=now,
+                ordersAsOf=now,
+            ),
+            "snapshotAsOf": now,
         }
     )
 
@@ -153,6 +193,24 @@ class FakeTradeDeskRepository:
         return {}
 
 
+class FakeMetricTradeDeskRepository:
+    def __init__(self, accounts: list[TradeAccountSummary]) -> None:
+        self.accounts = accounts
+
+    def list_account_records(self):
+        return [
+            TradeAccountRecord(
+                account=account,
+                detail=TradeAccountDetail(account=account),
+                providerAccountKey=None,
+            )
+            for account in self.accounts
+        ]
+
+    def list_positions(self, account_id: str):
+        raise AssertionError("global metric aggregation must not fan out to positions")
+
+
 class FakeConfigurationRepository:
     def __init__(self, configuration: BrokerAccountConfiguration | None) -> None:
         self.configuration = configuration
@@ -184,6 +242,128 @@ class FakeAlpacaGateway:
         if self.ambiguous_cancel:
             raise AlpacaAmbiguousWriteError("cancel timeout")
         return {"canceled": True, "order_id": order_id}
+
+
+def _metric_map(response):
+    return {metric.metricId: metric for metric in response.metrics}
+
+
+def test_global_trade_metrics_aggregate_enabled_accounts_by_environment() -> None:
+    service = TradeDeskService(
+        FakeMetricTradeDeskRepository(
+            [
+                _metric_account(
+                    "acct-paper",
+                    environment="paper",
+                    position_count=1,
+                    buying_power=200_000,
+                    realized_pnl=2_000,
+                    unrealized_pnl=-100,
+                    day_pnl=-10,
+                ),
+                _metric_account(
+                    "acct-live",
+                    environment="live",
+                    position_count=1,
+                    buying_power=150_000,
+                    realized_pnl=2_400,
+                    unrealized_pnl=-40,
+                    day_pnl=-5,
+                ),
+            ]
+        ),
+        TradeDeskSettings(),
+    )
+
+    metrics = _metric_map(service.global_trade_metrics())
+
+    assert metrics["open_positions"].value == 2
+    assert metrics["buying_power"].value == 350_000
+    assert metrics["total_pnl"].value == 4_260
+    assert metrics["day_pnl"].value == -15
+    assert metrics["realized_pnl"].value == 4_400
+    assert metrics["unrealized_pnl"].value == -140
+    assert metrics["buying_power"].segments[0].segmentId == "paper"
+    assert metrics["buying_power"].segments[0].value == 200_000
+    assert metrics["buying_power"].segments[1].segmentId == "live"
+    assert metrics["buying_power"].segments[1].value == 150_000
+
+
+def test_global_trade_metrics_do_not_treat_null_pnl_as_zero() -> None:
+    service = TradeDeskService(
+        FakeMetricTradeDeskRepository(
+            [
+                _metric_account(
+                    "acct-paper",
+                    environment="paper",
+                    position_count=1,
+                    buying_power=200_000,
+                    realized_pnl=2_000,
+                    unrealized_pnl=-100,
+                    day_pnl=-10,
+                ),
+                _metric_account(
+                    "acct-live",
+                    environment="live",
+                    position_count=1,
+                    buying_power=150_000,
+                    realized_pnl=None,
+                    unrealized_pnl=-40,
+                    day_pnl=None,
+                ),
+            ]
+        ),
+        TradeDeskSettings(),
+    )
+
+    metrics = _metric_map(service.global_trade_metrics())
+
+    assert metrics["total_pnl"].status == "partial"
+    assert metrics["total_pnl"].value == 1_900
+    assert "excludes 1 enabled account" in metrics["total_pnl"].warnings[0]
+    assert metrics["day_pnl"].status == "partial"
+    assert metrics["day_pnl"].value == -10
+
+
+def test_global_trade_metrics_leave_currency_totals_unavailable_when_currencies_are_mixed() -> None:
+    service = TradeDeskService(
+        FakeMetricTradeDeskRepository(
+            [
+                _metric_account(
+                    "acct-paper",
+                    environment="paper",
+                    currency="USD",
+                    position_count=1,
+                    buying_power=200_000,
+                    realized_pnl=2_000,
+                    unrealized_pnl=-100,
+                    day_pnl=-10,
+                ),
+                _metric_account(
+                    "acct-live",
+                    environment="live",
+                    currency="EUR",
+                    position_count=1,
+                    buying_power=150_000,
+                    realized_pnl=2_400,
+                    unrealized_pnl=-40,
+                    day_pnl=-5,
+                ),
+            ]
+        ),
+        TradeDeskSettings(),
+    )
+
+    response = service.global_trade_metrics()
+    metrics = _metric_map(response)
+
+    assert response.coverage.mixedCurrency is True
+    assert metrics["buying_power"].status == "partial"
+    assert metrics["buying_power"].value is None
+    assert metrics["buying_power"].segments[0].value == 200_000
+    assert metrics["buying_power"].segments[0].currency == "USD"
+    assert metrics["buying_power"].segments[1].value == 150_000
+    assert metrics["buying_power"].segments[1].currency == "EUR"
 
 
 def test_trade_desk_preview_returns_blocking_risk_checks_for_stale_data() -> None:
@@ -359,10 +539,18 @@ def test_trade_desk_place_records_ambiguous_alpaca_write_for_reconciliation() ->
 
 def test_live_place_requires_separate_oidc_release_actor_and_roles() -> None:
     repo = FakeTradeDeskRepository(_live_account())
+    configuration = _configuration(
+        BrokerTradingPolicy(
+            requireOrderConfirmation=True,
+            allowedSides=["long"],
+            allowLiveOrders=True,
+        )
+    )
     service = TradeDeskService(
         repo,
         TradeDeskSettings(),
         confirmation_release_required_roles=["AssetAllocation.TradeConfirmation.Release"],
+        configuration_repository=FakeConfigurationRepository(configuration),
         alpaca_gateway=FakeAlpacaGateway(),  # type: ignore[arg-type]
     )
     preview_payload = TradeOrderPreviewRequest(
@@ -383,6 +571,7 @@ def test_live_place_requires_separate_oidc_release_actor_and_roles() -> None:
             idempotencyKey="idem-000000000001",
             previewId=preview.previewId,
             confirmedAt=_now(),
+            policyVersion=preview.policyVersion,
             orderHash=preview.orderHash,
             confirmationToken=preview.confirmationToken,
         ),
@@ -396,6 +585,7 @@ def test_live_place_requires_separate_oidc_release_actor_and_roles() -> None:
             idempotencyKey="idem-000000000002",
             previewId=preview.previewId,
             confirmedAt=_now(),
+            policyVersion=preview.policyVersion,
             orderHash=preview.orderHash,
             confirmationToken=preview.confirmationToken,
         ),

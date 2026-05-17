@@ -10,6 +10,7 @@ from asset_allocation_contracts.trade_desk import (
     TradeAccountListResponse,
     TradeBlotterResponse,
     TradeDeskAuditEvent,
+    TradeMetricFeedResponse,
     TradeOrder,
     TradeOrderCancelRequest,
     TradeOrderCancelResponse,
@@ -30,6 +31,7 @@ from asset_allocation_runtime_common.strategy_engine.risk_policy import (
 from alpaca import AlpacaAmbiguousWriteError, AlpacaError
 from api.service.alpaca_gateway import AlpacaGateway
 from api.service.settings import TradeDeskSettings
+from api.service.trade_metric_feed import build_global_trade_metric_feed
 from core.broker_account_configuration_repository import BrokerAccountConfigurationRepository
 from core.trade_desk_repository import TradeDeskRepository, new_trade_id, stable_hash, utc_now
 
@@ -80,6 +82,9 @@ class TradeDeskService:
 
     def list_accounts(self) -> TradeAccountListResponse:
         return self._repo.list_accounts()
+
+    def global_trade_metrics(self) -> TradeMetricFeedResponse:
+        return build_global_trade_metric_feed(self._repo.list_account_records(), generated_at=utc_now())
 
     def get_account(self, account_id: str) -> TradeAccountDetail:
         record = self._repo.get_account_record(account_id)

@@ -6,6 +6,7 @@ from asset_allocation_contracts.trade_desk import (
     TradeAccountDetail,
     TradeAccountListResponse,
     TradeBlotterResponse,
+    TradeMetricFeedResponse,
     TradeOrderCancelRequest,
     TradeOrderCancelResponse,
     TradeOrderHistoryResponse,
@@ -70,6 +71,20 @@ async def list_trade_accounts(
     _set_no_store(response)
     try:
         return _service(request).list_accounts()
+    except TradeDeskError as exc:
+        _handle_trade_desk_error(exc)
+        raise
+
+
+@router.get("/trade-metrics/global", response_model=TradeMetricFeedResponse)
+async def get_global_trade_metrics(
+    request: Request,
+    response: Response,
+    _auth_context: AuthContext = Depends(require_trade_desk_read_access),
+) -> TradeMetricFeedResponse:
+    _set_no_store(response)
+    try:
+        return _service(request).global_trade_metrics()
     except TradeDeskError as exc:
         _handle_trade_desk_error(exc)
         raise

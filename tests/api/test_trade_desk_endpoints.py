@@ -11,6 +11,7 @@ from asset_allocation_contracts.trade_desk import (
     TradeAccountSummary,
     TradeCapabilityFlags,
     TradeDataFreshness,
+    TradeMetricFeedResponse,
     TradeOrder,
     TradeOrderCancelResponse,
     TradeOrderHistoryResponse,
@@ -90,6 +91,38 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
     position = TradePosition(accountId="acct-paper", symbol="msft", quantity=10, marketValue=1_000)
 
     monkeypatch.setattr(TradeDeskService, "list_accounts", lambda self: TradeAccountListResponse(accounts=[account]))
+    monkeypatch.setattr(
+        TradeDeskService,
+        "global_trade_metrics",
+        lambda self: TradeMetricFeedResponse(
+            scope="global",
+            generatedAt=_now(),
+            coverage={
+                "accountCount": 1,
+                "includedAccountCount": 1,
+                "environments": ["paper"],
+                "currencies": ["USD"],
+            },
+            metrics=[
+                {
+                    "metricId": "open_positions",
+                    "label": "Open Positions",
+                    "value": 0,
+                    "valueType": "count",
+                    "status": "available",
+                    "segments": [
+                        {
+                            "segmentId": "paper",
+                            "environment": "paper",
+                            "accountCount": 1,
+                            "value": 0,
+                            "status": "available",
+                        }
+                    ],
+                }
+            ],
+        ),
+    )
     monkeypatch.setattr(TradeDeskService, "get_account", lambda self, account_id: TradeAccountDetail(account=account))
     monkeypatch.setattr(
         TradeDeskService,
@@ -136,6 +169,7 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
     app = create_app()
     async with get_test_client(app) as client:
         accounts = await client.get("/api/trade-accounts")
+        global_metrics = await client.get("/api/trade-metrics/global")
         detail = await client.get("/api/trade-accounts/acct-paper")
         positions = await client.get("/api/trade-accounts/acct-paper/positions")
         orders = await client.get("/api/trade-accounts/acct-paper/orders")
@@ -145,6 +179,9 @@ async def test_trade_desk_read_endpoints_return_contract_shapes(monkeypatch: pyt
 
     assert accounts.status_code == 200
     assert accounts.json()["accounts"][0]["accountId"] == "acct-paper"
+    assert global_metrics.status_code == 200
+    assert global_metrics.headers.get("cache-control") == "no-store"
+    assert global_metrics.json()["metrics"][0]["metricId"] == "open_positions"
     assert detail.json()["account"]["provider"] == "alpaca"
     assert positions.json()["positions"][0]["symbol"] == "MSFT"
     assert orders.json()["orders"][0]["status"] == "accepted"

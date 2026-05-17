@@ -66,6 +66,13 @@ async def test_swagger_routes_available_under_api_prefix(monkeypatch: pytest.Mon
     assert "/api/providers/kalshi/orders" in body["paths"]
     assert "/api/providers/kalshi/orders/queue-positions" in body["paths"]
     assert "/api/providers/kalshi/markets/{ticker}/orderbook" in body["paths"]
+    assert "/api/trade-metrics/global" in body["paths"]
+    assert (
+        body["paths"]["/api/trade-metrics/global"]["get"]["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]["$ref"]
+        == "#/components/schemas/TradeMetricFeedResponse"
+    )
     assert (
         body["paths"]["/api/providers/etrade/connect/callback-url"]["get"]["responses"]["200"]["content"][
             "application/json"
