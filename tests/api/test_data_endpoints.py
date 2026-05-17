@@ -2,7 +2,14 @@ import pytest
 
 from api.endpoints import data as data_endpoints
 from api.service.app import create_app
+from api.service.auth import AuthContext
+from tests.api._auth import install_auth_stub
 from tests.api._client import get_test_client
+
+
+def _configure_deployed_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
+    monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
 
 
 @pytest.mark.asyncio
@@ -212,7 +219,7 @@ async def test_validation_endpoint_rejects_invalid_ticker():
 
 
 @pytest.mark.asyncio
-async def test_storage_usage_includes_quiver_domains(monkeypatch):
+async def test_storage_usage_includes_event_domains(monkeypatch):
     class _FakeBlobStorageClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -240,9 +247,133 @@ async def test_storage_usage_includes_quiver_domains(monkeypatch):
     silver = next(item for item in payload["containers"] if item["layer"] == "silver")
     gold = next(item for item in payload["containers"] if item["layer"] == "gold")
 
+    assert any(folder["path"] == "economic-catalyst/" for folder in bronze["folders"])
     assert any(folder["path"] == "quiver-data/" for folder in bronze["folders"])
+    assert any(folder["path"] == "economic-catalyst/" for folder in silver["folders"])
     assert any(folder["path"] == "quiver-data/" for folder in silver["folders"])
+    assert any(folder["path"] == "economic-catalyst/" for folder in gold["folders"])
     assert any(folder["path"] == "quiver/" for folder in gold["folders"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/data/storage-usage",
+        "/api/data/adls/tree?layer=gold&path=economic-catalyst/",
+        "/api/data/adls/file-preview?layer=gold&path=economic-catalyst/part-00000.parquet",
+    ],
+)
+async def test_adls_explorer_routes_require_data_discovery_role_when_deployed(
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+) -> None:
+    _configure_deployed_auth(monkeypatch)
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(mode="oidc", subject="user-1", claims={"roles": ["AssetAllocation.Access"]}),
+    )
+
+    async with get_test_client(app) as client:
+        resp = await client.get(path, headers={"Authorization": "Bearer token"})
+
+    assert resp.status_code == 403
+    assert resp.json() == {"detail": "Missing required roles: AssetAllocation.DataDiscovery.Read."}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("layer", "path"),
+    [
+        ("bronze", "quiver-data/runs/run-1/part-00000.parquet"),
+        ("silver", "quiver-data/part-00000.parquet"),
+        ("gold", "quiver/part-00000.parquet"),
+    ],
+)
+async def test_quiver_adls_preview_routes_require_quiver_role_when_deployed(
+    monkeypatch: pytest.MonkeyPatch,
+    layer: str,
+    path: str,
+) -> None:
+    _configure_deployed_auth(monkeypatch)
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-1",
+            claims={"roles": ["AssetAllocation.DataDiscovery.Read"]},
+        ),
+    )
+
+    async with get_test_client(app) as client:
+        resp = await client.get(
+            f"/api/data/adls/file-preview?layer={layer}&path={path}",
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert resp.status_code == 403
+    assert resp.json() == {"detail": "Missing required roles: AssetAllocation.Quiver.Read."}
+
+
+@pytest.mark.asyncio
+async def test_economic_catalyst_adls_preview_allows_data_discovery_role_without_quiver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_deployed_auth(monkeypatch)
+
+    calls = []
+
+    def fake_get_adls_file_preview(
+        *,
+        layer: str,
+        path: str,
+        max_bytes: int | None = None,
+        max_delta_files: int | None = None,
+    ):
+        calls.append((layer, path, max_bytes, max_delta_files))
+        return {
+            "layer": layer,
+            "container": "gold",
+            "path": path,
+            "isPlainText": True,
+            "encoding": "utf-8",
+            "truncated": False,
+            "maxBytes": max_bytes or 262144,
+            "contentType": "application/json",
+            "contentPreview": "{}",
+            "previewMode": "blob",
+            "processedDeltaFiles": None,
+            "maxDeltaFiles": max_delta_files,
+            "deltaLogPath": None,
+        }
+
+    monkeypatch.setattr(data_endpoints.DataService, "get_adls_file_preview", fake_get_adls_file_preview)
+
+    app = create_app()
+    install_auth_stub(
+        monkeypatch,
+        app.state.auth,
+        auth_context=AuthContext(
+            mode="oidc",
+            subject="user-1",
+            claims={"roles": ["AssetAllocation.DataDiscovery.Read"]},
+        ),
+    )
+
+    async with get_test_client(app) as client:
+        resp = await client.get(
+            "/api/data/adls/file-preview?layer=gold&path=economic-catalyst/part-00000.json",
+            headers={"Authorization": "Bearer token"},
+        )
+
+    assert resp.status_code == 200
+    assert calls == [("gold", "economic-catalyst/part-00000.json", 262144, 0)]
 
 
 @pytest.mark.asyncio

@@ -11,7 +11,12 @@ import pandas as pd
 from asset_allocation_contracts.stock_screener import StockScreenerResponse
 from fastapi import APIRouter, HTTPException, Query, Request
 from asset_allocation_runtime_common.foundation.blob_storage import BlobStorageClient
-from api.service.dependencies import get_settings, validate_auth
+from api.service.dependencies import (
+    get_settings,
+    require_data_discovery_read_access,
+    require_quiver_access,
+    validate_auth,
+)
 from asset_allocation_runtime_common.market_data import layer_bucketing
 from asset_allocation_runtime_common.market_data.delta_core import load_delta
 from asset_allocation_runtime_common.market_data.pipeline import DataPaths
@@ -97,6 +102,7 @@ _STORAGE_USAGE_CATALOG = (
             "finance-data",
             "earnings-data",
             "price-target-data",
+            "economic-catalyst",
             "quiver-data",
         ),
     ),
@@ -109,6 +115,7 @@ _STORAGE_USAGE_CATALOG = (
             "finance-data",
             "earnings-data",
             "price-target-data",
+            "economic-catalyst",
             "quiver-data",
         ),
     ),
@@ -121,6 +128,7 @@ _STORAGE_USAGE_CATALOG = (
             "finance",
             "earnings",
             "targets",
+            "economic-catalyst",
             "quiver",
         ),
     ),
@@ -131,6 +139,12 @@ _STORAGE_USAGE_CATALOG = (
         ("platinum",),
     ),
 )
+
+_QUIVER_ADLS_PREFIXES_BY_LAYER = {
+    "bronze": ("quiver-data/",),
+    "silver": ("quiver-data/",),
+    "gold": ("quiver/",),
+}
 
 
 def _storage_usage_scan_limit(default: int = _STORAGE_USAGE_LIMIT_DEFAULT) -> int:
@@ -155,6 +169,28 @@ def _ensure_folder_prefix(prefix: str) -> str:
     if not normalized:
         return ""
     return f"{normalized}/"
+
+
+def _normalize_adls_access_path(path: Optional[str]) -> str:
+    return str(path or "").strip().replace("\\", "/").strip("/")
+
+
+def _is_quiver_adls_path(*, layer: str, path: Optional[str]) -> bool:
+    normalized_layer = str(layer or "").strip().lower()
+    normalized_path = _normalize_adls_access_path(path)
+    if not normalized_path:
+        return False
+    for prefix in _QUIVER_ADLS_PREFIXES_BY_LAYER.get(normalized_layer, ()):
+        normalized_prefix = prefix.strip("/")
+        if normalized_path == normalized_prefix or normalized_path.startswith(f"{normalized_prefix}/"):
+            return True
+    return False
+
+
+def _require_adls_preview_access(request: Request, *, layer: str, path: Optional[str]) -> None:
+    require_data_discovery_read_access(request)
+    if _is_quiver_adls_path(layer=layer, path=path):
+        require_quiver_access(request)
 
 
 def _summarize_container_prefix(
@@ -288,7 +324,7 @@ def get_storage_usage(
         description="Limit blobs scanned per container/prefix to avoid runaway reads.",
     ),
 ) -> Dict[str, Any]:
-    validate_auth(request)
+    require_data_discovery_read_access(request)
     resolved_scan_limit = scan_limit if scan_limit is not None else _storage_usage_scan_limit()
 
     containers = []
@@ -1055,7 +1091,7 @@ def get_adls_tree(
     max_entries: int = Query(default=5000, ge=1, le=100000, description="Max blobs scanned while listing."),
 ) -> Dict[str, Any]:
     """List one ADLS hierarchy level (folders + files) for the given layer/path."""
-    validate_auth(request)
+    _require_adls_preview_access(request, layer=layer, path=path)
     try:
         return DataService.list_adls_tree(
             layer=layer,
@@ -1079,7 +1115,7 @@ def get_adls_file_preview(
     max_delta_files: int = Query(default=0, ge=0, le=99, description="Max Delta log files processed when deriving a Delta preview."),
 ) -> Dict[str, Any]:
     """Return plaintext preview for an ADLS blob when content is text-like."""
-    validate_auth(request)
+    _require_adls_preview_access(request, layer=layer, path=path)
     try:
         return DataService.get_adls_file_preview(
             layer=layer,

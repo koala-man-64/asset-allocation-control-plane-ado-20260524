@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import json
+import os
 from io import BytesIO
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -38,6 +39,8 @@ _ADLS_PREVIEW_MAX_BYTES_MAX = 1_048_576
 _ADLS_PREVIEW_MAX_DELTA_FILES_DEFAULT = 0
 _ADLS_PREVIEW_MAX_DELTA_FILES_MAX = 99
 _ADLS_TABLE_PREVIEW_ROW_LIMIT = 100
+_ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES_DEFAULT = 16 * 1024 * 1024
+_ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES_MAX = 256 * 1024 * 1024
 _PLAINTEXT_EXTENSIONS = {
     ".txt",
     ".csv",
@@ -349,6 +352,15 @@ class DataService:
         return min(parsed, maximum)
 
     @staticmethod
+    def _table_preview_source_byte_limit() -> int:
+        raw = os.environ.get("ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES")
+        return DataService._coerce_limit(
+            int(raw) if raw and str(raw).strip().isdigit() else None,
+            default=_ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES_DEFAULT,
+            maximum=_ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES_MAX,
+        )
+
+    @staticmethod
     def list_adls_tree(
         *,
         layer: str,
@@ -638,6 +650,50 @@ class DataService:
         return None
 
     @staticmethod
+    def _blob_client_size(blob_client: Any) -> Optional[int]:
+        try:
+            props = blob_client.get_blob_properties()
+        except Exception:
+            return None
+        size = getattr(props, "size", None)
+        if isinstance(size, int):
+            return size
+        blob_size = getattr(props, "blob_size", None)
+        return blob_size if isinstance(blob_size, int) else None
+
+    @staticmethod
+    def _delta_table_source_size_exceeds_limit(client: Any, table_root: str, source_byte_limit: int) -> bool:
+        normalized_root = str(table_root or "").strip().strip("/")
+        if not normalized_root:
+            return False
+        prefix = f"{normalized_root}/"
+        total_bytes = 0
+
+        container_client = getattr(client, "container_client", None)
+        if container_client is None or not hasattr(container_client, "list_blobs"):
+            return False
+
+        try:
+            blobs = container_client.list_blobs(name_starts_with=prefix)
+        except Exception:
+            return False
+
+        for blob in blobs:
+            blob_name = str(getattr(blob, "name", "") or "")
+            lowered_name = blob_name.lower()
+            if not blob_name.startswith(prefix) or "/_delta_log/" in lowered_name:
+                continue
+            if not lowered_name.endswith(".parquet"):
+                continue
+            blob_size = getattr(blob, "size", None)
+            if not isinstance(blob_size, int):
+                continue
+            total_bytes += max(blob_size, 0)
+            if total_bytes > source_byte_limit:
+                return True
+        return False
+
+    @staticmethod
     def _extract_delta_log_versions(paths: List[str]) -> List[int]:
         versions = {
             version
@@ -725,6 +781,10 @@ class DataService:
         if not table_root:
             return None
 
+        source_byte_limit = DataService._table_preview_source_byte_limit()
+        if DataService._delta_table_source_size_exceeds_limit(client, table_root, source_byte_limit):
+            return None
+
         delta_log_prefix = f"{table_root}/_delta_log/"
         available_delta_paths = DataService._list_delta_log_json_paths(client, delta_log_prefix)
         table_version, processed_delta_files = DataService._resolve_delta_preview_version(
@@ -766,6 +826,11 @@ class DataService:
         max_delta_files: int,
     ) -> Optional[Dict[str, Any]]:
         if not str(selected_path or "").strip().lower().endswith(".parquet"):
+            return None
+
+        source_byte_limit = DataService._table_preview_source_byte_limit()
+        blob_size = DataService._blob_client_size(blob_client)
+        if blob_size is not None and blob_size > source_byte_limit:
             return None
 
         try:

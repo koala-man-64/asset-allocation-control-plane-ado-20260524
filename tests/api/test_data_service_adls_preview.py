@@ -15,22 +15,35 @@ class _Download:
 
 
 class _BlobClient:
-    def __init__(self, payload: bytes, *, content_type: str = "application/octet-stream", exists: bool = True):
+    def __init__(
+        self,
+        payload: bytes,
+        *,
+        content_type: str = "application/octet-stream",
+        exists: bool = True,
+        size: int | None = None,
+    ):
         self._payload = payload
         self._content_type = content_type
         self._exists = exists
+        self._size = len(payload) if size is None else size
+        self.download_ranges: list[tuple[int, int | None]] = []
 
     def exists(self) -> bool:
         return self._exists
 
     def download_blob(self, offset: int = 0, length: int | None = None) -> _Download:
+        self.download_ranges.append((offset, length))
         payload = self._payload[offset:]
         if length is not None:
             payload = payload[:length]
         return _Download(payload)
 
     def get_blob_properties(self) -> SimpleNamespace:
-        return SimpleNamespace(content_settings=SimpleNamespace(content_type=self._content_type))
+        return SimpleNamespace(
+            content_settings=SimpleNamespace(content_type=self._content_type),
+            size=self._size,
+        )
 
 
 class _ContainerClient:
@@ -43,7 +56,7 @@ class _ContainerClient:
     def list_blobs(self, name_starts_with: str | None = None):
         for name in sorted(self._blobs):
             if name_starts_with is None or name.startswith(name_starts_with):
-                yield SimpleNamespace(name=name)
+                yield SimpleNamespace(name=name, size=self._blobs[name]._size)
 
 
 class _StorageClient:
@@ -146,3 +159,63 @@ def test_adls_file_preview_returns_raw_parquet_table_when_not_delta_backed(monke
     assert preview["resolvedTablePath"] is None
     assert preview["tableRowCount"] == 2
     assert preview["tableRows"][1]["symbol"] == "MSFT"
+
+
+def test_adls_file_preview_does_not_read_entire_oversized_parquet_blob(monkeypatch):
+    selected_path = "bronze/raw/oversized.parquet"
+    blob_client = _BlobClient(
+        b"PAR1" + (b"\x00" * 64),
+        content_type="application/octet-stream",
+        size=16 * 1024,
+    )
+    blobs = {selected_path: blob_client}
+
+    monkeypatch.setenv("ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES", "1024")
+    monkeypatch.setattr(data_service_module.mdc, "get_storage_client", lambda _container: _StorageClient(blobs))
+
+    preview = DataService.get_adls_file_preview(
+        layer="bronze",
+        path=selected_path,
+        max_bytes=4096,
+        max_delta_files=0,
+    )
+
+    assert preview["previewMode"] == "blob"
+    assert preview["isPlainText"] is False
+    assert all(length is not None for _, length in blob_client.download_ranges)
+
+
+def test_adls_file_preview_does_not_load_oversized_delta_table(monkeypatch):
+    selected_path = "market/buckets/A/part-00000.snappy.parquet"
+    blob_client = _BlobClient(
+        b"PAR1" + (b"\x00" * 64),
+        content_type="application/octet-stream",
+        size=16 * 1024,
+    )
+    blobs = {
+        selected_path: blob_client,
+        "market/buckets/A/_delta_log/00000000000000000000.json": _BlobClient(b"{}"),
+    }
+
+    monkeypatch.setenv("ADLS_TABLE_PREVIEW_MAX_SOURCE_BYTES", "1024")
+    monkeypatch.setattr(data_service_module.mdc, "get_storage_client", lambda _container: _StorageClient(blobs))
+
+    load_calls = []
+
+    def fake_load_delta(_container: str, path: str, version: int = None, columns=None, filters=None, log_buffer_size=None):
+        load_calls.append((path, version, log_buffer_size))
+        return pd.DataFrame([{"symbol": "AAPL", "close": 101.25}])
+
+    monkeypatch.setattr(data_service_module.delta_core, "load_delta", fake_load_delta)
+
+    preview = DataService.get_adls_file_preview(
+        layer="gold",
+        path=selected_path,
+        max_bytes=4096,
+        max_delta_files=0,
+    )
+
+    assert load_calls == []
+    assert preview["previewMode"] == "blob"
+    assert preview["isPlainText"] is False
+    assert all(length is not None for _, length in blob_client.download_ranges)
