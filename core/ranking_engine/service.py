@@ -361,6 +361,73 @@ def _collect_universe_columns(node: UniverseGroup | UniverseCondition, required:
         _collect_universe_columns(clause, required)
 
 
+def _resolve_loaded_column_sql_and_kind(table_name: str, table_spec: Any, column_name: str) -> tuple[str, str]:
+    source_column_spec = table_spec.columns.get(column_name)
+    if source_column_spec is None:
+        raise ValueError(f"Unknown column '{column_name}' for {table_spec.schema}.{table_spec.name}.")
+
+    matching_field_specs = [
+        field_spec
+        for field_spec in universe_service.UNIVERSE_FIELD_MAP.values()
+        if field_spec.table == table_name and field_spec.column == column_name
+    ]
+    resolved_field_spec = None
+    if len(matching_field_specs) == 1:
+        resolved_field_spec = matching_field_specs[0]
+    elif matching_field_specs:
+        resolved_field_spec = next(
+            (
+                field_spec
+                for field_spec in matching_field_specs
+                if field_spec.value_kind == source_column_spec.value_kind and field_spec.candidate_sql is None
+            ),
+            None,
+        )
+
+    column_identifier = universe_service._quote_identifier(column_name)
+    if resolved_field_spec and resolved_field_spec.candidate_sql:
+        select_sql = (
+            f'{universe_service._render_candidate_sql(resolved_field_spec.candidate_sql, column_identifier)} '
+            f"AS {column_identifier}"
+        )
+        return select_sql, resolved_field_spec.value_kind
+
+    resolved_value_kind = (
+        resolved_field_spec.value_kind if resolved_field_spec is not None else source_column_spec.value_kind
+    )
+    return column_identifier, resolved_value_kind
+
+
+def _coerce_loaded_series(series: pd.Series, value_kind: str) -> pd.Series:
+    if value_kind == "number":
+        return pd.to_numeric(series, errors="coerce")
+    if value_kind == "boolean":
+        normalized = series.map(_normalize_loaded_boolean)
+        return normalized.astype("boolean")
+    if value_kind == "date":
+        return pd.to_datetime(series, errors="coerce").dt.date
+    if value_kind == "datetime":
+        return pd.to_datetime(series, errors="coerce")
+
+    normalized = series.astype("string").str.strip()
+    return normalized.mask(normalized == "")
+
+
+def _normalize_loaded_boolean(value: Any) -> bool | Any:
+    if pd.isna(value):
+        return pd.NA
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and not (isinstance(value, float) and math.isnan(value)):
+        return bool(value)
+    normalized = str(value).strip().lower()
+    if normalized in {"true", "1", "yes", "y", "on", "t"}:
+        return True
+    if normalized in {"false", "0", "no", "n", "off", "f"}:
+        return False
+    return pd.NA
+
+
 def _load_table_frames(
     dsn: str,
     *,
@@ -374,16 +441,20 @@ def _load_table_frames(
         for table_name, columns in required_columns.items():
             spec = table_specs.get(table_name)
             if spec is None:
-                raise ValueError(f"Unknown gold table '{table_name}'.")
+                raise ValueError(f"Unknown universe table '{table_name}'.")
             selected_columns = sorted(columns)
+            resolved_column_specs = {
+                column: _resolve_loaded_column_sql_and_kind(table_name, spec, column)
+                for column in selected_columns
+            }
             select_parts = [
                 f"{universe_service._quote_identifier(spec.as_of_column)} AS date",
                 f'{universe_service._quote_identifier("symbol")} AS symbol',
             ]
-            select_parts.extend(universe_service._quote_identifier(column) for column in selected_columns)
+            select_parts.extend(select_sql for select_sql, _value_kind in resolved_column_specs.values())
             query = f"""
                 SELECT {", ".join(select_parts)}
-                FROM "gold".{universe_service._quote_identifier(table_name)}
+                FROM {universe_service._quote_identifier(spec.schema)}.{universe_service._quote_identifier(spec.name)}
                 WHERE {universe_service._quote_identifier(spec.as_of_column)} >= %s
                   AND {universe_service._quote_identifier(spec.as_of_column)} <= %s
             """
@@ -399,11 +470,8 @@ def _load_table_frames(
             frame["date"] = pd.to_datetime(frame["date"]).dt.date
             for column in selected_columns:
                 normalized = f"{table_name}__{column}"
-                series = frame[column]
-                if str(series.dtype) == "bool":
-                    frame[normalized] = series.astype(int)
-                else:
-                    frame[normalized] = pd.to_numeric(series, errors="coerce")
+                _select_sql, value_kind = resolved_column_specs[column]
+                frame[normalized] = _coerce_loaded_series(frame[column], value_kind)
             frames[table_name] = frame[["date", "symbol", *[f"{table_name}__{column}" for column in selected_columns]]]
     return frames
 

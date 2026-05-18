@@ -9,6 +9,7 @@ from core.ranking_engine.service import (
     _apply_transforms,
     _compute_rankings_dataframe,
     _evaluate_universe_mask,
+    _load_table_frames,
     _write_rankings_to_platinum,
 )
 from core.ranking_engine.contracts import RankingSchemaConfig
@@ -231,6 +232,104 @@ class _FakeConnection:
 
     def cursor(self) -> _FakeCursor:
         return self._cursor
+
+
+class _ResultCursor(_FakeCursor):
+    def __init__(self, *, rows: list[tuple[object, ...]], columns: list[str]) -> None:
+        super().__init__()
+        self._rows = rows
+        self.description = [type("Description", (), {"name": name})() for name in columns]
+
+    def fetchall(self) -> list[tuple[object, ...]]:
+        return list(self._rows)
+
+
+def test_load_table_frames_uses_declared_schema_and_preserves_universe_field_types(monkeypatch) -> None:
+    cursor = _ResultCursor(
+        rows=[
+            (
+                date(2026, 3, 7),
+                "AAPL",
+                "Technology",
+                True,
+                "US",
+                None,
+                3_000_000_000.0,
+            )
+        ],
+        columns=["date", "symbol", "sector", "status", "country", "delisting_date", "market_cap"],
+    )
+    monkeypatch.setattr("core.ranking_engine.service.connect", lambda _dsn: _FakeConnection(cursor))
+
+    table_spec = universe_service.UniverseTableSpec(
+        schema="core",
+        name="symbols",
+        as_of_column="updated_at",
+        columns={
+            "symbol": universe_service.UniverseColumnSpec(
+                name="symbol",
+                data_type="text",
+                value_kind="string",
+                operators=("eq",),
+            ),
+            "updated_at": universe_service.UniverseColumnSpec(
+                name="updated_at",
+                data_type="timestamp with time zone",
+                value_kind="datetime",
+                operators=("eq",),
+            ),
+            "sector": universe_service.UniverseColumnSpec(
+                name="sector",
+                data_type="text",
+                value_kind="string",
+                operators=("eq", "in", "not_in", "is_null", "is_not_null"),
+            ),
+            "status": universe_service.UniverseColumnSpec(
+                name="status",
+                data_type="text",
+                value_kind="string",
+                operators=("eq", "in", "not_in", "is_null", "is_not_null"),
+            ),
+            "country": universe_service.UniverseColumnSpec(
+                name="country",
+                data_type="text",
+                value_kind="string",
+                operators=("eq", "in", "not_in", "is_null", "is_not_null"),
+            ),
+            "delisting_date": universe_service.UniverseColumnSpec(
+                name="delisting_date",
+                data_type="text",
+                value_kind="string",
+                operators=("eq", "in", "not_in", "is_null", "is_not_null"),
+            ),
+            "market_cap": universe_service.UniverseColumnSpec(
+                name="market_cap",
+                data_type="numeric",
+                value_kind="number",
+                operators=("eq", "gt", "gte", "lt", "lte"),
+            ),
+        },
+    )
+
+    frames = _load_table_frames(
+        "postgresql://test:test@localhost:5432/asset_allocation",
+        table_specs={"symbols": table_spec},
+        required_columns={"symbols": {"sector", "status", "country", "delisting_date", "market_cap"}},
+        start_date=date(2026, 3, 1),
+        end_date=date(2026, 3, 7),
+    )
+
+    sql, params = cursor.execute_calls[0]
+    frame = frames["symbols"]
+
+    assert 'FROM "core"."symbols"' in sql
+    assert 'FROM "gold"."symbols"' not in sql
+    assert params == (date(2026, 3, 1), date(2026, 3, 7))
+    assert frame.loc[0, "symbols__sector"] == "Technology"
+    assert frame.loc[0, "symbols__country"] == "US"
+    assert bool(frame.loc[0, "symbols__status"]) is True
+    assert pd.isna(frame.loc[0, "symbols__delisting_date"])
+    assert frame.loc[0, "symbols__market_cap"] == 3_000_000_000.0
 
 
 def test_write_rankings_to_platinum_copies_score_and_rank(monkeypatch) -> None:
