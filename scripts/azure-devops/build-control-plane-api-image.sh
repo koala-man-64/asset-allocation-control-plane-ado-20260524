@@ -68,6 +68,17 @@ build_args=(
   --tag "${image_tag}"
 )
 
+if [ -z "${CONTRACTS_VERSION:-}" ] || [ -z "${RUNTIME_COMMON_VERSION:-}" ]; then
+  # Derive shared package versions from the single repo source of truth when callers do not override them.
+  eval "$(python "${repo_path}/scripts/repo/dependency_governance.py" emit-shared-versions --pyproject "${repo_path}/pyproject.toml")"
+fi
+
+contracts_version="${CONTRACTS_VERSION:-${contracts_version:-}}"
+runtime_common_version="${RUNTIME_COMMON_VERSION:-${runtime_common_version:-}}"
+
+: "${contracts_version:?Set CONTRACTS_VERSION or keep pyproject.toml readable for Docker builds.}"
+: "${runtime_common_version:?Set RUNTIME_COMMON_VERSION or keep pyproject.toml readable for Docker builds.}"
+
 if [ "${NO_CACHE:-false}" = "true" ]; then
   build_args+=(--no-cache)
 fi
@@ -80,13 +91,8 @@ if [ -n "${OCI_REVISION:-}" ]; then
   build_args+=(--label "org.opencontainers.image.revision=${OCI_REVISION}")
 fi
 
-if [ -n "${CONTRACTS_VERSION:-}" ]; then
-  build_args+=(--build-arg "CONTRACTS_VERSION=${CONTRACTS_VERSION}")
-fi
-
-if [ -n "${RUNTIME_COMMON_VERSION:-}" ]; then
-  build_args+=(--build-arg "RUNTIME_COMMON_VERSION=${RUNTIME_COMMON_VERSION}")
-fi
+build_args+=(--build-arg "CONTRACTS_VERSION=${contracts_version}")
+build_args+=(--build-arg "RUNTIME_COMMON_VERSION=${runtime_common_version}")
 
 if [ -n "${pip_config_path}" ] && [ -s "${pip_config_path}" ]; then
   build_args+=(--secret "id=pipconfig,src=${pip_config_path}")

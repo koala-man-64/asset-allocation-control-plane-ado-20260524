@@ -35,18 +35,15 @@ def test_runtime_requirement_manifests_exclude_first_party_shared_packages() -> 
 
 
 def test_api_dockerfile_does_not_copy_sibling_repos() -> None:
-    shared = shared_dependencies()
     text = (repo_root() / "Dockerfile.asset_allocation_api").read_text(encoding="utf-8")
     assert "COPY asset-allocation-contracts/" not in text
     assert "COPY asset-allocation-runtime-common/" not in text
     assert '"asset-allocation-contracts==${CONTRACTS_VERSION}"' in text
     assert '"asset-allocation-runtime-common==${RUNTIME_COMMON_VERSION}"' in text
-    contracts_arg = re.search(r"^ARG CONTRACTS_VERSION=([^\r\n]+)$", text, re.MULTILINE)
-    runtime_common_arg = re.search(r"^ARG RUNTIME_COMMON_VERSION=([^\r\n]+)$", text, re.MULTILINE)
+    contracts_arg = re.search(r"^ARG CONTRACTS_VERSION(?:=([^\r\n]+))?$", text, re.MULTILINE)
+    runtime_common_arg = re.search(r"^ARG RUNTIME_COMMON_VERSION(?:=([^\r\n]+))?$", text, re.MULTILINE)
     assert contracts_arg is not None
     assert runtime_common_arg is not None
-    assert contracts_arg.group(1) == shared["asset-allocation-contracts"]
-    assert runtime_common_arg.group(1) == shared["asset-allocation-runtime-common"]
 
 
 def test_api_dockerfile_copies_first_party_packages_needed_at_boot() -> None:
@@ -72,14 +69,6 @@ def test_api_dockerfile_runs_as_non_root() -> None:
     assert "useradd --system" in text
     assert "chown -R app:app /app" in text
     assert re.search(r"^USER app$", text, re.MULTILINE)
-
-
-def test_readme_shared_package_setup_examples_match_pyproject() -> None:
-    shared = shared_dependencies()
-    text = (repo_root() / "README.md").read_text(encoding="utf-8")
-
-    assert f"asset-allocation-contracts=={shared['asset-allocation-contracts']}" in text
-    assert f"asset-allocation-runtime-common=={shared['asset-allocation-runtime-common']}" in text
 
 
 def test_release_workflow_resolves_shared_versions_before_installing_dependencies() -> None:

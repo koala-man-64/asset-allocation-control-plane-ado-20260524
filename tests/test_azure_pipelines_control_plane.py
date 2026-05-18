@@ -71,6 +71,11 @@ def test_azure_ci_builds_api_image_from_expected_parent_context_with_feed_auth()
     assert "bash scripts/azure-devops/build-control-plane-api-image.sh" in ci
     assert "docker build --pull --file Dockerfile.asset_allocation_api" not in ci
     assert 'repo_context_name="${REPO_CONTEXT_NAME:-asset-allocation-control-plane}"' in build_script
+    assert "emit-shared-versions" in build_script
+    assert 'contracts_version="${CONTRACTS_VERSION:-${contracts_version:-}}"' in build_script
+    assert 'runtime_common_version="${RUNTIME_COMMON_VERSION:-${runtime_common_version:-}}"' in build_script
+    assert 'build_args+=(--build-arg "CONTRACTS_VERSION=${contracts_version}")' in build_script
+    assert 'build_args+=(--build-arg "RUNTIME_COMMON_VERSION=${runtime_common_version}")' in build_script
     assert '--secret "id=pipconfig,src=${pip_config_path}"' in build_script
     assert 'DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}" docker build' in build_script
 
