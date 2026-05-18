@@ -10,6 +10,7 @@ from asset_allocation_contracts.trade_desk import (
     TradeCapabilityFlags,
     TradeDataFreshness,
 )
+from alpaca import AlpacaAuthError, AlpacaTimeoutError
 
 from api.service.broker_account_status_refresh_service import BrokerAccountStatusRefreshService
 from api.service.schwab_gateway import SchwabGatewaySessionExpiredError
@@ -78,14 +79,15 @@ class FakeRepo:
 
 
 class FakeAlpacaGateway:
-    def __init__(self, *, fail_environment: str | None = None) -> None:
+    def __init__(self, *, fail_environment: str | None = None, fail_error: Exception | None = None) -> None:
         self.fail_environment = fail_environment
+        self.fail_error = fail_error
         self.account_calls: list[str] = []
 
     def get_account(self, *, environment: str, subject: str | None) -> dict[str, Any]:
         self.account_calls.append(environment)
         if environment == self.fail_environment:
-            raise RuntimeError("provider timeout")
+            raise self.fail_error or RuntimeError("provider timeout")
         return {
             "account_number": "PA123456789",
             "currency": "USD",
@@ -540,6 +542,117 @@ def test_alpaca_refresh_preserves_manual_review_reason_after_success() -> None:
     saved_account = repo.saved[0]["account"]
     assert saved_account.readiness == "review"
     assert saved_account.readinessReason == "Manual trading approval required."
+
+
+def test_alpaca_refresh_timeout_after_prior_success_stays_readable_but_stale() -> None:
+    prior = _now()
+    account = _account("acct-paper-timeout", can_read=True).model_copy(
+        update={
+            "readiness": "ready",
+            "readinessReason": None,
+            "lastSyncedAt": prior,
+            "snapshotAsOf": prior,
+            "freshness": TradeDataFreshness(
+                balancesState="fresh",
+                positionsState="fresh",
+                ordersState="fresh",
+                balancesAsOf=prior,
+                positionsAsOf=prior,
+                ordersAsOf=prior,
+            ),
+        }
+    )
+    repo = FakeRepo([_record(account)])
+    service = _service(
+        repo,
+        alpaca_gateway=FakeAlpacaGateway(
+            fail_environment="paper",
+            fail_error=AlpacaTimeoutError("status=502 Timed out while calling Alpaca GET /v2/account."),
+        ),
+    )
+
+    outcome = service.refresh_account("acct-paper-timeout")
+
+    assert outcome.status == "failed"
+    saved = repo.saved[0]
+    saved_account = saved["account"]
+    assert "positions" not in saved
+    assert "orders" not in saved
+    assert "activities" not in saved
+    assert saved_account.capabilities.canReadAccount is True
+    assert saved_account.capabilities.canReadPositions is True
+    assert saved_account.capabilities.canReadOrders is True
+    assert saved_account.capabilities.canReadHistory is True
+    assert saved_account.capabilities.readOnly is False
+    assert saved_account.capabilities.unsupportedReason is None
+    assert saved_account.readiness == "review"
+    assert saved_account.readinessReason == "status=502 Timed out while calling Alpaca GET /v2/account."
+    assert saved_account.lastSyncedAt == prior
+    assert saved_account.snapshotAsOf == prior
+    assert saved_account.freshness.balancesState == "stale"
+    assert saved_account.freshness.positionsState == "stale"
+    assert saved_account.freshness.ordersState == "stale"
+    assert saved_account.freshness.balancesAsOf == prior
+    assert saved_account.freshness.positionsAsOf == prior
+    assert saved_account.freshness.ordersAsOf == prior
+    assert saved_account.freshness.staleReason == "status=502 Timed out while calling Alpaca GET /v2/account."
+
+
+def test_alpaca_refresh_timeout_without_prior_success_stays_unreadable() -> None:
+    repo = FakeRepo([_record(_account("acct-paper-first"))])
+    service = _service(
+        repo,
+        alpaca_gateway=FakeAlpacaGateway(
+            fail_environment="paper",
+            fail_error=AlpacaTimeoutError("status=502 Timed out while calling Alpaca GET /v2/account."),
+        ),
+    )
+
+    outcome = service.refresh_account("acct-paper-first")
+
+    assert outcome.status == "failed"
+    saved_account = repo.saved[0]["account"]
+    assert saved_account.capabilities.canReadAccount is False
+    assert saved_account.capabilities.unsupportedReason == "status=502 Timed out while calling Alpaca GET /v2/account."
+    assert saved_account.freshness.balancesState == "unknown"
+    assert saved_account.freshness.staleReason == "status=502 Timed out while calling Alpaca GET /v2/account."
+
+
+def test_alpaca_auth_error_after_prior_success_stays_unreadable() -> None:
+    prior = _now()
+    account = _account("acct-paper-auth", can_read=True).model_copy(
+        update={
+            "readiness": "ready",
+            "readinessReason": None,
+            "lastSyncedAt": prior,
+            "snapshotAsOf": prior,
+            "freshness": TradeDataFreshness(
+                balancesState="fresh",
+                positionsState="fresh",
+                ordersState="fresh",
+                balancesAsOf=prior,
+                positionsAsOf=prior,
+                ordersAsOf=prior,
+            ),
+        }
+    )
+    repo = FakeRepo([_record(account)])
+    service = _service(
+        repo,
+        alpaca_gateway=FakeAlpacaGateway(
+            fail_environment="paper",
+            fail_error=AlpacaAuthError("Alpaca credentials are invalid."),
+        ),
+    )
+
+    outcome = service.refresh_account("acct-paper-auth")
+
+    assert outcome.status == "failed"
+    saved_account = repo.saved[0]["account"]
+    assert saved_account.capabilities.canReadAccount is False
+    assert saved_account.capabilities.unsupportedReason == "status=401 Alpaca credentials are invalid."
+    assert saved_account.freshness.balancesState == "stale"
+    assert saved_account.readinessReason == "status=401 Alpaca credentials are invalid."
 
 
 def test_oauth_missing_session_is_saved_as_reconnect_required() -> None:

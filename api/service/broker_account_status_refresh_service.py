@@ -35,6 +35,15 @@ from asset_allocation_runtime_common.kalshi_accounts import (
     project_kalshi_orders,
     project_kalshi_positions,
 )
+from alpaca import (
+    AlpacaAuthError,
+    AlpacaInvalidResponseError,
+    AlpacaNetworkError,
+    AlpacaNotConfiguredError,
+    AlpacaPermissionError,
+    AlpacaServerError,
+    AlpacaTimeoutError,
+)
 
 from api.service.alpaca_gateway import AlpacaGateway
 from api.service.broker_normalization import (
@@ -273,7 +282,7 @@ def _mask_account(value: Any) -> str | None:
 def _summarize_error(exc: Exception) -> str:
     detail = str(exc).strip() or type(exc).__name__
     status_code = getattr(exc, "status_code", None)
-    if status_code is not None:
+    if status_code is not None and not detail.lower().startswith(f"status={status_code}"):
         detail = f"status={status_code} {detail}"
     if len(detail) > 240:
         detail = f"{detail[:237]}..."
@@ -475,6 +484,30 @@ class BrokerAccountStatusRefreshService:
             except Exception as exc:
                 message = _summarize_error(exc)
                 reconnect_required = isinstance(exc, SchwabGatewaySessionExpiredError)
+                if self._should_degrade_alpaca_refresh_failure(account, exc):
+                    outcome = self._save_degraded_account(
+                        record,
+                        checked_at=started_at,
+                        message=message,
+                    )
+                    logger.warning(
+                        "Broker account refresh degraded account_id=%s provider=%s environment=%s trigger=%s error=%s",
+                        account.accountId,
+                        account.provider,
+                        account.environment,
+                        trigger,
+                        message,
+                        exc_info=True,
+                    )
+                    logger.info(
+                        "Broker account refresh completed account_id=%s provider=%s environment=%s trigger=%s status=%s",
+                        outcome.account.accountId,
+                        outcome.account.provider,
+                        outcome.account.environment,
+                        trigger,
+                        outcome.status,
+                    )
+                    return outcome
                 logger.warning(
                     "Broker account refresh failed account_id=%s provider=%s environment=%s trigger=%s error=%s",
                     account.accountId,
@@ -1179,6 +1212,79 @@ class BrokerAccountStatusRefreshService:
                     maxAgeSeconds=self._settings.stale_after_seconds,
                     staleReason=degraded_reason,
                 ),
+            }
+        )
+
+    def _should_degrade_alpaca_refresh_failure(self, account: TradeAccountSummary, exc: Exception) -> bool:
+        if account.provider != "alpaca":
+            return False
+        if not self._had_successful_snapshot(account):
+            return False
+        if isinstance(exc, (AlpacaAuthError, AlpacaPermissionError, AlpacaNotConfiguredError, AlpacaInvalidResponseError)):
+            return False
+        return isinstance(exc, (AlpacaTimeoutError, AlpacaNetworkError, AlpacaServerError))
+
+    def _had_successful_snapshot(self, account: TradeAccountSummary) -> bool:
+        return _latest_timestamp(
+            account.lastSyncedAt,
+            account.freshness.balancesAsOf,
+            account.freshness.positionsAsOf,
+            account.freshness.ordersAsOf,
+        ) is not None
+
+    def _save_degraded_account(
+        self,
+        record: TradeAccountRecord,
+        *,
+        checked_at: datetime,
+        message: str,
+    ) -> BrokerAccountRefreshOutcome:
+        account = self._degraded_account(record.account, message=message)
+        detail = record.detail.model_copy(update={"account": account})
+        self._trade_repo.save_account_snapshot(account=account, detail=detail)
+        return BrokerAccountRefreshOutcome(
+            account=account,
+            status="failed",
+            message=message,
+            refreshed=True,
+        )
+
+    def _degraded_account(
+        self,
+        account: TradeAccountSummary,
+        *,
+        message: str,
+    ) -> TradeAccountSummary:
+        readiness = account.readiness
+        readiness_reason = account.readinessReason
+        if account.readiness != "blocked":
+            readiness = "review"
+            readiness_reason = message
+        capabilities = account.capabilities.model_copy(
+            update={
+                "canReadAccount": True,
+                "canReadPositions": True,
+                "canReadOrders": True,
+                "canReadHistory": True,
+                "readOnly": False,
+                "unsupportedReason": None,
+            }
+        )
+        freshness = account.freshness.model_copy(
+            update={
+                "balancesState": "stale",
+                "positionsState": "stale",
+                "ordersState": "stale",
+                "maxAgeSeconds": self._settings.stale_after_seconds,
+                "staleReason": message,
+            }
+        )
+        return account.model_copy(
+            update={
+                "readiness": readiness,
+                "readinessReason": readiness_reason,
+                "capabilities": capabilities,
+                "freshness": freshness,
             }
         )
 
