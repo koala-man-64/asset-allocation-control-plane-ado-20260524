@@ -415,6 +415,179 @@ def _resolve_pull_request_sync_payload(
     return payload, bool(result.cache_hit), bool(result.refresh_error)
 
 
+def _normalize_identity_token(value: Any) -> str:
+    return " ".join(str(value or "").strip().lower().split())
+
+
+def _viewer_identity_hints(auth_context: Any | None) -> dict[str, set[str]]:
+    claims = auth_context.claims if auth_context is not None and isinstance(getattr(auth_context, "claims", None), dict) else {}
+    unique_names = {
+        _normalize_identity_token(item)
+        for item in (
+            getattr(auth_context, "subject", None),
+            claims.get("preferred_username"),
+            claims.get("email"),
+            claims.get("upn"),
+        )
+        if _normalize_identity_token(item)
+    }
+    display_names = {
+        _normalize_identity_token(item)
+        for item in (
+            claims.get("name"),
+            claims.get("display_name"),
+        )
+        if _normalize_identity_token(item)
+    }
+    return {
+        "uniqueNames": unique_names,
+        "displayNames": display_names,
+    }
+
+
+def _reviewer_matches_viewer(reviewer: Dict[str, Any], viewer_hints: dict[str, set[str]]) -> bool:
+    reviewer_unique = _normalize_identity_token(reviewer.get("uniqueName"))
+    reviewer_display = _normalize_identity_token(reviewer.get("displayName"))
+    return (
+        bool(reviewer_unique and reviewer_unique in viewer_hints.get("uniqueNames", set()))
+        or bool(reviewer_display and reviewer_display in viewer_hints.get("displayNames", set()))
+    )
+
+
+def _reviewer_vote_label(value: Any) -> str:
+    try:
+        vote = int(str(value).strip())
+    except (TypeError, ValueError):
+        return "unknown"
+    if vote >= 10:
+        return "approved"
+    if vote >= 5:
+        return "approved-with-suggestions"
+    if vote <= -10:
+        return "rejected"
+    if vote < 0:
+        return "waiting"
+    if vote == 0:
+        return "not-voted"
+    return "unknown"
+
+
+def _pending_reviewers(reviewers: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    required = [
+        reviewer
+        for reviewer in reviewers
+        if not bool(reviewer.get("hasDeclined"))
+        and bool(reviewer.get("isRequired"))
+        and int(reviewer.get("vote") or 0) < 10
+    ]
+    if required:
+        return required
+    return [
+        reviewer
+        for reviewer in reviewers
+        if not bool(reviewer.get("hasDeclined")) and int(reviewer.get("vote") or 0) < 10
+    ]
+
+
+def _project_pull_request_approval(
+    row: Dict[str, Any],
+    *,
+    viewer_hints: dict[str, set[str]],
+) -> Dict[str, Any] | None:
+    reviewers = [item for item in row.get("_reviewers") or [] if isinstance(item, dict)]
+    if not reviewers:
+        return None
+
+    pending = _pending_reviewers(reviewers)
+    pr_href = ""
+    for link in row.get("links") or []:
+        if isinstance(link, dict) and str(link.get("href") or "").strip():
+            pr_href = str(link.get("href") or "").strip()
+            break
+
+    if pending:
+        matching_pending = next(
+            (reviewer for reviewer in pending if _reviewer_matches_viewer(reviewer, viewer_hints)),
+            None,
+        )
+        selected = matching_pending or pending[0]
+        selected_name = str(selected.get("displayName") or selected.get("uniqueName") or "another reviewer").strip()
+        viewer_can_approve = matching_pending is not None
+        reason = (
+            "Minimum reviewer policy is waiting on your vote."
+            if viewer_can_approve
+            else f"Minimum reviewer policy is waiting on {selected_name}."
+        )
+        action = {
+            "kind": "approve",
+            "label": "Approve pull request",
+            "href": pr_href or None,
+            "disabledReason": None if viewer_can_approve else reason,
+            "links": [{"label": "Pull request", "href": pr_href}] if pr_href else [],
+        }
+        return {
+            "requiresUserApproval": True,
+            "reviewerDisplayName": selected.get("displayName"),
+            "reviewerUniqueName": selected.get("uniqueName"),
+            "vote": _reviewer_vote_label(selected.get("vote")),
+            "reason": reason,
+            "action": action,
+            "links": list(selected.get("links") or []),
+        }
+
+    approved = next(
+        (
+            reviewer
+            for reviewer in reviewers
+            if int(reviewer.get("vote") or 0) >= 10 and not bool(reviewer.get("hasDeclined"))
+        ),
+        reviewers[0],
+    )
+    return {
+        "requiresUserApproval": False,
+        "reviewerDisplayName": approved.get("displayName"),
+        "reviewerUniqueName": approved.get("uniqueName"),
+        "vote": _reviewer_vote_label(approved.get("vote")),
+        "reason": "No pending approvals reported.",
+        "action": None,
+        "links": list(approved.get("links") or []),
+    }
+
+
+def _project_pull_request_sync_payload_for_viewer(
+    payload: Dict[str, Any],
+    *,
+    viewer_hints: dict[str, set[str]],
+) -> Dict[str, Any]:
+    rows = payload.get("pullRequests") if isinstance(payload.get("pullRequests"), list) else []
+    projected_rows: List[Dict[str, Any]] = []
+    approval_required = 0
+    failed_stage_count = 0
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        projected = dict(row)
+        approval = _project_pull_request_approval(projected, viewer_hints=viewer_hints)
+        if approval is not None:
+            projected["approval"] = approval
+        projected.pop("_reviewers", None)
+        stages = projected.get("stages")
+        if isinstance(stages, list):
+            failed_stage_count += len(stages)
+        if approval and approval.get("requiresUserApproval"):
+            approval_required += 1
+        projected_rows.append(projected)
+
+    summary = dict(payload.get("summary") or {})
+    summary["approvalRequired"] = approval_required
+    summary["failedStages"] = failed_stage_count
+    next_payload = dict(payload)
+    next_payload["summary"] = summary
+    next_payload["pullRequests"] = projected_rows
+    return next_payload
+
+
 def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> Dict[str, Any]:
     split_csv = _system_attr("_split_csv", lambda raw: [item.strip() for item in (raw or "").split(",") if item.strip()])
     utc_timestamp = _system_attr("_utc_timestamp", lambda: datetime.now(timezone.utc).isoformat())
@@ -499,7 +672,12 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     return payload
 
 
-def build_system_status_view(request: Request, refresh: bool = False) -> Dict[str, Any]:
+def build_system_status_view(
+    request: Request,
+    refresh: bool = False,
+    *,
+    auth_context: Any | None = None,
+) -> Dict[str, Any]:
     build_domain_metadata_snapshot_payload_fn = _system_attr(
         "_build_domain_metadata_snapshot_payload",
         _build_domain_metadata_snapshot_payload,
@@ -516,6 +694,10 @@ def build_system_status_view(request: Request, refresh: bool = False) -> Dict[st
     )
     pull_request_sync_payload, pull_request_sync_cache_hit, _pull_request_refresh_error = (
         _resolve_pull_request_sync_payload(refresh=bool(refresh))
+    )
+    pull_request_sync_payload = _project_pull_request_sync_payload_for_viewer(
+        pull_request_sync_payload,
+        viewer_hints=_viewer_identity_hints(auth_context),
     )
     metadata_snapshot_payload = build_domain_metadata_snapshot_payload_fn(refresh=bool(refresh))
     return {
@@ -701,8 +883,8 @@ def build_router(
             request.headers.get("host", ""),
             request_id,
         )
-        validate_auth(request)
-        payload = build_system_status_view(request, refresh=bool(refresh))
+        auth_context = validate_auth(request)
+        payload = build_system_status_view(request, refresh=bool(refresh), auth_context=auth_context)
         route_logger.info(
             "System status-view route completed: refresh=%s request_id=%s system_health_source=%s deployment_provenance_source=%s pull_request_sync_source=%s metadata_snapshot_source=%s",
             refresh,

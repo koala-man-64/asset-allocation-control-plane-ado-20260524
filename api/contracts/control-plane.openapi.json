@@ -18370,6 +18370,41 @@
         "title": "ProviderCallbackUrlResponse",
         "type": "object"
       },
+      "PullRequestApproveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reviewerUniqueName": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revieweruniquename"
+          }
+        },
+        "title": "PullRequestApproveRequest",
+        "type": "object"
+      },
+      "PullRequestRetryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "minimum": 1.0,
+            "title": "Runid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "title": "PullRequestRetryRequest",
+        "type": "object"
+      },
       "PurgeCandidatesRequest": {
         "properties": {
           "aggregation": {
@@ -53024,6 +53059,124 @@
         "summary": "Update Row",
         "tags": [
           "Postgres"
+        ]
+      }
+    },
+    "/api/system/pull-request-sync/{repository_id}/{pull_request_id}/approve": {
+      "post": {
+        "operationId": "approve_pull_request_api_system_pull_request_sync__repository_id___pull_request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pull_request_id",
+            "required": true,
+            "schema": {
+              "title": "Pull Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequestApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Pull Request",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/pull-request-sync/{repository_id}/{pull_request_id}/retry": {
+      "post": {
+        "operationId": "retry_pull_request_validation_api_system_pull_request_sync__repository_id___pull_request_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pull_request_id",
+            "required": true,
+            "schema": {
+              "title": "Pull Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequestRetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Pull Request Validation",
+        "tags": [
+          "System"
         ]
       }
     },

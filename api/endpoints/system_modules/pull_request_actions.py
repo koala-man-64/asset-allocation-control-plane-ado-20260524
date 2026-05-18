@@ -1,0 +1,294 @@
+from __future__ import annotations
+
+import sys
+from types import ModuleType
+from typing import Any, Dict
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def _runtime_attr(runtime: ModuleType, name: str) -> Any:
+    return getattr(runtime, name)
+
+
+def _system_attr(name: str, default: Any) -> Any:
+    system_module = sys.modules.get("api.endpoints.system")
+    if system_module is None:
+        return default
+    return getattr(system_module, name, default)
+
+
+def _compat_export(name: str, target: Any) -> Any:
+    def _wrapper(*args: Any, **kwargs: Any) -> Any:
+        resolved = _system_attr(name, target)
+        if resolved is _wrapper:
+            resolved = target
+        return resolved(*args, **kwargs)
+
+    _wrapper.__name__ = getattr(target, "__name__", name)
+    _wrapper.__doc__ = getattr(target, "__doc__", None)
+    _wrapper.__module__ = __name__
+    return _wrapper
+
+
+class PullRequestApproveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reviewerUniqueName: str | None = Field(default=None, min_length=1, max_length=320)
+
+
+class PullRequestRetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    runId: int = Field(ge=1)
+
+
+def _normalize_identity_token(value: Any) -> str:
+    return " ".join(str(value or "").strip().lower().split())
+
+
+def _viewer_identity_hints(auth_context: Any | None) -> dict[str, set[str]]:
+    claims = auth_context.claims if auth_context is not None and isinstance(getattr(auth_context, "claims", None), dict) else {}
+    unique_names = {
+        _normalize_identity_token(item)
+        for item in (
+            getattr(auth_context, "subject", None),
+            claims.get("preferred_username"),
+            claims.get("email"),
+            claims.get("upn"),
+        )
+        if _normalize_identity_token(item)
+    }
+    display_names = {
+        _normalize_identity_token(item)
+        for item in (
+            claims.get("name"),
+            claims.get("display_name"),
+        )
+        if _normalize_identity_token(item)
+    }
+    return {
+        "uniqueNames": unique_names,
+        "displayNames": display_names,
+    }
+
+
+def _reviewer_vote(value: Any) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
+def _reviewer_matches_viewer(reviewer: Dict[str, Any], viewer_hints: dict[str, set[str]]) -> bool:
+    reviewer_unique = _normalize_identity_token(reviewer.get("uniqueName"))
+    reviewer_display = _normalize_identity_token(reviewer.get("displayName"))
+    return (
+        bool(reviewer_unique and reviewer_unique in viewer_hints.get("uniqueNames", set()))
+        or bool(reviewer_display and reviewer_display in viewer_hints.get("displayNames", set()))
+    )
+
+
+def _pull_request_merge_ref(pull_request_id: int) -> str:
+    return f"refs/pull/{int(pull_request_id)}/merge"
+
+
+def _build_status_for_retry(build: Dict[str, Any]) -> str:
+    result = str(build.get("result") or "").strip().lower()
+    status = str(build.get("status") or "").strip().lower()
+    if result in {"failed", "partiallysucceeded"}:
+        return "failed"
+    if result in {"canceled", "cancelled"}:
+        return "canceled"
+    if result == "succeeded":
+        return "succeeded"
+    if status == "inprogress":
+        return "running"
+    if status in {"notstarted", "postponed"}:
+        return "pending"
+    return "unknown"
+
+
+_normalize_identity_token_impl = _normalize_identity_token
+_normalize_identity_token = _compat_export("_normalize_identity_token", _normalize_identity_token_impl)
+_viewer_identity_hints_impl = _viewer_identity_hints
+_viewer_identity_hints = _compat_export("_viewer_identity_hints", _viewer_identity_hints_impl)
+_reviewer_matches_viewer_impl = _reviewer_matches_viewer
+_reviewer_matches_viewer = _compat_export("_reviewer_matches_viewer", _reviewer_matches_viewer_impl)
+_pull_request_merge_ref_impl = _pull_request_merge_ref
+_pull_request_merge_ref = _compat_export("_pull_request_merge_ref", _pull_request_merge_ref_impl)
+_build_status_for_retry_impl = _build_status_for_retry
+_build_status_for_retry = _compat_export("_build_status_for_retry", _build_status_for_retry_impl)
+
+
+def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
+    router = APIRouter()
+
+    @router.post("/pull-request-sync/{repository_id}/{pull_request_id}/approve")
+    def approve_pull_request(
+        repository_id: str,
+        pull_request_id: int,
+        payload: PullRequestApproveRequest,
+        request: Request,
+    ) -> JSONResponse:
+        require_system_operate_access = _runtime_attr(runtime, "require_system_operate_access")
+        azure_devops_pull_request_config_from_env = _runtime_attr(
+            runtime,
+            "azure_devops_pull_request_config_from_env",
+        )
+        azure_devops_pull_request_client_cls = _runtime_attr(runtime, "AzureDevOpsPullRequestClient")
+        viewer_identity_hints = _runtime_attr(runtime, "_viewer_identity_hints")
+        reviewer_matches_viewer = _runtime_attr(runtime, "_reviewer_matches_viewer")
+
+        auth_context = require_system_operate_access(request)
+        viewer_hints = viewer_identity_hints(auth_context)
+        requested_unique_name = _normalize_identity_token(payload.reviewerUniqueName)
+
+        ado_config = azure_devops_pull_request_config_from_env()
+        if ado_config is None:
+            raise HTTPException(status_code=503, detail="Azure DevOps pull request actions are not configured.")
+
+        ado_client = azure_devops_pull_request_client_cls(ado_config)
+        try:
+            reviewers = ado_client.list_pull_request_reviewers(
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to load pull request reviewers: {exc}") from exc
+
+        normalized_reviewers = [
+            reviewer
+            for reviewer in reviewers
+            if isinstance(reviewer, dict)
+            and not bool(reviewer.get("hasDeclined"))
+            and _reviewer_vote(reviewer.get("vote")) < 10
+        ]
+        if requested_unique_name:
+            normalized_reviewers = [
+                reviewer
+                for reviewer in normalized_reviewers
+                if _normalize_identity_token(reviewer.get("uniqueName")) == requested_unique_name
+            ]
+
+        if not normalized_reviewers:
+            raise HTTPException(status_code=409, detail="No pending pull request approval is available.")
+
+        reviewer = next(
+            (item for item in normalized_reviewers if reviewer_matches_viewer(item, viewer_hints)),
+            None,
+        )
+        if reviewer is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Pull request approval is only allowed for the current reviewer session.",
+            )
+
+        reviewer_id = str(reviewer.get("id") or "").strip()
+        if not reviewer_id:
+            raise HTTPException(status_code=409, detail="The selected reviewer is missing an Azure DevOps reviewer id.")
+
+        try:
+            ado_client.set_pull_request_reviewer_vote(
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+                reviewer_id=reviewer_id,
+                vote=10,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to approve pull request: {exc}") from exc
+
+        reviewer_name = str(reviewer.get("displayName") or reviewer.get("uniqueName") or reviewer_id).strip()
+        return JSONResponse(
+            {
+                "repositoryId": repository_id,
+                "pullRequestId": int(pull_request_id),
+                "action": "approve",
+                "status": "completed",
+                "message": f"Approved pull request review for {reviewer_name}.",
+                "reviewerUniqueName": str(reviewer.get("uniqueName") or "").strip() or None,
+                "links": [],
+                "warnings": [],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.post("/pull-request-sync/{repository_id}/{pull_request_id}/retry")
+    def retry_pull_request_validation(
+        repository_id: str,
+        pull_request_id: int,
+        payload: PullRequestRetryRequest,
+        request: Request,
+    ) -> JSONResponse:
+        require_system_operate_access = _runtime_attr(runtime, "require_system_operate_access")
+        azure_devops_pull_request_config_from_env = _runtime_attr(
+            runtime,
+            "azure_devops_pull_request_config_from_env",
+        )
+        azure_devops_pull_request_client_cls = _runtime_attr(runtime, "AzureDevOpsPullRequestClient")
+        build_status_for_retry = _runtime_attr(runtime, "_build_status_for_retry")
+        pull_request_merge_ref = _runtime_attr(runtime, "_pull_request_merge_ref")
+
+        require_system_operate_access(request)
+
+        ado_config = azure_devops_pull_request_config_from_env()
+        if ado_config is None:
+            raise HTTPException(status_code=503, detail="Azure DevOps pull request actions are not configured.")
+
+        ado_client = azure_devops_pull_request_client_cls(ado_config)
+        try:
+            build = ado_client.get_build(build_id=payload.runId)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to load validation run: {exc}") from exc
+
+        repository = build.get("repository") if isinstance(build.get("repository"), dict) else {}
+        definition = build.get("definition") if isinstance(build.get("definition"), dict) else {}
+        build_repository_id = str(repository.get("id") or "").strip()
+        source_branch = str(build.get("sourceBranch") or "").strip()
+        build_status = build_status_for_retry(build)
+        if build_repository_id != str(repository_id).strip():
+            raise HTTPException(status_code=409, detail="Validation run does not belong to the requested repository.")
+        if source_branch != pull_request_merge_ref(pull_request_id):
+            raise HTTPException(status_code=409, detail="Validation run does not belong to the requested pull request.")
+        if build_status not in {"failed", "canceled"}:
+            raise HTTPException(status_code=409, detail="Only failed or canceled validation runs can be retried.")
+
+        definition_id = definition.get("id")
+        if not definition_id:
+            raise HTTPException(status_code=409, detail="Validation run is missing a pipeline definition id.")
+
+        try:
+            queued = ado_client.queue_build(
+                definition_id=int(definition_id),
+                source_branch=source_branch,
+                repository_id=build_repository_id or None,
+                repository_name=str(repository.get("name") or "").strip() or None,
+                repository_type=str(repository.get("type") or "").strip() or None,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to queue validation rerun: {exc}") from exc
+
+        queued_run_id = int(queued["id"]) if str(queued.get("id") or "").strip().isdigit() else None
+        queued_run_name = str(queued.get("buildNumber") or queued.get("name") or "").strip() or None
+        return JSONResponse(
+            {
+                "repositoryId": repository_id,
+                "pullRequestId": int(pull_request_id),
+                "action": "retry-stage",
+                "status": "accepted",
+                "message": "Queued a new pull request validation run.",
+                "runId": queued_run_id,
+                "runName": queued_run_name,
+                "links": [],
+                "warnings": [],
+            },
+            status_code=202,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    return router, {
+        "approve_pull_request": approve_pull_request,
+        "retry_pull_request_validation": retry_pull_request_validation,
+    }

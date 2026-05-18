@@ -13,8 +13,10 @@ import httpx
 DEFAULT_AZURE_DEVOPS_API_VERSION = "7.1"
 DEFAULT_AZURE_DEVOPS_TIMEOUT_SECONDS = 5.0
 DEFAULT_ACTIVE_PULL_REQUEST_TOP = 100
+DEFAULT_PULL_REQUEST_BUILD_TOP = 25
 
 _HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_FAILED_BUILD_RESULTS = {"failed", "canceled", "cancelled", "partiallysucceeded"}
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,34 @@ class AzureDevOpsPullRequestClient:
         values = payload.get("value") if isinstance(payload, dict) else None
         return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
 
+    def list_pull_request_reviewers(self, *, repository_id: str, pull_request_id: int) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            "GET",
+            f"/_apis/git/repositories/{quote(repository_id, safe='')}/pullRequests/{pull_request_id}/reviewers",
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def set_pull_request_reviewer_vote(
+        self,
+        *,
+        repository_id: str,
+        pull_request_id: int,
+        reviewer_id: str,
+        vote: int,
+    ) -> dict[str, Any]:
+        return self._request_json(
+            "PUT",
+            (
+                f"/_apis/git/repositories/{quote(repository_id, safe='')}/pullRequests/"
+                f"{pull_request_id}/reviewers/{quote(str(reviewer_id).strip(), safe='')}"
+            ),
+            json_body={
+                "id": str(reviewer_id).strip(),
+                "vote": int(vote),
+            },
+        )
+
     def list_work_items(self, ids: Sequence[int]) -> list[dict[str, Any]]:
         cleaned_ids = [int(item) for item in ids if int(item) > 0]
         if not cleaned_ids:
@@ -124,6 +154,51 @@ class AzureDevOpsPullRequestClient:
             if name == ref_name:
                 return _normalize_sha(item.get("objectId"))
         return ""
+
+    def get_build(self, *, build_id: int) -> dict[str, Any]:
+        return self._request_json("GET", f"/_apis/build/builds/{int(build_id)}")
+
+    def list_builds_for_branch(
+        self,
+        *,
+        branch_name: str,
+        top: int = DEFAULT_PULL_REQUEST_BUILD_TOP,
+    ) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            "GET",
+            "/_apis/build/builds",
+            params={
+                "branchName": str(branch_name).strip(),
+                "$top": str(max(1, min(int(top), 100))),
+                "queryOrder": "queueTimeDescending",
+            },
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def queue_build(
+        self,
+        *,
+        definition_id: int,
+        source_branch: str,
+        repository_id: str | None = None,
+        repository_name: str | None = None,
+        repository_type: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "definition": {"id": int(definition_id)},
+            "sourceBranch": str(source_branch).strip(),
+        }
+        repository: dict[str, Any] = {}
+        if repository_id:
+            repository["id"] = str(repository_id).strip()
+        if repository_name:
+            repository["name"] = str(repository_name).strip()
+        if repository_type:
+            repository["type"] = str(repository_type).strip()
+        if repository:
+            body["repository"] = repository
+        return self._request_json("POST", "/_apis/build/builds", json_body=body)
 
 
 def _utc_now_iso() -> str:
@@ -215,6 +290,17 @@ def _web_href(item: Mapping[str, Any]) -> str:
     return str(web.get("href") or "").strip()
 
 
+def _build_web_url(build: Mapping[str, Any], *, env: Mapping[str, str]) -> str:
+    existing = _web_href(build)
+    if existing:
+        return existing
+    project_url = _project_web_url(env)
+    build_id = _to_int_or_none(build.get("id"))
+    if not (project_url and build_id):
+        return ""
+    return f"{project_url}/_build/results?buildId={build_id}&view=results"
+
+
 def _project_web_url(env: Mapping[str, str]) -> str:
     org_url = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL", "AZURE_DEVOPS_ORG_URL")
     project = _env_value(env, "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT", "AZURE_DEVOPS_PROJECT")
@@ -297,6 +383,116 @@ def _work_item_refs(
     return rows
 
 
+def _normalize_reviewer_vote(value: Any) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
+def _reviewer_vote_label(vote: int) -> str:
+    if vote >= 10:
+        return "approved"
+    if vote >= 5:
+        return "approved-with-suggestions"
+    if vote <= -10:
+        return "rejected"
+    if vote < 0:
+        return "waiting"
+    if vote == 0:
+        return "not-voted"
+    return "unknown"
+
+
+def _reviewer_summary(reviewer: Mapping[str, Any], *, pr_href: str) -> dict[str, Any] | None:
+    reviewer_id = str(reviewer.get("id") or "").strip()
+    display_name = str(reviewer.get("displayName") or "").strip()
+    unique_name = str(reviewer.get("uniqueName") or "").strip()
+    if not (reviewer_id or display_name or unique_name):
+        return None
+    vote = _normalize_reviewer_vote(reviewer.get("vote"))
+    links = []
+    href = str(reviewer.get("reviewerUrl") or "").strip() or pr_href
+    if href:
+        links.append({"label": "Reviewer", "href": href})
+    return {
+        "id": reviewer_id or None,
+        "displayName": display_name or None,
+        "uniqueName": unique_name or None,
+        "vote": vote,
+        "voteLabel": _reviewer_vote_label(vote),
+        "isRequired": bool(reviewer.get("isRequired")),
+        "hasDeclined": bool(reviewer.get("hasDeclined")),
+        "isFlagged": bool(reviewer.get("isFlagged")),
+        "links": links,
+    }
+
+
+def _pull_request_merge_ref(pull_request_id: int) -> str:
+    return f"refs/pull/{int(pull_request_id)}/merge"
+
+
+def _build_result_token(build: Mapping[str, Any]) -> str:
+    return str(build.get("result") or "").strip().lower()
+
+
+def _build_status_token(build: Mapping[str, Any]) -> str:
+    return str(build.get("status") or "").strip().lower()
+
+
+def _stage_status_for_build(build: Mapping[str, Any]) -> str:
+    result = _build_result_token(build)
+    status = _build_status_token(build)
+    if result in {"failed", "partiallysucceeded"}:
+        return "failed"
+    if result in {"canceled", "cancelled"}:
+        return "canceled"
+    if result == "succeeded":
+        return "succeeded"
+    if status in {"inprogress"}:
+        return "running"
+    if status in {"notstarted", "postponed"}:
+        return "pending"
+    return "unknown"
+
+
+def _failed_stage_from_build(build: Mapping[str, Any], *, env: Mapping[str, str]) -> dict[str, Any] | None:
+    build_id = _to_int_or_none(build.get("id"))
+    if build_id is None:
+        return None
+
+    stage_status = _stage_status_for_build(build)
+    result = _build_result_token(build)
+    if stage_status not in {"failed", "canceled"} and result not in _FAILED_BUILD_RESULTS:
+        return None
+
+    definition = build.get("definition") if isinstance(build.get("definition"), dict) else {}
+    pipeline_name = str(definition.get("name") or "").strip() or "Pull request validation"
+    build_number = str(build.get("buildNumber") or "").strip() or None
+    href = _build_web_url(build, env=env)
+    links = [{"label": "Build", "href": href}] if href else []
+    warnings: list[str] = []
+    if result == "partiallysucceeded":
+        warnings.append("Validation completed partially succeeded.")
+
+    return {
+        "name": pipeline_name,
+        "status": stage_status,
+        "result": stage_status,
+        "runId": build_id,
+        "runName": build_number,
+        "pipelineName": pipeline_name,
+        "action": {
+            "kind": "retry-stage",
+            "label": "Retry validation run",
+            "href": href or None,
+            "links": links,
+        },
+        "links": links,
+        "warnings": warnings,
+    }
+
+
 def _result_for_pr(
     *,
     merge_status: str,
@@ -340,6 +536,7 @@ def _empty_summary() -> dict[str, int]:
         "unknown": 0,
         "unavailable": 0,
         "error": 0,
+        "failedStages": 0,
     }
 
 
@@ -364,6 +561,9 @@ def _summary_for(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
             summary[result] += 1
         else:
             summary["unknown"] += 1
+        stages = row.get("stages")
+        if isinstance(stages, list):
+            summary["failedStages"] += len(stages)
     return summary
 
 
@@ -441,6 +641,8 @@ def collect_pull_request_sync(
         target_head_sha = ""
         commits: list[dict[str, Any]] = []
         work_item_refs: list[dict[str, Any]] = []
+        reviewers: list[dict[str, Any]] = []
+        stages: list[dict[str, Any]] = []
         row_warnings: list[str] = []
         row_errors: list[str] = []
 
@@ -489,6 +691,48 @@ def collect_pull_request_sync(
             work_item_refs = _work_item_refs(raw_work_items, details_by_id=details_by_id, env=env)
         except Exception as exc:
             row_warnings.append(f"Linked work items are unavailable: {exc}")
+        try:
+            raw_reviewers = ado_client.list_pull_request_reviewers(
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+            )
+            pr_href = _pr_web_url(pr, repo_name=repo_name, env=env)
+            reviewers = [
+                item
+                for item in (
+                    _reviewer_summary(reviewer, pr_href=pr_href)
+                    for reviewer in raw_reviewers
+                    if isinstance(reviewer, dict)
+                )
+                if item is not None
+            ]
+        except Exception as exc:
+            row_warnings.append(f"Pull request reviewers are unavailable: {exc}")
+        try:
+            raw_builds = ado_client.list_builds_for_branch(
+                branch_name=_pull_request_merge_ref(pull_request_id),
+                top=DEFAULT_PULL_REQUEST_BUILD_TOP,
+            )
+            stages = [
+                item
+                for item in (
+                    _failed_stage_from_build(build, env=env)
+                    for build in raw_builds
+                    if isinstance(build, dict)
+                    and str(
+                        (
+                            build.get("repository")
+                            if isinstance(build.get("repository"), dict)
+                            else {}
+                        ).get("id")
+                        or ""
+                    ).strip()
+                    == repository_id
+                )
+                if item is not None
+            ]
+        except Exception as exc:
+            row_warnings.append(f"Pull request validation runs are unavailable: {exc}")
 
         last_merge_source_commit = _commit_id(pr.get("lastMergeSourceCommit"))
         last_merge_target_commit = _commit_id(pr.get("lastMergeTargetCommit"))
@@ -530,6 +774,8 @@ def collect_pull_request_sync(
                 "updatedAt": str(pr.get("closedDate") or "").strip() or None,
                 "workItems": work_item_refs,
                 "commits": commits,
+                "_reviewers": reviewers,
+                "stages": stages or None,
                 "links": pr_links,
                 "warnings": row_warnings,
                 "errors": row_errors,

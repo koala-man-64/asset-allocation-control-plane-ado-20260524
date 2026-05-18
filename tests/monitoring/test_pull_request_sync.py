@@ -13,12 +13,16 @@ class FakePullRequestClient:
         refs: dict[tuple[str, str], str] | None = None,
         commits: dict[tuple[str, int], Sequence[dict[str, Any]]] | None = None,
         work_items: dict[tuple[str, int], Sequence[dict[str, Any]]] | None = None,
+        reviewers: dict[tuple[str, int], Sequence[dict[str, Any]]] | None = None,
+        builds_by_branch: dict[str, Sequence[dict[str, Any]]] | None = None,
         work_item_details: Sequence[dict[str, Any]] | None = None,
     ) -> None:
         self._pull_requests = pull_requests
         self._refs = refs or {}
         self._commits = commits or {}
         self._work_items = work_items or {}
+        self._reviewers = reviewers or {}
+        self._builds_by_branch = builds_by_branch or {}
         self._work_item_details = list(work_item_details or [])
 
     def list_active_pull_requests(self, *, top: int = 100) -> list[dict[str, Any]]:
@@ -35,9 +39,15 @@ class FakePullRequestClient:
     def list_pull_request_work_items(self, *, repository_id: str, pull_request_id: int) -> list[dict[str, Any]]:
         return list(self._work_items.get((repository_id, pull_request_id), []))
 
+    def list_pull_request_reviewers(self, *, repository_id: str, pull_request_id: int) -> list[dict[str, Any]]:
+        return list(self._reviewers.get((repository_id, pull_request_id), []))
+
     def list_work_items(self, ids: Sequence[int]) -> list[dict[str, Any]]:
         requested = set(ids)
         return [item for item in self._work_item_details if item.get("id") in requested]
+
+    def list_builds_for_branch(self, *, branch_name: str, top: int = 25) -> list[dict[str, Any]]:
+        return list(self._builds_by_branch.get(branch_name, []))[:top]
 
 
 def _pr(
@@ -177,3 +187,54 @@ def test_collect_pull_request_sync_marks_merge_conflicts() -> None:
     assert payload["result"] == "conflict"
     assert payload["summary"]["conflicts"] == 1
     assert payload["pullRequests"][0]["mergeStatus"] == "conflicts"
+
+
+def test_collect_pull_request_sync_collects_reviewers_and_failed_validation_runs() -> None:
+    source_sha = "2222222222222222222222222222222222222222"
+    target_sha = "1111111111111111111111111111111111111111"
+    client = FakePullRequestClient(
+        pull_requests=[_pr(source_sha=source_sha, target_sha=target_sha)],
+        refs={
+            ("repo-ui", "refs/heads/feature"): source_sha,
+            ("repo-ui", "refs/heads/main"): target_sha,
+        },
+        reviewers={
+            ("repo-ui", 280): [
+                {
+                    "id": "reviewer-1",
+                    "displayName": "Rudy Prokes",
+                    "uniqueName": "rdprokes@example.com",
+                    "vote": 0,
+                    "isRequired": True,
+                }
+            ]
+        },
+        builds_by_branch={
+            "refs/pull/280/merge": [
+                {
+                    "id": 1958,
+                    "buildNumber": "asset-allocation-ui-ci-20260517.1",
+                    "status": "completed",
+                    "result": "failed",
+                    "definition": {"id": 44, "name": "asset-allocation-ui-ci"},
+                    "repository": {"id": "repo-ui", "name": "asset-allocation-ui", "type": "TfsGit"},
+                }
+            ]
+        },
+    )
+
+    payload = collect_pull_request_sync(
+        checked_at="2026-05-17T12:00:00+00:00",
+        env={
+            "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL": "https://dev.azure.com/example",
+            "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT": "AdaptiveAssetAllocation",
+        },
+        ado_client=client,
+    )
+
+    assert payload["summary"]["failedStages"] == 1
+    row = payload["pullRequests"][0]
+    assert row["_reviewers"][0]["uniqueName"] == "rdprokes@example.com"
+    assert row["stages"][0]["pipelineName"] == "asset-allocation-ui-ci"
+    assert row["stages"][0]["runId"] == 1958
+    assert row["stages"][0]["action"]["kind"] == "retry-stage"

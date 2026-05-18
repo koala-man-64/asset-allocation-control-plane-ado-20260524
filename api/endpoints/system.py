@@ -19,6 +19,7 @@ from api.endpoints.system_modules import discovery as system_discovery_routes
 from api.endpoints.system_modules import domain_columns as system_domain_columns_routes
 from api.endpoints.system_modules import domain_metadata as system_domain_metadata_routes
 from api.endpoints.system_modules import jobs as system_jobs_routes
+from api.endpoints.system_modules import pull_request_actions as system_pull_request_actions_routes
 from api.endpoints.system_modules import purge as system_purge_routes
 from api.endpoints.system_modules import runtime_ops as system_runtime_ops_routes
 from api.endpoints.system_modules import purge_runtime as system_purge_runtime
@@ -44,7 +45,11 @@ from monitoring.control_plane import collect_jobs_and_executions, resolve_contai
 from monitoring.deployment_provenance import collect_deployment_provenance
 from monitoring.domain_metadata import collect_domain_metadata
 from monitoring.log_analytics import AzureLogAnalyticsClient, extract_first_table_rows
-from monitoring.pull_request_sync import collect_pull_request_sync
+from monitoring.pull_request_sync import (
+    AzureDevOpsPullRequestClient,
+    azure_devops_pull_request_config_from_env,
+    collect_pull_request_sync,
+)
 from monitoring.system_health import collect_system_health_snapshot
 from monitoring.ttl_cache import TtlCache
 from asset_allocation_runtime_common.market_data import core as mdc
@@ -102,6 +107,8 @@ _LEGACY_EXPORTS = (
     collect_domain_metadata,
     AzureLogAnalyticsClient,
     extract_first_table_rows,
+    AzureDevOpsPullRequestClient,
+    azure_devops_pull_request_config_from_env,
     collect_system_health_snapshot,
     TtlCache,
     mdc,
@@ -844,6 +851,19 @@ _active_job_execution_conflict_detail = system_jobs_routes._active_job_execution
 _coalesce_log_row_string = system_jobs_routes._coalesce_log_row_string
 _extract_console_log_entries = system_jobs_routes._extract_console_log_entries
 _extract_log_lines = system_jobs_routes._extract_log_lines
+
+_pull_request_actions_router, _pull_request_actions_exports = system_pull_request_actions_routes.build_router(
+    runtime=_system_runtime(),
+)
+router.include_router(_pull_request_actions_router)
+
+approve_pull_request = _pull_request_actions_exports["approve_pull_request"]
+retry_pull_request_validation = _pull_request_actions_exports["retry_pull_request_validation"]
+
+_viewer_identity_hints = system_pull_request_actions_routes._viewer_identity_hints
+_reviewer_matches_viewer = system_pull_request_actions_routes._reviewer_matches_viewer
+_pull_request_merge_ref = system_pull_request_actions_routes._pull_request_merge_ref
+_build_status_for_retry = system_pull_request_actions_routes._build_status_for_retry
 
 
 _symbol_enrichment_router, _symbol_enrichment_exports = system_symbol_enrichment_routes.build_router(
