@@ -152,6 +152,43 @@ def test_system_health_normalizes_government_signals_storage_paths_without_cover
     assert all("/" not in job_name for job_name in job_names)
 
 
+def test_system_health_canonicalizes_quiver_domain_and_job_names() -> None:
+    assert system_health._domain_name_from_marker_path("quiver-data/runs/") == "quiver-data"
+    assert system_health._domain_name_from_marker_path("quiver/") == "quiver-data"
+    assert system_health._domain_name_from_delta_path("quiver/") == "quiver-data"
+    assert system_health._derive_job_name("Bronze", "quiver-data") == "bronze-quiver-job"
+    assert system_health._derive_job_name("Silver", "quiver-data") == "silver-quiver-data-job"
+    assert system_health._derive_job_name("Gold", "quiver-data") == "gold-quiver-data-job"
+
+
+def test_system_health_default_specs_cover_economic_catalyst_and_quiver_data() -> None:
+    layer_domains = {
+        layer_spec.name.lower(): {
+            system_health._domain_name_from_marker_path(domain_spec.path)
+            for domain_spec in layer_spec.marker_blobs
+        }
+        for layer_spec in system_health._default_layer_specs()
+    }
+
+    assert {"economic-catalyst", "quiver-data"}.issubset(layer_domains["bronze"])
+    assert {"economic-catalyst", "quiver-data"}.issubset(layer_domains["silver"])
+    assert {"economic-catalyst", "quiver-data"}.issubset(layer_domains["gold"])
+
+    job_names = set(system_health._collect_job_names_for_layers(system_health._default_layer_specs()))
+    assert {
+        "bronze-economic-catalyst-job",
+        "silver-economic-catalyst-job",
+        "gold-economic-catalyst-job",
+        "bronze-quiver-job",
+        "silver-quiver-data-job",
+        "gold-quiver-data-job",
+    }.issubset(job_names)
+
+    for layer_name in ("Bronze", "Silver", "Gold"):
+        assert system_health._get_domain_description(layer_name, "economic-catalyst")
+        assert system_health._get_domain_description(layer_name, "quiver-data")
+
+
 def test_system_health_omits_trigger_metadata_for_missing_arm_jobs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

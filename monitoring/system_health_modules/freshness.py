@@ -56,11 +56,20 @@ def _canonicalize_domain_name(value: str) -> str:
     if not normalized:
         return normalized
 
+    if normalized.endswith("/whitelist.csv"):
+        normalized = normalized[: -len("/whitelist.csv")]
+    if normalized.endswith("/runs"):
+        normalized = normalized[: -len("/runs")]
+    if normalized.endswith("-data") and normalized != "quiver-data":
+        normalized = normalized[: -len("-data")]
+
     government_signals_slug = _government_signals_slug()
-    if normalized in {government_signals_slug, f"{government_signals_slug}/runs"}:
+    if normalized == government_signals_slug:
         return "government-signals"
     if normalized == "targets":
         return "price-target"
+    if normalized in {"quiver", "quiver-data"}:
+        return "quiver-data"
     return normalized
 
 
@@ -166,6 +175,8 @@ def _marker_blob_name(*, layer_name: str, domain_name: str, prefix: str) -> str:
     default_prefix = _runtime_attr("DEFAULT_SYSTEM_HEALTH_MARKERS_PREFIX")
     layer_key = _normalize_layer_key(layer_name)
     domain_key = _normalize_domain_key(domain_name)
+    if layer_key == "gold" and domain_key == "quiver-data":
+        domain_key = "quiver"
     prefix_clean = str(prefix or default_prefix).strip().strip("/")
     return f"{prefix_clean}/{layer_key}/{domain_key}.json"
 
@@ -324,13 +335,12 @@ def _resolve_last_updated_with_marker_probes(
 def _domain_name_from_marker_path(path: str) -> str:
     cleaned_path = str(path or "").strip().rstrip("/")
     domain_name = os.path.dirname(cleaned_path) or cleaned_path
-    normalized = domain_name.replace("/whitelist.csv", "").replace("-data", "")
-    return _canonicalize_domain_name(normalized)
+    return _canonicalize_domain_name(domain_name)
 
 
 def _domain_name_from_delta_path(path: str) -> str:
     domain_name = str(path or "").strip().strip("/")
-    name_clean = domain_name.split("/")[-1].replace("-data", "")
+    name_clean = domain_name.split("/")[-1]
     if "/signals/" in domain_name:
         name_clean = "signals"
     return _canonicalize_domain_name(name_clean)
@@ -611,6 +621,8 @@ def _default_layer_specs() -> List[LayerProbeSpec]:
     cron_bronze_price_target = "0 4 * * 1-5"
     cron_bronze_earnings = "0 10 * * 1-5"
     cron_bronze_finance = "0 16 * * 1-5"
+    cron_bronze_economic_catalyst = "*/30 * * * 1-5"
+    cron_bronze_quiver = "0 */4 * * 1-5"
     cron_platinum = "0 0 * * *"
 
     return [
@@ -624,6 +636,16 @@ def _default_layer_specs() -> List[LayerProbeSpec]:
                 DomainSpec("finance-data/whitelist.csv", cron=cron_bronze_finance, trigger_type="schedule"),
                 DomainSpec("earnings-data/whitelist.csv", cron=cron_bronze_earnings, trigger_type="schedule"),
                 DomainSpec("price-target-data/whitelist.csv", cron=cron_bronze_price_target, trigger_type="schedule"),
+                DomainSpec(
+                    "economic-catalyst/runs/",
+                    cron=cron_bronze_economic_catalyst,
+                    trigger_type="schedule",
+                ),
+                DomainSpec(
+                    "quiver-data/runs/",
+                    cron=cron_bronze_quiver,
+                    trigger_type="schedule",
+                ),
             ),
         ),
         LayerProbeSpec(
@@ -636,6 +658,8 @@ def _default_layer_specs() -> List[LayerProbeSpec]:
                 DomainSpec("finance-data/", trigger_type="manual"),
                 DomainSpec("earnings-data/", trigger_type="manual"),
                 DomainSpec("price-target-data/", trigger_type="manual"),
+                DomainSpec("economic-catalyst/", trigger_type="manual"),
+                DomainSpec("quiver-data/", trigger_type="manual"),
             ),
         ),
         LayerProbeSpec(
@@ -649,6 +673,8 @@ def _default_layer_specs() -> List[LayerProbeSpec]:
                 DomainSpec("earnings/", trigger_type="manual"),
                 DomainSpec("targets/", trigger_type="manual"),
                 DomainSpec("regime/", trigger_type="manual"),
+                DomainSpec("economic-catalyst/", trigger_type="manual"),
+                DomainSpec("quiver/", trigger_type="manual"),
             ),
         ),
         LayerProbeSpec(

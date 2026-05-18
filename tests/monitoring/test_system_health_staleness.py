@@ -101,6 +101,17 @@ def test_marker_probe_uses_marker_timestamp_when_available() -> None:
     assert resolved.warnings == []
 
 
+def test_marker_blob_name_uses_gold_quiver_marker_path() -> None:
+    assert (
+        system_health._marker_blob_name(
+            layer_name="Gold",
+            domain_name="quiver-data",
+            prefix="system/health_markers",
+        )
+        == "system/health_markers/gold/quiver.json"
+    )
+
+
 def test_marker_missing_returns_error() -> None:
     store = _DummyStore(marker_last_modified=None)
 

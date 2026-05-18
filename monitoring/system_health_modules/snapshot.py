@@ -82,6 +82,24 @@ def _get_domain_description(layer_name: str, name: str) -> str:
             return "Issuer and agency government signal serving tables"
         return "Government signal datasets"
 
+    if name_clean == "economic-catalyst":
+        if "bronze" in layer_name_clean:
+            return "Raw macro release calendars, event feeds, and catalyst source payloads"
+        if "silver" in layer_name_clean:
+            return "Canonicalized macro and event catalyst datasets"
+        if "gold" in layer_name_clean:
+            return "Entity-aligned catalyst features for downstream models"
+        return "Economic catalyst datasets"
+
+    if name_clean == "quiver-data":
+        if "bronze" in layer_name_clean:
+            return "Raw Quiver congressional, lobbying, and contract activity payloads"
+        if "silver" in layer_name_clean:
+            return "Canonicalized Quiver event and holdings datasets"
+        if "gold" in layer_name_clean:
+            return "Served Quiver-derived features and signal tables"
+        return "Quiver datasets"
+
     return ""
 
 
@@ -101,12 +119,14 @@ def _describe_cron(expression: str) -> str:
         "0 16 * * 1-5": "Weekdays at 4:00 PM UTC",
         "0 22 * * *": "Daily at 10:00 PM UTC",
         "0 22 * * 1-5": "Weekdays at 10:00 PM UTC",
+        "0 */4 * * 1-5": "Weekdays every 4 hours",
         "30 22 * * *": "Daily at 10:30 PM UTC",
         "0 23 * * *": "Daily at 11:00 PM UTC",
         "0 23 * * 1-5": "Weekdays at 11:00 PM UTC",
         "30 23 * * *": "Daily at 11:30 PM UTC",
         "0 5 * * *": "Daily at 5:00 AM UTC",
         "0 0 * * *": "Daily at Midnight UTC",
+        "*/30 * * * 1-5": "Weekdays every 30 minutes",
     }
     return mapping.get(expression, expression)
 
@@ -116,6 +136,11 @@ def _derive_job_name(layer_name: str, domain_clean: str) -> str:
     domain_name_clean = domain_clean.lower()
     if layer_name_clean == "platinum":
         return ""
+    if domain_name_clean == "quiver-data":
+        if layer_name_clean == "bronze":
+            return "bronze-quiver-job"
+        if layer_name_clean in {"silver", "gold"}:
+            return f"{layer_name_clean}-quiver-data-job"
     return f"{layer_name_clean}-{domain_name_clean}-job"
 
 
