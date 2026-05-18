@@ -18,6 +18,7 @@ from core.backtest_runtime import (
 from core.ranking_engine.contracts import RankingSchemaConfig
 from core.strategy_engine.contracts import StrategyConfig, UniverseDefinition
 from core.strategy_engine import universe as universe_service
+from core.strategy_engine.position_state import PositionState
 
 
 def _sample_universe() -> UniverseDefinition:
@@ -304,6 +305,142 @@ def test_rebalance_policy_applies_drift_turnover_and_reentry_constraints() -> No
     assert events[0]["reason_code"] == "drift_below_threshold"
 
 
+def test_rebalance_policy_caps_targets_for_position_volatility_tolerance() -> None:
+    policy = _policy_config(
+        rebalancePolicy={"frequency": "every_bar"},
+        positionPolicy={
+            "positionVolatilityTolerance": {
+                "metric": "realized_vol_20d",
+                "maxPct": 18.0,
+            }
+        },
+    )
+    events: list[dict[str, object]] = []
+    snapshot = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-03-03T14:30:00Z"), pd.Timestamp("2026-03-03T14:30:00Z")],
+            "symbol": ["MSFT", "AAPL"],
+            "market_data__close": [100.0, 100.0],
+            "market_data__open": [100.0, 100.0],
+            "market_data__vol_20d": [0.25, 0.15],
+        }
+    )
+    positions = {
+        "MSFT": PositionState(
+            symbol="MSFT",
+            entry_date=datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc),
+            entry_price=100.0,
+            quantity=200.0,
+        )
+    }
+
+    targets = _schedule_rebalance_targets(
+        [
+            {"symbol": "MSFT", "selected": True, "target_weight": 0.5},
+            {"symbol": "AAPL", "selected": True, "target_weight": 0.5},
+        ],
+        policy=policy.rebalancePolicy,
+        risk_policy=None,
+        position_policy=policy.positionPolicy,
+        state=PolicyRuntimeState(),
+        positions=positions,
+        snapshot=snapshot,
+        previous_close_by_symbol={"MSFT": 100.0},
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+        bar_index=0,
+        policy_event_rows=events,
+    )
+
+    assert targets == {"MSFT": 0.2, "AAPL": 0.5}
+    assert any(
+        event["reason_code"] == "position_volatility_tolerance"
+        and event["symbol"] == "MSFT"
+        and event["action"] == "reduce_only"
+        for event in events
+    )
+
+
+def test_rebalance_policy_blocks_new_entries_for_atr_volatility_tolerance() -> None:
+    policy = _policy_config(
+        rebalancePolicy={"frequency": "every_bar"},
+        positionPolicy={
+            "positionVolatilityTolerance": {
+                "metric": "atr_14d_pct_of_close",
+                "maxPct": 10.0,
+            }
+        },
+    )
+    events: list[dict[str, object]] = []
+    snapshot = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-03-03T14:30:00Z")],
+            "symbol": ["MSFT"],
+            "market_data__close": [100.0],
+            "market_data__open": [100.0],
+            "market_data__atr_14d": [12.0],
+        }
+    )
+
+    targets = _schedule_rebalance_targets(
+        [{"symbol": "MSFT", "selected": True, "target_weight": 1.0}],
+        policy=policy.rebalancePolicy,
+        risk_policy=None,
+        position_policy=policy.positionPolicy,
+        state=PolicyRuntimeState(),
+        positions={},
+        snapshot=snapshot,
+        previous_close_by_symbol={},
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 14, 35, tzinfo=timezone.utc),
+        bar_index=0,
+        policy_event_rows=events,
+    )
+
+    assert targets == {}
+    assert events[0]["reason_code"] == "position_volatility_tolerance"
+    assert events[0]["action"] == "block_new_orders"
+
+
+def test_rebalance_policy_emits_event_when_position_volatility_metric_is_missing() -> None:
+    policy = _policy_config(
+        rebalancePolicy={"frequency": "every_bar"},
+        positionPolicy={
+            "positionVolatilityTolerance": {
+                "metric": "realized_vol_60d",
+                "maxPct": 18.0,
+            }
+        },
+    )
+    events: list[dict[str, object]] = []
+    snapshot = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-03-03T14:30:00Z")],
+            "symbol": ["MSFT"],
+            "market_data__close": [100.0],
+            "market_data__open": [100.0],
+        }
+    )
+
+    targets = _schedule_rebalance_targets(
+        [{"symbol": "MSFT", "selected": True, "target_weight": 1.0}],
+        policy=policy.rebalancePolicy,
+        risk_policy=None,
+        position_policy=policy.positionPolicy,
+        state=PolicyRuntimeState(),
+        positions={},
+        snapshot=snapshot,
+        previous_close_by_symbol={},
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 14, 40, tzinfo=timezone.utc),
+        bar_index=0,
+        policy_event_rows=events,
+    )
+
+    assert targets == {}
+    assert events[0]["reason_code"] == "position_volatility_metric_missing"
+
+
 def test_strategy_risk_policy_applies_nav_stop_and_take_profit_baseline_reset() -> None:
     stop_policy = _policy_config(
         strategyRiskPolicy={
@@ -351,6 +488,93 @@ def test_strategy_risk_policy_applies_nav_stop_and_take_profit_baseline_reset() 
     assert events[0]["reason_code"] == "nav_gain_take_profit"
 
 
+def test_strategy_risk_policy_freezes_buys_on_strategy_volatility_tolerance() -> None:
+    policy = _policy_config(
+        strategyRiskPolicy={
+            "strategyVolatilityTolerance": {
+                "metric": "realized_vol_20d",
+                "maxPct": 20.0,
+            },
+            "reentry": {"cooldownBars": 2},
+        }
+    ).strategyRiskPolicy
+    state = PolicyRuntimeState(strategy_nav_baseline=100000.0, strategy_nav_peak=100000.0)
+    events: list[dict[str, object]] = []
+    timeseries_rows = [
+        {"daily_return": 0.03 if index % 2 == 0 else -0.03}
+        for index in range(20)
+    ]
+
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 15, 10, tzinfo=timezone.utc),
+        bar_index=5,
+        policy_event_rows=events,
+        timeseries_rows=timeseries_rows,
+    )
+
+    assert state.strategy_freeze_buys is True
+    assert state.strategy_cooldown_until_index == 7
+    assert events[0]["reason_code"] == "strategy_volatility_tolerance"
+
+
+def test_strategy_risk_policy_emits_warmup_event_for_strategy_volatility_tolerance() -> None:
+    policy = _policy_config(
+        strategyRiskPolicy={
+            "strategyVolatilityTolerance": {
+                "metric": "realized_vol_20d",
+                "maxPct": 20.0,
+            }
+        }
+    ).strategyRiskPolicy
+    state = PolicyRuntimeState(strategy_nav_baseline=100000.0, strategy_nav_peak=100000.0)
+    events: list[dict[str, object]] = []
+
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=100500.0,
+        current_ts=datetime(2026, 3, 3, 15, 15, tzinfo=timezone.utc),
+        bar_index=5,
+        policy_event_rows=events,
+        timeseries_rows=[{"daily_return": 0.01}] * 10,
+    )
+
+    assert state.strategy_freeze_buys is False
+    assert events[0]["reason_code"] == "strategy_volatility_warmup"
+
+
+def test_strategy_risk_policy_applies_drawdown_block_without_losing_soft_stop_response() -> None:
+    policy = _policy_config(
+        strategyRiskPolicy={
+            "stopLoss": {"thresholdPct": 8.0, "action": "reduce_exposure", "reductionPct": 50.0},
+            "exposureLimits": {"drawdownReducePct": 8.0, "drawdownBlockPct": 10.0},
+            "reentry": {"cooldownBars": 2},
+        }
+    ).strategyRiskPolicy
+    state = PolicyRuntimeState(strategy_nav_baseline=100000.0, strategy_nav_peak=100000.0)
+    events: list[dict[str, object]] = []
+
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=89000.0,
+        current_ts=datetime(2026, 3, 3, 15, 20, tzinfo=timezone.utc),
+        bar_index=5,
+        policy_event_rows=events,
+        timeseries_rows=[],
+    )
+
+    assert state.strategy_exposure_multiplier == 0.5
+    assert state.strategy_freeze_buys is True
+    assert [event["reason_code"] for event in events] == [
+        "nav_drawdown_stop_loss",
+        "nav_drawdown_block",
+    ]
+
+
 def test_validate_backtest_submission_rejects_intraday_coverage_gaps(monkeypatch: pytest.MonkeyPatch) -> None:
     specs = {
         "market_data": universe_service.UniverseTableSpec(
@@ -391,6 +615,52 @@ def test_validate_backtest_submission_rejects_intraday_coverage_gaps(monkeypatch
         )
 
     assert "Intraday feature coverage gap" in str(exc.value)
+
+
+def test_validate_backtest_submission_requires_position_volatility_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    definition = ResolvedBacktestDefinition(
+        **(
+            _sample_definition().__dict__
+            | {
+                "strategy_config": _policy_config(
+                    positionPolicy={
+                        "positionVolatilityTolerance": {
+                            "metric": "realized_vol_20d",
+                            "maxPct": 18.0,
+                        }
+                    }
+                )
+            }
+        )
+    )
+    specs = {
+        "market_data": universe_service.UniverseTableSpec(
+            schema="gold",
+            name="market_data",
+            as_of_column="as_of_ts",
+            as_of_kind="intraday",
+            columns={
+                "open": universe_service.UniverseColumnSpec("open", "double precision", "number", universe_service._NUMBER_OPERATORS),
+                "high": universe_service.UniverseColumnSpec("high", "double precision", "number", universe_service._NUMBER_OPERATORS),
+                "low": universe_service.UniverseColumnSpec("low", "double precision", "number", universe_service._NUMBER_OPERATORS),
+                "close": universe_service.UniverseColumnSpec("close", "double precision", "number", universe_service._NUMBER_OPERATORS),
+                "volume": universe_service.UniverseColumnSpec("volume", "double precision", "number", universe_service._NUMBER_OPERATORS),
+                "return_20d": universe_service.UniverseColumnSpec("return_20d", "double precision", "number", universe_service._NUMBER_OPERATORS),
+            },
+        )
+    }
+    monkeypatch.setattr(universe_service, "_load_gold_table_specs", lambda _dsn: specs)
+
+    with pytest.raises(ValueError) as exc:
+        validate_backtest_submission(
+            "postgresql://test:test@localhost:5432/asset_allocation",
+            definition=definition,
+            start_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+            end_ts=datetime(2026, 3, 3, 14, 35, tzinfo=timezone.utc),
+            bar_size="5m",
+        )
+
+    assert "gold.market_data.vol_20d" in str(exc.value)
 
 
 def test_validate_backtest_submission_rejects_regime_coverage_gaps(monkeypatch: pytest.MonkeyPatch) -> None:

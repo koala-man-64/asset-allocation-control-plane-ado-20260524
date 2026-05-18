@@ -22,6 +22,10 @@ def _balanced_profile() -> dict:
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 20,
+                "positionVolatilityTolerance": {
+                    "metric": "realized_vol_20d",
+                    "maxPct": 18,
+                },
             },
         },
     }
@@ -61,6 +65,7 @@ async def test_get_strategy_risk_profile_detail_returns_config(monkeypatch: pyte
     assert response.status_code == 200
     payload = response.json()
     assert payload["config"]["positionPolicy"]["maxOpenPositions"] == 20
+    assert payload["config"]["positionPolicy"]["positionVolatilityTolerance"]["metric"] == "realized_vol_20d"
     assert payload["isSystem"] is True
 
 
@@ -89,6 +94,10 @@ async def test_save_strategy_risk_profile_returns_version(monkeypatch: pytest.Mo
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 18,
+                "positionVolatilityTolerance": {
+                    "metric": "atr_14d_pct_of_close",
+                    "maxPct": 12,
+                },
             },
         },
     }

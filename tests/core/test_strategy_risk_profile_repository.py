@@ -59,6 +59,10 @@ def test_save_strategy_risk_profile_increments_version(monkeypatch) -> None:
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 20,
+                "positionVolatilityTolerance": {
+                    "metric": "realized_vol_20d",
+                    "maxPct": 18,
+                },
             },
         },
     )
@@ -78,6 +82,10 @@ def test_save_strategy_risk_profile_increments_version(monkeypatch) -> None:
                     "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                     "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                     "maxOpenPositions": 20,
+                    "positionVolatilityTolerance": {
+                        "metric": "realized_vol_20d",
+                        "maxPct": 18,
+                    },
                 },
             }
         ),
@@ -125,6 +133,10 @@ def test_get_strategy_risk_profile_reads_detail(monkeypatch) -> None:
                         "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                         "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                         "maxOpenPositions": 20,
+                        "positionVolatilityTolerance": {
+                            "metric": "realized_vol_20d",
+                            "maxPct": 18,
+                        },
                     },
                 },
                 6,
@@ -149,6 +161,10 @@ def test_get_strategy_risk_profile_reads_detail(monkeypatch) -> None:
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 20,
+                "positionVolatilityTolerance": {
+                    "metric": "realized_vol_20d",
+                    "maxPct": 18,
+                },
             },
         },
         "usageCount": 6,

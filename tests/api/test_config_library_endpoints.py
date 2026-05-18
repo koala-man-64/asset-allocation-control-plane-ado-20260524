@@ -27,6 +27,14 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
                     "policy": {
                         "scope": "strategy",
                         "stopLoss": {"thresholdPct": 8, "action": "reduce_exposure", "reductionPct": 50},
+                        "strategyVolatilityTolerance": {
+                            "metric": "realized_vol_20d",
+                            "maxPct": 16,
+                        },
+                        "exposureLimits": {
+                            "drawdownReducePct": 8,
+                            "drawdownBlockPct": 12,
+                        },
                     }
                 },
             },
@@ -35,6 +43,7 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
     assert response.status_code == 200
     assert captured["family"] == "riskPolicy"
     assert captured["config"]["policy"]["stopLoss"]["thresholdPct"] == 8
+    assert captured["config"]["policy"]["strategyVolatilityTolerance"]["metric"] == "realized_vol_20d"
 
 
 @pytest.mark.asyncio

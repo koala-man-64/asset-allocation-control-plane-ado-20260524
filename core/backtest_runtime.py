@@ -31,6 +31,14 @@ logger = logging.getLogger(__name__)
 
 _PRICE_TABLE = "market_data"
 _PRICE_COLUMNS = {"open", "high", "low", "close", "volume"}
+_REALIZED_VOLATILITY_COLUMNS = {
+    "realized_vol_20d": "vol_20d",
+    "realized_vol_60d": "vol_60d",
+}
+_STRATEGY_VOLATILITY_WINDOWS = {
+    "realized_vol_20d": 20,
+    "realized_vol_60d": 60,
+}
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,7 @@ class PolicyRuntimeState:
     strategy_approval_emitted: bool = False
     strategy_exposure_multiplier: float = 1.0
     strategy_freeze_buys: bool = False
+    strategy_volatility_warmup_emitted: set[str] = field(default_factory=set)
 
 
 def _ensure_utc(value: datetime) -> datetime:
@@ -466,6 +475,19 @@ def _required_columns(definition: ResolvedBacktestDefinition) -> dict[str, set[s
         definition.ranking_schema,
     )
     required.setdefault(_PRICE_TABLE, set()).update(_PRICE_COLUMNS)
+    position_policy = definition.strategy_config.positionPolicy
+    position_volatility_tolerance = (
+        getattr(position_policy, "positionVolatilityTolerance", None)
+        if position_policy is not None
+        else None
+    )
+    if position_volatility_tolerance is not None:
+        metric = str(position_volatility_tolerance.metric)
+        realized_column = _REALIZED_VOLATILITY_COLUMNS.get(metric)
+        if realized_column is not None:
+            required[_PRICE_TABLE].add(realized_column)
+        elif metric == "atr_14d_pct_of_close":
+            required[_PRICE_TABLE].add("atr_14d")
     for rule in definition.strategy_config.exits:
         if rule.atrColumn:
             required[_PRICE_TABLE].add(str(rule.atrColumn))
@@ -485,6 +507,19 @@ def validate_backtest_submission(
     missing_tables = [name for name in required if name not in table_specs]
     if missing_tables:
         raise ValueError(f"Missing required gold tables: {sorted(missing_tables)}")
+    missing_columns: dict[str, list[str]] = {}
+    for table_name, columns in required.items():
+        spec = table_specs[table_name]
+        missing = sorted(column for column in columns if column not in spec.columns)
+        if missing:
+            missing_columns[table_name] = missing
+    if missing_columns:
+        formatted = ", ".join(
+            f"gold.{table_name}.{column_name}"
+            for table_name, columns in sorted(missing_columns.items())
+            for column_name in columns
+        )
+        raise ValueError(f"Missing required gold columns: {formatted}")
 
     price_spec = table_specs[_PRICE_TABLE]
     intraday_tables = sorted(name for name, spec in table_specs.items() if name in required and spec.as_of_kind == "intraday")
@@ -740,6 +775,100 @@ def _current_position_weights(
     }
 
 
+def _position_volatility_observation(
+    row: pd.Series,
+    *,
+    metric: str,
+) -> tuple[float | None, str | None]:
+    column_name = _REALIZED_VOLATILITY_COLUMNS.get(metric)
+    if column_name is not None:
+        observed = _maybe_float(row.get(f"{_PRICE_TABLE}__{column_name}"))
+        if observed is None:
+            return None, column_name
+        return float(observed) * 100.0, None
+    if metric == "atr_14d_pct_of_close":
+        atr = _maybe_float(row.get(f"{_PRICE_TABLE}__atr_14d"))
+        close = _maybe_float(row.get(f"{_PRICE_TABLE}__close"))
+        if atr is None:
+            return None, "atr_14d"
+        if close is None or close <= 0:
+            return None, "close"
+        return float(atr / close) * 100.0, None
+    return None, metric
+
+
+def _apply_position_volatility_targets(
+    target_weights: dict[str, float],
+    *,
+    position_policy: Any,
+    positions: dict[str, PositionState],
+    current_weights: dict[str, float],
+    snapshot: pd.DataFrame,
+    current_ts: datetime,
+    policy_event_rows: list[dict[str, Any]],
+) -> dict[str, float]:
+    tolerance = getattr(position_policy, "positionVolatilityTolerance", None)
+    if tolerance is None:
+        return target_weights
+
+    filtered: dict[str, float] = {}
+    threshold_pct = float(tolerance.maxPct)
+    metric = str(tolerance.metric)
+    for symbol, target_weight in target_weights.items():
+        current_weight = float(current_weights.get(symbol, 0.0))
+        row = _market_row(snapshot, symbol)
+        observed_pct: float | None = None
+        missing_field: str | None = None
+        if row is None:
+            missing_field = "market_data"
+        else:
+            observed_pct, missing_field = _position_volatility_observation(row, metric=metric)
+
+        if missing_field is not None:
+            action = "reduce_only" if current_weight > 0 else "block_new_orders"
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope="position",
+                policy_type="strategy_risk",
+                decision="blocked",
+                reason_code="position_volatility_metric_missing",
+                symbol=symbol,
+                observed_value=observed_pct,
+                threshold_value=threshold_pct,
+                action=action,
+                details={"metric": metric, "missingField": missing_field},
+            )
+            if current_weight > 0:
+                filtered[symbol] = min(target_weight, current_weight)
+            continue
+
+        assert observed_pct is not None
+        if observed_pct >= threshold_pct:
+            capped_weight = min(target_weight, current_weight)
+            decision = "blocked" if target_weight > current_weight + 1e-9 else "applied"
+            action = "reduce_only" if current_weight > 0 else "block_new_orders"
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope="position",
+                policy_type="strategy_risk",
+                decision=decision,
+                reason_code="position_volatility_tolerance",
+                symbol=symbol,
+                observed_value=float(observed_pct),
+                threshold_value=threshold_pct,
+                action=action,
+                details={"metric": metric},
+            )
+            if current_weight > 0:
+                filtered[symbol] = capped_weight
+            continue
+
+        filtered[symbol] = target_weight
+    return filtered
+
+
 def _strategy_risk_active(state: PolicyRuntimeState, *, bar_index: int) -> bool:
     if state.strategy_approval_required:
         return True
@@ -836,6 +965,7 @@ def _schedule_rebalance_targets(
     *,
     policy: Any,
     risk_policy: Any,
+    position_policy: Any | None = None,
     state: PolicyRuntimeState,
     positions: dict[str, PositionState],
     snapshot: pd.DataFrame,
@@ -881,6 +1011,16 @@ def _schedule_rebalance_targets(
         bar_index=bar_index,
         policy_event_rows=policy_event_rows,
     )
+    if position_policy is not None:
+        target_weights = _apply_position_volatility_targets(
+            target_weights,
+            position_policy=position_policy,
+            positions=positions,
+            current_weights=current_weights,
+            snapshot=snapshot,
+            current_ts=current_ts,
+            policy_event_rows=policy_event_rows,
+        )
 
     if risk_policy is not None and bool(risk_policy.enabled) and state.strategy_freeze_buys:
         target_weights = {
@@ -968,6 +1108,7 @@ def _apply_strategy_risk_policy(
     current_ts: datetime,
     bar_index: int,
     policy_event_rows: list[dict[str, Any]],
+    timeseries_rows: list[dict[str, Any]] | None = None,
 ) -> None:
     if policy is None or not bool(policy.enabled) or close_equity <= 0:
         return
@@ -980,9 +1121,13 @@ def _apply_strategy_risk_policy(
     if _strategy_risk_active(state, bar_index=bar_index):
         return
 
-    stop_loss = policy.stopLoss
-    if stop_loss is not None and bool(stop_loss.enabled) and state.strategy_nav_peak > 0:
+    drawdown_pct: float | None = None
+    if state.strategy_nav_peak > 0:
         drawdown_pct = (float(state.strategy_nav_peak) - close_equity) / float(state.strategy_nav_peak) * 100.0
+
+    stop_loss = policy.stopLoss
+    stop_loss_triggered = False
+    if stop_loss is not None and bool(stop_loss.enabled) and drawdown_pct is not None:
         if drawdown_pct >= float(stop_loss.thresholdPct):
             if stop_loss.action == "liquidate":
                 state.strategy_exposure_multiplier = 0.0
@@ -1009,7 +1154,87 @@ def _apply_strategy_risk_policy(
                 action=str(stop_loss.action),
                 details={"cooldownBars": int(policy.reentry.cooldownBars or 0)},
             )
-            return
+            stop_loss_triggered = True
+
+    exposure_limits = policy.exposureLimits
+    if (
+        exposure_limits is not None
+        and exposure_limits.drawdownBlockPct is not None
+        and drawdown_pct is not None
+        and drawdown_pct >= float(exposure_limits.drawdownBlockPct)
+    ):
+        state.strategy_freeze_buys = True
+        state.strategy_cooldown_until_index = bar_index + int(policy.reentry.cooldownBars or 0)
+        state.strategy_approval_required = bool(policy.reentry.requireApproval)
+        state.strategy_approval_emitted = False
+        state.strategy_nav_baseline = close_equity
+        state.strategy_nav_peak = close_equity
+        _record_policy_event(
+            policy_event_rows,
+            ts=current_ts,
+            scope=str(policy.scope),
+            policy_type="strategy_risk",
+            decision="applied",
+            reason_code="nav_drawdown_block",
+            observed_value=float(drawdown_pct),
+            threshold_value=float(exposure_limits.drawdownBlockPct),
+            action="freeze_buys",
+            details={"cooldownBars": int(policy.reentry.cooldownBars or 0)},
+        )
+        return
+    if stop_loss_triggered:
+        return
+
+    strategy_volatility = policy.strategyVolatilityTolerance
+    if strategy_volatility is not None:
+        metric = str(strategy_volatility.metric)
+        window_bars = _STRATEGY_VOLATILITY_WINDOWS.get(metric)
+        if window_bars is not None:
+            history = timeseries_rows or []
+            warmup_key = f"{metric}:{window_bars}"
+            if len(history) < window_bars:
+                if warmup_key not in state.strategy_volatility_warmup_emitted:
+                    _record_policy_event(
+                        policy_event_rows,
+                        ts=current_ts,
+                        scope=str(policy.scope),
+                        policy_type="strategy_risk",
+                        decision="skipped",
+                        reason_code="strategy_volatility_warmup",
+                        threshold_value=float(strategy_volatility.maxPct),
+                        action="none",
+                        details={
+                            "metric": metric,
+                            "requiredBars": int(window_bars),
+                            "availableBars": int(len(history)),
+                        },
+                    )
+                    state.strategy_volatility_warmup_emitted.add(warmup_key)
+            else:
+                window_history = history[-window_bars:]
+                returns = np.asarray(
+                    [float(row.get("daily_return") or 0.0) for row in window_history],
+                    dtype=float,
+                )
+                observed_volatility_pct = float(returns.std(ddof=0) * math.sqrt(252.0) * 100.0)
+                if observed_volatility_pct >= float(strategy_volatility.maxPct):
+                    state.strategy_freeze_buys = True
+                    state.strategy_cooldown_until_index = bar_index + int(policy.reentry.cooldownBars or 0)
+                    state.strategy_approval_required = bool(policy.reentry.requireApproval)
+                    state.strategy_approval_emitted = False
+                    _record_policy_event(
+                        policy_event_rows,
+                        ts=current_ts,
+                        scope=str(policy.scope),
+                        policy_type="strategy_risk",
+                        decision="applied",
+                        reason_code="strategy_volatility_tolerance",
+                        observed_value=observed_volatility_pct,
+                        threshold_value=float(strategy_volatility.maxPct),
+                        action="freeze_buys",
+                        details={"metric": metric, "windowBars": int(window_bars)},
+                    )
+                    return
 
     take_profit = policy.takeProfit
     if take_profit is not None and bool(take_profit.enabled) and state.strategy_nav_baseline > 0:
@@ -1318,6 +1543,77 @@ def _decision_payload(decision: Any) -> dict[str, Any]:
     if isinstance(decision, dict):
         return dict(decision)
     return {}
+
+
+def _regime_activation_multiplier(
+    policy: Any,
+    regime_row: dict[str, Any] | None,
+    *,
+    current_ts: datetime,
+    policy_event_rows: list[dict[str, Any]],
+) -> float:
+    if policy is None or str(getattr(policy, "mode", "")).strip() != "activation_gate":
+        return 1.0
+
+    activation = getattr(policy, "activation", None)
+    if activation is None:
+        return 1.0
+
+    inactive_action = str(getattr(activation, "inactiveAction", "target_zero") or "target_zero")
+    if not regime_row:
+        _record_policy_event(
+            policy_event_rows,
+            ts=current_ts,
+            scope="strategy",
+            policy_type="regime",
+            decision="blocked",
+            reason_code="missing_regime_snapshot",
+            action=inactive_action,
+        )
+        raise ValueError("gold-regime output is missing or incomplete for activation-gated strategy backtests.")
+
+    active_regimes = {
+        str(value)
+        for value in (
+            regime_row.get("active_regimes")
+            or regime_row.get("activeRegimes")
+            or []
+        )
+        if str(value or "").strip()
+    }
+    halt_flag = bool(regime_row.get("halt_flag") or regime_row.get("haltFlag"))
+    allowed_regimes = {str(value) for value in getattr(activation, "allowedRegimes", []) or []}
+    blocked_regimes = {str(value) for value in getattr(activation, "blockedRegimes", []) or []}
+
+    reason_code = "allowed_regime"
+    decision = "allowed"
+    multiplier = 1.0
+    action = "none"
+    if bool(getattr(activation, "honorModelHalt", False)) and halt_flag:
+        reason_code = "model_halt"
+    elif not active_regimes:
+        reason_code = "missing_active_regimes"
+    elif bool(getattr(activation, "blockWhenUnclassified", False)) and "unclassified" in active_regimes:
+        reason_code = "unclassified"
+    elif blocked_regimes.intersection(active_regimes):
+        reason_code = "blocked_regime"
+    elif allowed_regimes and not allowed_regimes.intersection(active_regimes):
+        reason_code = "not_allowed_regime"
+    if reason_code != "allowed_regime":
+        decision = "blocked"
+        multiplier = 0.0
+        action = inactive_action
+
+    _record_policy_event(
+        policy_event_rows,
+        ts=current_ts,
+        scope="strategy",
+        policy_type="regime",
+        decision=decision,
+        reason_code=reason_code,
+        action=action,
+    )
+    return multiplier
 
 def _gate_decision(
     gate: Any,
@@ -1666,6 +1962,7 @@ def execute_backtest_run(
                             initial_ranking_records,
                             policy=rebalance_policy,
                             risk_policy=active_risk_policy,
+                            position_policy=definition.strategy_config.positionPolicy,
                             state=policy_state,
                             positions=positions,
                             snapshot=snapshot,
@@ -1876,6 +2173,7 @@ def execute_backtest_run(
                     current_ts=current_ts,
                     bar_index=bar_index,
                     policy_event_rows=policy_event_rows,
+                    timeseries_rows=timeseries_rows,
                 )
 
             if index < len(session_schedule) - 1:
@@ -1900,6 +2198,7 @@ def execute_backtest_run(
                             ranking_records,
                             policy=rebalance_policy,
                             risk_policy=active_risk_policy,
+                            position_policy=definition.strategy_config.positionPolicy,
                             state=policy_state,
                             positions=positions,
                             snapshot=snapshot,

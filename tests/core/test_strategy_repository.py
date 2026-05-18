@@ -277,6 +277,14 @@ def test_save_strategy_round_trips_structured_policy_fields(monkeypatch) -> None
                     "action": "reduce_exposure",
                     "reductionPct": 50.0,
                 },
+                "strategyVolatilityTolerance": {
+                    "metric": "realized_vol_20d",
+                    "maxPct": 16.0,
+                },
+                "exposureLimits": {
+                    "drawdownReducePct": 8.0,
+                    "drawdownBlockPct": 12.0,
+                },
                 "reentry": {"cooldownBars": 3, "requireApproval": True},
             },
         },
@@ -290,6 +298,7 @@ def test_save_strategy_round_trips_structured_policy_fields(monkeypatch) -> None
     assert persisted["rebalancePolicy"]["frequency"] == "every_bar"
     assert persisted["rebalancePolicy"]["driftThresholdPct"] == 2.0
     assert persisted["strategyRiskPolicy"]["stopLoss"]["thresholdPct"] == 8.0
+    assert persisted["strategyRiskPolicy"]["strategyVolatilityTolerance"]["metric"] == "realized_vol_20d"
     assert persisted["strategyRiskPolicy"]["reentry"]["requireApproval"] is True
 
 
@@ -307,6 +316,14 @@ def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> N
                     "policy": {
                         "scope": "strategy",
                         "stopLoss": {"thresholdPct": 8, "action": "reduce_exposure", "reductionPct": 50},
+                        "strategyVolatilityTolerance": {
+                            "metric": "realized_vol_60d",
+                            "maxPct": 14,
+                        },
+                        "exposureLimits": {
+                            "drawdownReducePct": 8,
+                            "drawdownBlockPct": 12,
+                        },
                     }
                 },
             ),
@@ -353,6 +370,7 @@ def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> N
     assert "regimePolicy" not in persisted
     assert persisted["riskPolicyVersion"] == 4
     assert persisted["strategyRiskPolicy"]["stopLoss"]["thresholdPct"] == 8
+    assert persisted["strategyRiskPolicy"]["strategyVolatilityTolerance"]["metric"] == "realized_vol_60d"
     assert persisted["exitRuleSetVersion"] == 6
     assert persisted["intrabarConflictPolicy"] == "priority_order"
     assert persisted["exits"][0]["id"] == "stop-8"
@@ -378,6 +396,10 @@ def test_save_strategy_resolves_component_refs_and_dual_writes_legacy_fields(mon
                     "policy": {
                         "scope": "strategy",
                         "stopLoss": {"thresholdPct": 8, "action": "reduce_exposure", "reductionPct": 50},
+                        "strategyVolatilityTolerance": {
+                            "metric": "realized_vol_20d",
+                            "maxPct": 16,
+                        },
                     }
                 },
             ),
@@ -428,6 +450,7 @@ def test_save_strategy_resolves_component_refs_and_dual_writes_legacy_fields(mon
     assert persisted["regimeSource"] == {"modelName": "default-regime", "modelVersion": 3}
     assert "regimePolicyConfigName" not in persisted
     assert persisted["riskPolicyName"] == "balanced-risk"
+    assert persisted["strategyRiskPolicy"]["strategyVolatilityTolerance"]["maxPct"] == 16
     assert persisted["exitRuleSetName"] == "rank-decay"
     assert persisted["rebalancePolicy"]["cadence"] == "monthly"
     assert persisted["exits"][0]["type"] == "rank_decay"
@@ -459,6 +482,10 @@ def test_save_strategy_pins_risk_profile_revision(monkeypatch) -> None:
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 20,
+                "positionVolatilityTolerance": {
+                    "metric": "realized_vol_20d",
+                    "maxPct": 18,
+                },
             },
         },
         strategy_type="configured",
@@ -482,7 +509,19 @@ def test_get_strategy_revision_reads_risk_profile_pins(monkeypatch) -> None:
             "momentum",
             7,
             "Monthly momentum",
-            {"rebalance": "monthly", "riskProfileName": "balanced"},
+            {
+                "rebalance": "monthly",
+                "riskProfileName": "balanced",
+                "positionPolicy": {
+                    "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
+                    "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
+                    "maxOpenPositions": 20,
+                    "positionVolatilityTolerance": {
+                        "metric": "realized_vol_20d",
+                        "maxPct": 18,
+                    },
+                },
+            },
             "quality-ranking",
             4,
             "large-cap-quality",
@@ -516,3 +555,4 @@ def test_get_strategy_revision_reads_risk_profile_pins(monkeypatch) -> None:
     assert result["risk_profile_name"] == "balanced"
     assert result["risk_profile_version"] == 3
     assert result["config"]["riskProfileName"] == "balanced"
+    assert result["config"]["positionPolicy"]["positionVolatilityTolerance"]["maxPct"] == 18

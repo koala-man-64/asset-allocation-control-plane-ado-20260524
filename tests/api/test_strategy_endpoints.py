@@ -116,6 +116,10 @@ async def test_save_strategy_injects_risk_profile_snapshot(monkeypatch: pytest.M
                     "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                     "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                     "maxOpenPositions": 20,
+                    "positionVolatilityTolerance": {
+                        "metric": "realized_vol_20d",
+                        "maxPct": 18,
+                    },
                 },
             },
             "usageCount": 4,
@@ -149,6 +153,7 @@ async def test_save_strategy_injects_risk_profile_snapshot(monkeypatch: pytest.M
     assert isinstance(saved_config, dict)
     assert saved_config["riskProfileName"] == "balanced"
     assert saved_config["positionPolicy"]["maxOpenPositions"] == 20
+    assert saved_config["positionPolicy"]["positionVolatilityTolerance"]["maxPct"] == 18
 
 
 @pytest.mark.asyncio

@@ -20473,53 +20473,22 @@
       "RegimeGate": {
         "additionalProperties": false,
         "properties": {
-          "activeInRegimes": {
-            "anyOf": [
-              {
-                "items": {
-                  "enum": [
-                    "trending_up",
-                    "trending_down",
-                    "mean_reverting",
-                    "low_volatility",
-                    "high_volatility",
-                    "liquidity_stress",
-                    "macro_alignment",
-                    "unclassified"
-                  ],
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Activeinregimes"
-          },
-          "inactiveInRegimes": {
-            "anyOf": [
-              {
-                "items": {
-                  "enum": [
-                    "trending_up",
-                    "trending_down",
-                    "mean_reverting",
-                    "low_volatility",
-                    "high_volatility",
-                    "liquidity_stress",
-                    "macro_alignment",
-                    "unclassified"
-                  ],
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Inactiveinregimes"
+          "blockedRegimes": {
+            "items": {
+              "enum": [
+                "trending_up",
+                "trending_down",
+                "mean_reverting",
+                "low_volatility",
+                "high_volatility",
+                "liquidity_stress",
+                "macro_alignment",
+                "unclassified"
+              ],
+              "type": "string"
+            },
+            "title": "Blockedregimes",
+            "type": "array"
           }
         },
         "title": "RegimeGate",
@@ -23513,6 +23482,16 @@
               }
             ]
           },
+          "positionVolatilityTolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolatilityTolerance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requireOrderConfirmation": {
             "default": false,
             "title": "Requireorderconfirmation",
@@ -24265,6 +24244,16 @@
               }
             ]
           },
+          "strategyVolatilityTolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolatilityTolerance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "takeProfit": {
             "anyOf": [
               {
@@ -24383,6 +24372,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StrategyRiskStopLossPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategyVolatilityTolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolatilityTolerance"
               },
               {
                 "type": "null"
@@ -32852,6 +32851,31 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VolatilityTolerance": {
+        "additionalProperties": false,
+        "properties": {
+          "maxPct": {
+            "exclusiveMinimum": 0.0,
+            "title": "Maxpct",
+            "type": "number"
+          },
+          "metric": {
+            "enum": [
+              "realized_vol_20d",
+              "realized_vol_60d",
+              "atr_14d_pct_of_close"
+            ],
+            "title": "Metric",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric",
+          "maxPct"
+        ],
+        "title": "VolatilityTolerance",
         "type": "object"
       },
       "api__endpoints__rankings__RankingPreviewResponse": {
