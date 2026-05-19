@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from typing import Any, List
+from typing import Any, List, Literal
 
+from asset_allocation_contracts.regime import RegimeGate
 from asset_allocation_contracts.strategy import (
     RankingSchemaDraftGenerationRequest,
     RankingSchemaDraftGenerationResponse,
@@ -50,16 +51,42 @@ class RankingSchemaSummaryResponse(BaseModel):
     name: str
     description: str = ""
     version: int = 1
-    updated_at: datetime | None = None
+    archived: bool = False
+    usageCount: int = 0
+    status: Literal["draft", "active", "deprecated"] = "active"
+    intendedUse: Literal["research", "validation", "production_candidate"] = "research"
+    thesis: str = ""
+    whatToMonitor: list[str] = Field(default_factory=list)
+    updatedAt: datetime | None = None
+    regimeGate: RegimeGate | None = None
 
 
-class RankingSchemaDetailResponse(RankingSchemaSummaryResponse):
+class RankingSchemaRevisionResponse(BaseModel):
+    name: str
+    version: int = 1
+    description: str = ""
     config: RankingSchemaConfig
+    status: Literal["draft", "active", "deprecated"] = "active"
+    intendedUse: Literal["research", "validation", "production_candidate"] = "research"
+    thesis: str = ""
+    whatToMonitor: list[str] = Field(default_factory=list)
+    configHash: str | None = None
+    createdAt: datetime | None = None
+
+
+class RankingSchemaDetailResponse(BaseModel):
+    rankingSchema: RankingSchemaSummaryResponse
+    activeRevision: RankingSchemaRevisionResponse | None = None
+    revisions: list[RankingSchemaRevisionResponse] = Field(default_factory=list)
 
 
 class RankingSchemaUpsertRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     description: str = ""
+    status: Literal["draft", "active", "deprecated"] = "active"
+    intendedUse: Literal["research", "validation", "production_candidate"] = "research"
+    thesis: str = ""
+    whatToMonitor: list[str] = Field(default_factory=list)
     config: RankingSchemaConfig
 
 
@@ -116,19 +143,67 @@ def _require_postgres_dsn(request: Request) -> str:
 
 def _build_detail_response(schema: dict[str, Any]) -> RankingSchemaDetailResponse:
     return RankingSchemaDetailResponse(
+        rankingSchema=_build_summary_response(schema),
+        activeRevision=None,
+        revisions=[],
+    )
+
+
+def _build_summary_response(schema: dict[str, Any]) -> RankingSchemaSummaryResponse:
+    config = schema.get("config") or {}
+    regime_gate = config.get("regimeGate")
+    return RankingSchemaSummaryResponse(
         name=str(schema.get("name") or ""),
         description=str(schema.get("description") or ""),
         version=int(schema.get("version") or 1),
-        updated_at=schema.get("updated_at"),
+        archived=bool(schema.get("archived") or False),
+        usageCount=int(schema.get("usageCount") or 0),
+        status=str(schema.get("status") or "active"),
+        intendedUse=str(schema.get("intendedUse") or "research"),
+        thesis=str(schema.get("thesis") or ""),
+        whatToMonitor=[
+            str(item).strip() for item in (schema.get("whatToMonitor") or []) if str(item).strip()
+        ],
+        updatedAt=schema.get("updatedAt") or schema.get("updated_at"),
+        regimeGate=RegimeGate.model_validate(regime_gate) if regime_gate is not None else None,
+    )
+
+
+def _build_revision_response(schema: dict[str, Any]) -> RankingSchemaRevisionResponse:
+    return RankingSchemaRevisionResponse(
+        name=str(schema.get("name") or ""),
+        version=int(schema.get("version") or 1),
+        description=str(schema.get("description") or ""),
         config=RankingSchemaConfig.model_validate(schema.get("config") or {}),
+        status=str(schema.get("status") or "active"),
+        intendedUse=str(schema.get("intendedUse") or "research"),
+        thesis=str(schema.get("thesis") or ""),
+        whatToMonitor=[
+            str(item).strip() for item in (schema.get("whatToMonitor") or []) if str(item).strip()
+        ],
+        configHash=schema.get("configHash") or schema.get("config_hash"),
+        createdAt=schema.get("publishedAt") or schema.get("published_at") or schema.get("createdAt") or schema.get("created_at"),
+    )
+
+
+def _build_library_detail_response(repo: RankingRepository, name: str) -> RankingSchemaDetailResponse:
+    schema = repo.get_ranking_schema(name)
+    if not schema:
+        raise HTTPException(status_code=404, detail=f"Ranking schema '{name}' not found")
+    active_revision = repo.get_ranking_schema_revision(name)
+    revisions = repo.list_ranking_schema_revisions(name)
+    return RankingSchemaDetailResponse(
+        rankingSchema=_build_summary_response(schema),
+        activeRevision=_build_revision_response(active_revision) if active_revision else None,
+        revisions=[_build_revision_response(revision) for revision in revisions],
     )
 
 
 @router.get("/", response_model=List[RankingSchemaSummaryResponse])
-async def list_ranking_schemas(request: Request) -> List[dict[str, Any]]:
+async def list_ranking_schemas(request: Request) -> List[RankingSchemaSummaryResponse]:
     validate_auth(request)
     repo = RankingRepository(_require_postgres_dsn(request))
-    return repo.list_ranking_schemas()
+    return [_build_summary_response(item) for item in repo.list_ranking_schemas()]
 
 
 @router.get("/catalog", response_model=RankingCatalogResponse)
@@ -207,20 +282,17 @@ def _universe_exists(universes: list[dict[str, Any]], name: str) -> bool:
 async def get_ranking_schema_detail(name: str, request: Request) -> RankingSchemaDetailResponse:
     validate_auth(request)
     repo = RankingRepository(_require_postgres_dsn(request))
-    schema = repo.get_ranking_schema(name)
-    if not schema:
-        raise HTTPException(status_code=404, detail=f"Ranking schema '{name}' not found")
-    return _build_detail_response(schema)
+    return _build_library_detail_response(repo, name)
 
 
-@router.get("/{name}/revisions/{version}", response_model=RankingSchemaDetailResponse)
-async def get_ranking_schema_revision(name: str, version: int, request: Request) -> RankingSchemaDetailResponse:
+@router.get("/{name}/revisions/{version}", response_model=RankingSchemaRevisionResponse)
+async def get_ranking_schema_revision(name: str, version: int, request: Request) -> RankingSchemaRevisionResponse:
     validate_auth(request)
     repo = RankingRepository(_require_postgres_dsn(request))
     schema = repo.get_ranking_schema_revision(name, version=version)
     if not schema:
         raise HTTPException(status_code=404, detail=f"Ranking schema '{name}' version {version} not found")
-    return _build_detail_response(schema)
+    return _build_revision_response(schema)
 
 
 @router.post("/")
@@ -240,6 +312,10 @@ async def save_ranking_schema(payload: RankingSchemaUpsertRequest, request: Requ
         saved = repo.save_ranking_schema(
             name=payload.name,
             description=payload.description,
+            status=payload.status,
+            intended_use=payload.intendedUse,
+            thesis=payload.thesis,
+            what_to_monitor=payload.whatToMonitor,
             config=payload.config.model_dump(exclude_none=True),
         )
         return {
@@ -257,10 +333,10 @@ async def delete_ranking_schema(name: str, request: Request) -> dict[str, str]:
     validate_auth(request)
     repo = RankingRepository(_require_postgres_dsn(request))
     try:
-        deleted = repo.delete_ranking_schema(name)
-        if not deleted:
+        archived = repo.archive_ranking_schema(name)
+        if not archived:
             raise HTTPException(status_code=404, detail=f"Ranking schema '{name}' not found")
-        return {"status": "success", "message": f"Ranking schema '{name}' deleted successfully"}
+        return {"status": "success", "message": f"Ranking schema '{name}' archived successfully"}
     except HTTPException:
         raise
     except Exception as exc:

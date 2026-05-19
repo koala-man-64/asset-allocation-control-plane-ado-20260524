@@ -89,6 +89,32 @@ def _generated_ranking_response(*, universe: str = "us-large-liquid", column: st
     )
 
 
+def _valid_ranking_config() -> dict:
+    return {
+        "universeConfigName": "us-large-liquid",
+        "groups": [
+            {
+                "name": "quality",
+                "weight": 1,
+                "factors": [
+                    {
+                        "name": "f1",
+                        "table": "market_data",
+                        "column": "return_20d",
+                        "weight": 1,
+                        "direction": "desc",
+                        "missingValuePolicy": "exclude",
+                        "transforms": [],
+                    }
+                ],
+                "transforms": [],
+            }
+        ],
+        "overallTransforms": [],
+        "regimeGate": {"blockedRegimes": ["high_volatility"]},
+    }
+
+
 class _FakeRankingDraftGateway:
     def __init__(self, output: str = "", ready_error: AiRelayGatewayError | None = None):
         self.output = output
@@ -132,15 +158,110 @@ async def test_list_ranking_schemas_returns_repo_rows(monkeypatch: pytest.Monkey
     monkeypatch.setattr(
         RankingRepository,
         "list_ranking_schemas",
-        lambda self: [{"name": "quality", "description": "desc", "version": 1, "updated_at": "2026-03-08T00:00:00Z"}],
+        lambda self: [
+            {
+                "name": "quality",
+                "description": "desc",
+                "version": 1,
+                "archived": False,
+                "usageCount": 2,
+                "status": "active",
+                "intendedUse": "validation",
+                "thesis": "Composite quality factor basket.",
+                "whatToMonitor": ["coverage"],
+                "updatedAt": "2026-03-08T00:00:00Z",
+                "config": {"groups": [], "regimeGate": {"blockedRegimes": ["high_volatility"]}},
+            }
+        ],
     )
 
     app = create_app()
     async with get_test_client(app) as client:
-      response = await client.get("/api/rankings/")
+        response = await client.get("/api/rankings/")
 
     assert response.status_code == 200
-    assert response.json()[0]["name"] == "quality"
+    assert response.json() == [
+        {
+            "name": "quality",
+            "description": "desc",
+            "version": 1,
+            "archived": False,
+            "usageCount": 2,
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Composite quality factor basket.",
+            "whatToMonitor": ["coverage"],
+            "updatedAt": "2026-03-08T00:00:00Z",
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_ranking_schema_detail_returns_library_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        RankingRepository,
+        "get_ranking_schema",
+        lambda self, name: {
+            "name": name,
+            "description": "Composite quality factor basket.",
+            "version": 3,
+            "archived": False,
+            "usageCount": 4,
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Favor persistent quality and trend.",
+            "whatToMonitor": ["coverage"],
+            "updatedAt": "2026-03-08T00:00:00Z",
+            "config": _valid_ranking_config(),
+        },
+    )
+    monkeypatch.setattr(
+        RankingRepository,
+        "get_ranking_schema_revision",
+        lambda self, name, version=None: {
+            "name": name,
+            "version": 3,
+            "description": "Composite quality factor basket.",
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Favor persistent quality and trend.",
+            "whatToMonitor": ["coverage"],
+            "configHash": "abc123",
+            "createdAt": "2026-03-08T00:00:00Z",
+            "config": _valid_ranking_config(),
+        },
+    )
+    monkeypatch.setattr(
+        RankingRepository,
+        "list_ranking_schema_revisions",
+        lambda self, name: [
+            {
+                "name": name,
+                "version": 3,
+                "description": "Composite quality factor basket.",
+                "status": "active",
+                "intendedUse": "validation",
+                "thesis": "Favor persistent quality and trend.",
+                "whatToMonitor": ["coverage"],
+                "configHash": "abc123",
+                "createdAt": "2026-03-08T00:00:00Z",
+                "config": _valid_ranking_config(),
+            }
+        ],
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/rankings/quality/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["rankingSchema"]["usageCount"] == 4
+    assert body["rankingSchema"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert body["activeRevision"]["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert body["revisions"][0]["configHash"] == "abc123"
 
 
 @pytest.mark.asyncio
@@ -437,6 +558,67 @@ async def test_save_ranking_schema_rejects_unknown_universe_reference(monkeypatc
 
     assert response.status_code == 400
     assert "Universe config 'missing-universe' not found." in response.text
+
+
+@pytest.mark.asyncio
+async def test_save_ranking_schema_persists_metadata_and_regime_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {"name": name, "version": 1},
+    )
+    captured: dict[str, object] = {}
+
+    def fake_save(self, **kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        return {"name": kwargs["name"], "version": 2}
+
+    monkeypatch.setattr(RankingRepository, "save_ranking_schema", fake_save)
+
+    payload = {
+        "name": "quality",
+        "description": "Quality composite",
+        "status": "draft",
+        "intendedUse": "validation",
+        "thesis": "Favor quality with controlled turnover.",
+        "whatToMonitor": ["coverage", "turnover"],
+        "config": {
+            "universeConfigName": "us-large-liquid",
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+            "groups": [
+                {
+                    "name": "quality",
+                    "weight": 1,
+                    "factors": [
+                        {
+                            "name": "f1",
+                            "table": "market_data",
+                            "column": "return_20d",
+                            "weight": 1,
+                            "direction": "desc",
+                            "missingValuePolicy": "exclude",
+                            "transforms": [],
+                        }
+                    ],
+                    "transforms": [],
+                }
+            ],
+            "overallTransforms": [],
+        },
+    }
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/rankings/", json=payload)
+
+    assert response.status_code == 200
+    assert response.json()["version"] == 2
+    assert captured["status"] == "draft"
+    assert captured["intended_use"] == "validation"
+    assert captured["thesis"] == "Favor quality with controlled turnover."
+    assert captured["what_to_monitor"] == ["coverage", "turnover"]
+    assert captured["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
 
 
 @pytest.mark.asyncio

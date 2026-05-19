@@ -12,7 +12,7 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
     captured: dict[str, object] = {}
 
     def fake_save(self, family_key, *, name, config, description="", **metadata):  # type: ignore[no-untyped-def]
-        captured.update({"family": family_key, "name": name, "config": config, "description": description})
+        captured.update({"family": family_key, "name": name, "config": config, "description": description, "metadata": metadata})
         return {"name": name, "version": 1, "description": description, "config": config}
 
     monkeypatch.setattr(ConfigLibraryRepository, "save_config", fake_save)
@@ -23,7 +23,12 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
             "/api/risk-policies/",
             json={
                 "name": "balanced-risk",
+                "status": "draft",
+                "intendedUse": "validation",
+                "thesis": "Scale risk down when volatility is elevated.",
+                "whatToMonitor": ["portfolio drawdown"],
                 "config": {
+                    "regimeGate": {"blockedRegimes": ["high_volatility"]},
                     "policy": {
                         "scope": "strategy",
                         "stopLoss": {"thresholdPct": 8, "action": "reduce_exposure", "reductionPct": 50},
@@ -42,7 +47,11 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
 
     assert response.status_code == 200
     assert captured["family"] == "riskPolicy"
+    assert captured["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
     assert captured["config"]["policy"]["stopLoss"]["thresholdPct"] == 8
+    assert captured["metadata"]["status"] == "draft"
+    assert captured["metadata"]["intended_use"] == "validation"
+    assert captured["metadata"]["what_to_monitor"] == ["portfolio drawdown"]
     assert captured["config"]["policy"]["strategyVolatilityTolerance"]["metric"] == "realized_vol_20d"
 
 
@@ -65,7 +74,9 @@ async def test_save_rebalance_policy_persists_reusable_policy(monkeypatch: pytes
                 "name": "monthly_last_trading_day",
                 "status": "active",
                 "intendedUse": "validation",
+                "thesis": "Keep drift bounded without trading through high-vol shocks.",
                 "config": {
+                    "regimeGate": {"blockedRegimes": ["high_volatility"]},
                     "cadence": "monthly",
                     "dayRule": "last_trading_day",
                     "anchor": "close",
@@ -79,7 +90,9 @@ async def test_save_rebalance_policy_persists_reusable_policy(monkeypatch: pytes
     assert response.status_code == 200
     assert captured["family"] == "rebalancePolicy"
     assert captured["config"]["cadence"] == "monthly"
+    assert captured["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
     assert captured["metadata"]["intended_use"] == "validation"
+    assert captured["metadata"]["thesis"] == "Keep drift bounded without trading through high-vol shocks."
 
 
 @pytest.mark.asyncio
@@ -124,18 +137,7 @@ async def test_list_exit_rule_sets_returns_rule_sets(monkeypatch: pytest.MonkeyP
                 "thesis": "Exit losers quickly and let winners run.",
                 "whatToMonitor": ["stop hit rate"],
                 "updatedAt": "2026-05-05T12:00:00Z",
-                "config": {
-                    "intrabarConflictPolicy": "stop_first",
-                    "exits": [
-                        {
-                            "id": "stop",
-                            "type": "stop_loss_fixed",
-                            "description": "Limit single-name downside when price breaches the fixed stop.",
-                            "visualKey": "stop_loss_fixed",
-                            "value": 0.08,
-                        },
-                    ],
-                },
+                "config": {"regimeGate": {"blockedRegimes": ["high_volatility"]}, "exits": [{"id": "stop"}]},
             }
         ]
 
@@ -158,18 +160,8 @@ async def test_list_exit_rule_sets_returns_rule_sets(monkeypatch: pytest.MonkeyP
             "thesis": "Exit losers quickly and let winners run.",
             "whatToMonitor": ["stop hit rate"],
             "updatedAt": "2026-05-05T12:00:00Z",
-            "config": {
-                "intrabarConflictPolicy": "stop_first",
-                "exits": [
-                    {
-                        "id": "stop",
-                        "type": "stop_loss_fixed",
-                        "description": "Limit single-name downside when price breaches the fixed stop.",
-                        "visualKey": "stop_loss_fixed",
-                        "value": 0.08,
-                    },
-                ],
-            },
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+            "ruleCount": 1,
         }
     ]
 
@@ -250,7 +242,12 @@ async def test_get_exit_rule_set_detail_returns_display_metadata(monkeypatch: py
         "name": "standard-exits",
         "version": 4,
         "description": "Reusable default exits",
+        "status": "active",
+        "intendedUse": "validation",
+        "thesis": "Exit losers quickly and let winners run.",
+        "whatToMonitor": ["stop hit rate"],
         "config": {
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
             "intrabarConflictPolicy": "priority_order",
             "exits": [
                 {
@@ -273,7 +270,11 @@ async def test_get_exit_rule_set_detail_returns_display_metadata(monkeypatch: py
             "version": 4,
             "archived": False,
             "usageCount": 2,
-            "ruleCount": 1,
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Exit losers quickly and let winners run.",
+            "whatToMonitor": ["stop hit rate"],
+            "updatedAt": "2026-05-05T12:00:00Z",
             "config": revision["config"],
         },
     )
@@ -286,10 +287,10 @@ async def test_get_exit_rule_set_detail_returns_display_metadata(monkeypatch: py
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ruleSet"]["config"]["exits"][0]["description"] == (
-        "Release stale capital after the configured holding window."
-    )
+    assert body["ruleSet"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert body["ruleSet"]["ruleCount"] == 1
     assert body["activeRevision"]["config"]["exits"][0]["visualKey"] == "time_stop"
+    assert body["activeRevision"]["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
 
 
 @pytest.mark.asyncio

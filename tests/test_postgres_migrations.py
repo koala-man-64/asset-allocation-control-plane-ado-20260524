@@ -384,6 +384,29 @@ def test_gold_market_runner_discovery_migration_adds_columns_and_refreshes_view(
     assert "SELECT * FROM gold.market_data;" in text
 
 
+def test_ranking_schema_library_metadata_migration_is_idempotent() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0060_ranking_schema_library_metadata.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "ALTER TABLE IF EXISTS core.ranking_schemas" in text
+    assert "ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE" in text
+    assert "ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'" in text
+    assert "ADD COLUMN IF NOT EXISTS intended_use TEXT NOT NULL DEFAULT 'research'" in text
+    assert "ADD COLUMN IF NOT EXISTS thesis TEXT NOT NULL DEFAULT ''" in text
+    assert "ADD COLUMN IF NOT EXISTS what_to_monitor JSONB NOT NULL DEFAULT '[]'::jsonb" in text
+    assert "ALTER TABLE IF EXISTS core.ranking_schema_revisions" in text
+    assert "UPDATE core.ranking_schema_revisions" in text
+    assert "WHERE status = 'published';" in text
+
+
 def test_backtest_request_fingerprint_migration_adds_lookup_columns_and_indexes() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0038_backtest_request_fingerprints.sql"

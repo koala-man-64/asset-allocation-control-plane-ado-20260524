@@ -19515,39 +19515,29 @@
       },
       "RankingSchemaDetailResponse": {
         "properties": {
-          "config": {
-            "$ref": "#/components/schemas/RankingSchemaConfig-Output"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "updated_at": {
+          "activeRevision": {
             "anyOf": [
               {
-                "format": "date-time",
-                "type": "string"
+                "$ref": "#/components/schemas/RankingSchemaRevisionResponse"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Updated At"
+            ]
           },
-          "version": {
-            "default": 1,
-            "title": "Version",
-            "type": "integer"
+          "rankingSchema": {
+            "$ref": "#/components/schemas/RankingSchemaSummaryResponse"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RankingSchemaRevisionResponse"
+            },
+            "title": "Revisions",
+            "type": "array"
           }
         },
         "required": [
-          "name",
-          "config"
+          "rankingSchema"
         ],
         "title": "RankingSchemaDetailResponse",
         "type": "object"
@@ -19730,18 +19720,23 @@
         "title": "RankingSchemaPreset",
         "type": "object"
       },
-      "RankingSchemaSummaryResponse": {
+      "RankingSchemaRevisionResponse": {
         "properties": {
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
+          "config": {
+            "$ref": "#/components/schemas/RankingSchemaConfig-Output"
           },
-          "name": {
-            "title": "Name",
-            "type": "string"
+          "configHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confighash"
           },
-          "updated_at": {
+          "createdAt": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -19751,12 +19746,141 @@
                 "type": "null"
               }
             ],
-            "title": "Updated At"
+            "title": "Createdat"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "intendedUse": {
+            "default": "research",
+            "enum": [
+              "research",
+              "validation",
+              "production_candidate"
+            ],
+            "title": "Intendeduse",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "draft",
+              "active",
+              "deprecated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thesis": {
+            "default": "",
+            "title": "Thesis",
+            "type": "string"
           },
           "version": {
             "default": 1,
             "title": "Version",
             "type": "integer"
+          },
+          "whatToMonitor": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Whattomonitor",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "config"
+        ],
+        "title": "RankingSchemaRevisionResponse",
+        "type": "object"
+      },
+      "RankingSchemaSummaryResponse": {
+        "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "intendedUse": {
+            "default": "research",
+            "enum": [
+              "research",
+              "validation",
+              "production_candidate"
+            ],
+            "title": "Intendeduse",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "draft",
+              "active",
+              "deprecated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thesis": {
+            "default": "",
+            "title": "Thesis",
+            "type": "string"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "usageCount": {
+            "default": 0,
+            "title": "Usagecount",
+            "type": "integer"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "whatToMonitor": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Whattomonitor",
+            "type": "array"
           }
         },
         "required": [
@@ -19775,11 +19899,43 @@
             "title": "Description",
             "type": "string"
           },
+          "intendedUse": {
+            "default": "research",
+            "enum": [
+              "research",
+              "validation",
+              "production_candidate"
+            ],
+            "title": "Intendeduse",
+            "type": "string"
+          },
           "name": {
             "maxLength": 128,
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "draft",
+              "active",
+              "deprecated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thesis": {
+            "default": "",
+            "title": "Thesis",
+            "type": "string"
+          },
+          "whatToMonitor": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Whattomonitor",
+            "type": "array"
           }
         },
         "required": [
@@ -50314,7 +50470,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RankingSchemaDetailResponse"
+                  "$ref": "#/components/schemas/RankingSchemaRevisionResponse"
                 }
               }
             },

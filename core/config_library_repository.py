@@ -157,29 +157,43 @@ class ConfigLibraryRepository:
                     "updatedAt",
                     "config",
                 ]
-                return [dict(zip(columns, row)) for row in cur.fetchall()]
+                items: list[dict[str, Any]] = []
+                for row in cur.fetchall():
+                    payload = dict(zip(columns, row))
+                    payload["whatToMonitor"] = _coerce_monitor_payload(payload.get("whatToMonitor"))
+                    payload["config"] = _coerce_config_payload(payload.get("config"))
+                    items.append(payload)
+                return items
 
     def get_config(self, family_key: str, name: str) -> dict[str, Any] | None:
         family = self._family(family_key)
+        usage_name_expression = self._usage_name_expression(family)
         with connect(self._require_dsn()) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
+                    WITH usage AS (
+                        SELECT COUNT(*) AS usage_count
+                        FROM core.strategies
+                        WHERE {usage_name_expression} = %s
+                    )
                     SELECT
-                        name,
-                        description,
-                        version,
-                        archived,
-                        status,
-                        intended_use,
-                        thesis,
-                        what_to_monitor,
-                        updated_at,
-                        config
-                    FROM {family.table}
-                    WHERE name = %s
+                        c.name,
+                        c.description,
+                        c.version,
+                        c.archived,
+                        COALESCE(usage.usage_count, 0),
+                        c.status,
+                        c.intended_use,
+                        c.thesis,
+                        c.what_to_monitor,
+                        c.updated_at,
+                        c.config
+                    FROM {family.table} AS c
+                    CROSS JOIN usage
+                    WHERE c.name = %s
                     """,
-                    (name,),
+                    (name, name),
                 )
                 row = cur.fetchone()
                 if not row:
@@ -189,6 +203,7 @@ class ConfigLibraryRepository:
                     "description",
                     "version",
                     "archived",
+                    "usageCount",
                     "status",
                     "intendedUse",
                     "thesis",
@@ -196,7 +211,10 @@ class ConfigLibraryRepository:
                     "updatedAt",
                     "config",
                 ]
-                return dict(zip(columns, row))
+                payload = dict(zip(columns, row))
+                payload["whatToMonitor"] = _coerce_monitor_payload(payload.get("whatToMonitor"))
+                payload["config"] = _coerce_config_payload(payload.get("config"))
+                return payload
 
     def save_config(
         self,
@@ -458,7 +476,10 @@ class ConfigLibraryRepository:
                     "publishedAt",
                     "createdAt",
                 ]
-                return dict(zip(columns, row))
+                payload = dict(zip(columns, row))
+                payload["whatToMonitor"] = _coerce_monitor_payload(payload.get("whatToMonitor"))
+                payload["config"] = _coerce_config_payload(payload.get("config"))
+                return payload
 
     def list_revisions(self, family_key: str, name: str) -> list[dict[str, Any]]:
         family = self._family(family_key)
@@ -497,7 +518,13 @@ class ConfigLibraryRepository:
                     "publishedAt",
                     "createdAt",
                 ]
-                return [dict(zip(columns, row)) for row in cur.fetchall()]
+                items: list[dict[str, Any]] = []
+                for row in cur.fetchall():
+                    payload = dict(zip(columns, row))
+                    payload["whatToMonitor"] = _coerce_monitor_payload(payload.get("whatToMonitor"))
+                    payload["config"] = _coerce_config_payload(payload.get("config"))
+                    items.append(payload)
+                return items
 
     def archive_config(self, family_key: str, name: str) -> bool:
         family = self._family(family_key)

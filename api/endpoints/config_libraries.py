@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Literal
 
+from asset_allocation_contracts.regime import RegimeGate
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -36,7 +37,9 @@ class ConfigUpsertRequest(BaseModel):
     whatToMonitor: list[str] = Field(default_factory=list)
     config: dict[str, Any]
 
+
 class RiskPolicyConfigModel(BaseModel):
+    regimeGate: RegimeGate | None = None
     policy: StrategyRiskPolicy
 
 
@@ -60,9 +63,53 @@ def _shape_detail(repo: ConfigLibraryRepository, family_key: str, name: str, sum
     if not record:
         raise HTTPException(status_code=404, detail=f"Configuration '{name}' not found.")
     return {
-        summary_key: record,
-        "activeRevision": repo.get_revision(family_key, name),
-        "revisions": repo.list_revisions(family_key, name),
+        summary_key: _shape_summary(family_key, record),
+        "activeRevision": _shape_revision(repo.get_revision(family_key, name)),
+        "revisions": [_shape_revision(revision) for revision in repo.list_revisions(family_key, name)],
+    }
+
+
+def _shape_regime_gate(config: dict[str, Any]) -> dict[str, Any] | None:
+    regime_gate = config.get("regimeGate")
+    if regime_gate is None:
+        return None
+    return RegimeGate.model_validate(regime_gate).model_dump(mode="json", exclude_none=True)
+
+
+def _shape_summary(family_key: str, record: dict[str, Any]) -> dict[str, Any]:
+    config = record.get("config") if isinstance(record.get("config"), dict) else {}
+    summary = {
+        "name": record.get("name"),
+        "description": record.get("description") or "",
+        "version": int(record.get("version") or 1),
+        "archived": bool(record.get("archived") or False),
+        "usageCount": int(record.get("usageCount") or 0),
+        "status": record.get("status") or "active",
+        "intendedUse": record.get("intendedUse") or "research",
+        "thesis": record.get("thesis") or "",
+        "whatToMonitor": [str(item).strip() for item in (record.get("whatToMonitor") or []) if str(item).strip()],
+        "updatedAt": record.get("updatedAt"),
+        "regimeGate": _shape_regime_gate(config),
+    }
+    if family_key == "exitRuleSet":
+        summary["ruleCount"] = len(config.get("exits") or []) if isinstance(config.get("exits"), list) else 0
+    return summary
+
+
+def _shape_revision(record: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not record:
+        return None
+    return {
+        "name": record.get("name"),
+        "version": int(record.get("version") or 1),
+        "description": record.get("description") or "",
+        "config": record.get("config") or {},
+        "status": record.get("status") or "active",
+        "intendedUse": record.get("intendedUse") or "research",
+        "thesis": record.get("thesis") or "",
+        "whatToMonitor": [str(item).strip() for item in (record.get("whatToMonitor") or []) if str(item).strip()],
+        "configHash": record.get("configHash"),
+        "createdAt": record.get("publishedAt") or record.get("createdAt"),
     }
 
 
@@ -404,7 +451,7 @@ def _exit_policy_pin_impact(
 async def list_risk_policies(request: Request) -> dict[str, Any]:
     validate_auth(request)
     repo = ConfigLibraryRepository(_require_postgres_dsn(request))
-    return {"policies": repo.list_configs("riskPolicy")}
+    return {"policies": [_shape_summary("riskPolicy", item) for item in repo.list_configs("riskPolicy")]}
 
 
 @risk_policy_router.get("/{name}/detail")
@@ -421,7 +468,7 @@ async def get_risk_policy_revision(name: str, version: int, request: Request) ->
     revision = repo.get_revision("riskPolicy", name, version=version)
     if not revision:
         raise HTTPException(status_code=404, detail=f"Risk policy '{name}' version {version} not found.")
-    return revision
+    return _shape_revision(revision) or {}
 
 
 @risk_policy_router.post("/")
@@ -448,7 +495,9 @@ async def archive_risk_policy(name: str, request: Request) -> dict[str, str]:
 async def list_rebalance_policies(request: Request) -> dict[str, Any]:
     validate_auth(request)
     repo = ConfigLibraryRepository(_require_postgres_dsn(request))
-    return {"policies": repo.list_configs("rebalancePolicy")}
+    return {
+        "policies": [_shape_summary("rebalancePolicy", item) for item in repo.list_configs("rebalancePolicy")]
+    }
 
 
 @rebalance_policy_router.get("/{name}/detail")
@@ -465,7 +514,7 @@ async def get_rebalance_policy_revision(name: str, version: int, request: Reques
     revision = repo.get_revision("rebalancePolicy", name, version=version)
     if not revision:
         raise HTTPException(status_code=404, detail=f"Rebalance policy '{name}' version {version} not found.")
-    return revision
+    return _shape_revision(revision) or {}
 
 
 @rebalance_policy_router.post("/")
@@ -493,7 +542,7 @@ async def archive_rebalance_policy(name: str, request: Request) -> dict[str, str
 async def list_exit_rule_sets(request: Request) -> dict[str, Any]:
     validate_auth(request)
     repo = ConfigLibraryRepository(_require_postgres_dsn(request))
-    return {"ruleSets": repo.list_configs("exitRuleSet")}
+    return {"ruleSets": [_shape_summary("exitRuleSet", item) for item in repo.list_configs("exitRuleSet")]}
 
 
 @exit_rule_set_router.post("/preview", response_model=ExitRulePreviewResponse)
@@ -528,7 +577,7 @@ async def get_exit_rule_set_revision(name: str, version: int, request: Request) 
     revision = repo.get_revision("exitRuleSet", name, version=version)
     if not revision:
         raise HTTPException(status_code=404, detail=f"Exit rule set '{name}' version {version} not found.")
-    return revision
+    return _shape_revision(revision) or {}
 
 
 @exit_rule_set_router.post("/")
