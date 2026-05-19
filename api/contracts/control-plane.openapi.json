@@ -1237,18 +1237,6 @@
             ],
             "title": "Benchmarksymbol"
           },
-          "borrowCostBps": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Borrowcostbps"
-          },
           "commissionBps": {
             "anyOf": [
               {
@@ -1261,36 +1249,11 @@
             ],
             "title": "Commissionbps"
           },
-          "commissionPerShare": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Commissionpershare"
-          },
-          "costModel": {
-            "default": "default",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Costmodel",
+          "executionModel": {
+            "const": "simple_bps",
+            "default": "simple_bps",
+            "title": "Executionmodel",
             "type": "string"
-          },
-          "financingCostBps": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Financingcostbps"
           },
           "initialCapital": {
             "anyOf": [
@@ -1304,53 +1267,11 @@
             ],
             "title": "Initialcapital"
           },
-          "latencyBars": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Latencybars"
-          },
-          "liquidityFilters": {
-            "additionalProperties": true,
-            "title": "Liquidityfilters",
-            "type": "object"
-          },
-          "marketImpactBps": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Marketimpactbps"
-          },
           "notes": {
             "default": "",
             "maxLength": 2000,
             "title": "Notes",
             "type": "string"
-          },
-          "participationCapPct": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Participationcappct"
           },
           "slippageBps": {
             "anyOf": [
@@ -1363,18 +1284,6 @@
               }
             ],
             "title": "Slippagebps"
-          },
-          "spreadBps": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spreadbps"
           }
         },
         "title": "BacktestExecutionAssumptions",
@@ -1506,16 +1415,6 @@
           }
         ],
         "properties": {
-          "assumptions": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "barSize": {
             "maxLength": 32,
             "minLength": 1,
@@ -1526,6 +1425,16 @@
             "format": "date-time",
             "title": "Endts",
             "type": "string"
+          },
+          "executionSettings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "runName": {
             "anyOf": [
@@ -2511,16 +2420,6 @@
       "BacktestRunDetailResponse": {
         "additionalProperties": false,
         "properties": {
-          "assumptions": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "configHash": {
             "anyOf": [
               {
@@ -2538,6 +2437,16 @@
             "additionalProperties": true,
             "title": "Effectiveconfig",
             "type": "object"
+          },
+          "executionSettings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "links": {
             "anyOf": [
@@ -2637,16 +2546,6 @@
           }
         ],
         "properties": {
-          "assumptions": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "barSize": {
             "maxLength": 32,
             "minLength": 1,
@@ -2657,6 +2556,16 @@
             "format": "date-time",
             "title": "Endts",
             "type": "string"
+          },
+          "executionSettings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "runName": {
             "anyOf": [
@@ -2719,16 +2628,6 @@
           }
         ],
         "properties": {
-          "assumptions": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "barSize": {
             "maxLength": 32,
             "minLength": 1,
@@ -2739,6 +2638,16 @@
             "format": "date-time",
             "title": "Endts",
             "type": "string"
+          },
+          "executionSettings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "runName": {
             "anyOf": [
@@ -21145,6 +21054,19 @@
             ],
             "title": "Riskpolicyversion"
           },
+          "riskProfileName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Riskprofilename"
+          },
           "strategyName": {
             "anyOf": [
               {
@@ -21396,6 +21318,16 @@
               }
             ],
             "title": "Error"
+          },
+          "executionSettings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_name": {
             "anyOf": [
@@ -25033,6 +24965,16 @@
             "format": "date-time",
             "title": "Endts",
             "type": "string"
+          },
+          "executionSettings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestExecutionAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "runName": {
             "anyOf": [

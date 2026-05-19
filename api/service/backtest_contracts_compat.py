@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 try:  # pragma: no cover - exercised once the published shared package includes these types.
     from asset_allocation_contracts.backtest import (  # type: ignore[attr-defined]
@@ -98,6 +98,7 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         regimeModelVersion: int | None = Field(default=None, ge=1)
         regimePolicyName: str | None = Field(default=None, min_length=1, max_length=128)
         regimePolicyVersion: int | None = Field(default=None, ge=1)
+        riskProfileName: str | None = Field(default=None, min_length=1, max_length=128)
         riskPolicyName: str | None = Field(default=None, min_length=1, max_length=128)
         riskPolicyVersion: int | None = Field(default=None, ge=1)
         exitPolicyName: str | None = Field(default=None, min_length=1, max_length=128)
@@ -112,6 +113,7 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         results_ready_at: datetime | None = None
         results_schema_version: int | None = Field(default=None, ge=1)
         pins: RunPinsResponse | None = None
+        executionSettings: BacktestExecutionAssumptions | None = None
 
 
     class BacktestResultLinks(BaseModel):
@@ -187,18 +189,31 @@ except Exception:  # pragma: no cover - default path while control-plane depends
 
         initialCapital: float | None = Field(default=None, gt=0)
         benchmarkSymbol: str | None = Field(default=None, min_length=1, max_length=32)
-        costModel: str = Field(default="default", min_length=1, max_length=128)
+        executionModel: Literal["simple_bps"] = "simple_bps"
         commissionBps: float | None = Field(default=None, ge=0)
-        commissionPerShare: float | None = Field(default=None, ge=0)
         slippageBps: float | None = Field(default=None, ge=0)
-        spreadBps: float | None = Field(default=None, ge=0)
-        marketImpactBps: float | None = Field(default=None, ge=0)
-        borrowCostBps: float | None = Field(default=None, ge=0)
-        financingCostBps: float | None = Field(default=None, ge=0)
-        participationCapPct: float | None = Field(default=None, ge=0, le=1)
-        latencyBars: int | None = Field(default=None, ge=0)
-        liquidityFilters: dict[str, Any] = Field(default_factory=dict)
         notes: str = Field(default="", max_length=2000)
+
+        @model_validator(mode="before")
+        @classmethod
+        def normalize_legacy_cost_model(cls, value: object) -> object:
+            if not isinstance(value, dict):
+                return value
+            payload = dict(value)
+            if "executionModel" not in payload and "costModel" in payload:
+                legacy_cost_model = str(payload.get("costModel") or "").strip().lower()
+                if legacy_cost_model:
+                    payload["executionModel"] = "simple_bps" if legacy_cost_model == "default" else legacy_cost_model
+            payload.pop("costModel", None)
+            return payload
+
+        @model_validator(mode="after")
+        def validate_supported_execution_model(self) -> "BacktestExecutionAssumptions":
+            if self.executionModel != "simple_bps":
+                raise ValueError(
+                    "Backtests currently only support executionSettings.executionModel='simple_bps'."
+                )
+            return self
 
 
     class _BacktestRequestBase(BaseModel):
@@ -218,7 +233,14 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         endTs: datetime
         barSize: str = Field(..., min_length=1, max_length=32)
         runName: str | None = Field(default=None, max_length=255)
-        assumptions: BacktestExecutionAssumptions | None = None
+        executionSettings: BacktestExecutionAssumptions | None = Field(
+            default=None,
+            validation_alias=AliasChoices("executionSettings", "assumptions"),
+        )
+
+        @property
+        def assumptions(self) -> BacktestExecutionAssumptions | None:
+            return self.executionSettings
 
         @model_validator(mode="after")
         def validate_strategy_input(self) -> "_BacktestRequestBase":
@@ -308,11 +330,15 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         configHash: str | None = Field(default=None, min_length=1, max_length=255)
         requestHash: str | None = Field(default=None, min_length=1, max_length=255)
         owner: str | None = Field(default=None, min_length=1, max_length=255)
-        assumptions: BacktestExecutionAssumptions | None = None
+        executionSettings: BacktestExecutionAssumptions | None = None
         validation: BacktestValidationReport | None = None
         provenance: BacktestDataProvenance | None = None
         links: BacktestResultLinks | None = None
         warnings: list[str] = Field(default_factory=list)
+
+        @property
+        def assumptions(self) -> BacktestExecutionAssumptions | None:
+            return self.executionSettings
 
 
     class BacktestReplayPositionState(BaseModel):

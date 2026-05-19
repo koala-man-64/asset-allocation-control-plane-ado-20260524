@@ -185,18 +185,7 @@ def _exit_rule_preview(
             if priority is not None:
                 priorities.append(int(priority))
 
-        if rule_type == "rank_decay":
-            diagnostics.append(
-                _exit_rule_diagnostic(
-                    code="unsupported_evaluator",
-                    severity="warning",
-                    message="rank_decay is contract-valid but is not supported by the current exit evaluator.",
-                    rule_id=rule_id,
-                    field="type",
-                    details={"ruleType": rule_type},
-                )
-            )
-        elif rule_type == "trailing_stop_atr" and not str(raw_rule.get("atrColumn") or "").strip():
+        if rule_type == "trailing_stop_atr" and not str(raw_rule.get("atrColumn") or "").strip():
             diagnostics.append(
                 _exit_rule_diagnostic(
                     code="missing_atr_column",
@@ -304,7 +293,7 @@ def _exit_rule_preview(
             elif rule.type == "rank_decay":
                 observed_value = rank
                 threshold_value = float(rule.rankThreshold) if rule.rankThreshold is not None else None
-                message = "rank_decay is not executable until evaluator support is implemented."
+                message = "rank_decay is evaluated during rebalance planning from the ranked snapshot."
 
             candidates.append(
                 ExitRulePreviewCandidate.model_validate(

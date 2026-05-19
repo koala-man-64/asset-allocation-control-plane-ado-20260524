@@ -360,7 +360,7 @@ async def test_preview_exit_rule_set_returns_diagnostics_without_persisting(
     assert "duplicate_rule_id" in codes
     assert "duplicate_priority" in codes
     assert "intrabar_conflict_candidate" in codes
-    assert "unsupported_evaluator" in codes
+    assert "unsupported_evaluator" not in codes
 
 
 @pytest.mark.asyncio

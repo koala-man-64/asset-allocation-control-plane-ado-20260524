@@ -37,7 +37,7 @@ from api.service.backtest_contracts_compat import (
     StrategyReferenceInput,
     TradeRole,
 )
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from psycopg import Error as PsycopgError
 from starlette.responses import StreamingResponse
 
@@ -59,6 +59,14 @@ class SubmitBacktestRequest(BaseModel):
     endTs: datetime
     barSize: str = Field(..., min_length=1, max_length=32)
     runName: str | None = Field(default=None, max_length=255)
+    executionSettings: BacktestExecutionAssumptions | None = Field(
+        default=None,
+        validation_alias=AliasChoices("executionSettings", "assumptions"),
+    )
+
+    @property
+    def assumptions(self) -> BacktestExecutionAssumptions | None:
+        return self.executionSettings
 
 
 class BacktestResponseMetadata(BaseModel):
@@ -226,12 +234,17 @@ def _model_payload(model_type: type[BaseModel], value: Any) -> dict[str, Any] | 
         return None
 
 
-def _execution_assumptions_payload(run: dict[str, Any]) -> dict[str, Any] | None:
+def _execution_settings_payload(run: dict[str, Any]) -> dict[str, Any] | None:
     config = run.get("config") if isinstance(run.get("config"), dict) else {}
     effective_config = run.get("effective_config") if isinstance(run.get("effective_config"), dict) else {}
     execution = effective_config.get("execution") if isinstance(effective_config.get("execution"), dict) else {}
-    raw_assumptions = config.get("assumptions") or execution.get("assumptions")
-    return _model_payload(BacktestExecutionAssumptions, raw_assumptions)
+    raw_execution_settings = (
+        config.get("executionSettings")
+        or config.get("assumptions")
+        or execution.get("executionSettings")
+        or execution.get("assumptions")
+    )
+    return _model_payload(BacktestExecutionAssumptions, raw_execution_settings)
 
 
 def _run_request_payload(run: dict[str, Any]) -> dict[str, Any] | None:
@@ -246,7 +259,7 @@ def _run_request_payload(run: dict[str, Any]) -> dict[str, Any] | None:
         "endTs": raw_config.get("endTs") or run.get("end_ts"),
         "barSize": raw_config.get("barSize") or run.get("bar_size"),
         "runName": raw_config.get("runName") or run.get("run_name"),
-        "assumptions": raw_config.get("assumptions") or _execution_assumptions_payload(run),
+        "executionSettings": raw_config.get("executionSettings") or _execution_settings_payload(run),
     }
     return _model_payload(BacktestRunRequest, {key: value for key, value in payload.items() if value is not None})
 
@@ -358,14 +371,14 @@ def _validation_report_payload(
                 },
             )
         )
-        assumptions = resolved_request.request_payload.get("assumptions") or {}
+        execution_settings = resolved_request.request_payload.get("executionSettings") or {}
         checks.append(
             _validation_check(
-                code="execution_assumptions",
-                label="Execution assumptions",
+                code="execution_settings",
+                label="Execution settings",
                 verdict="pass",
-                message="Execution assumptions are included in the request fingerprint.",
-                evidence={"assumptions": assumptions},
+                message="Execution settings are included in the request fingerprint.",
+                evidence={"executionSettings": execution_settings},
             )
         )
 
@@ -530,6 +543,7 @@ def _run_status_payload(run: dict[str, Any]) -> dict[str, Any]:
         "results_ready_at": run.get("results_ready_at"),
         "results_schema_version": run.get("results_schema_version"),
         "pins": pins_payload,
+        "executionSettings": _execution_settings_payload(run),
     }
 
 
@@ -565,7 +579,7 @@ def _run_detail_payload(run: dict[str, Any]) -> dict[str, Any]:
             "configHash": run.get("config_fingerprint") or run.get("canonical_fingerprint"),
             "requestHash": run.get("request_fingerprint"),
             "owner": run.get("submitted_by"),
-            "assumptions": _execution_assumptions_payload(run),
+            "executionSettings": _execution_settings_payload(run),
             "validation": _run_review_validation_payload(run),
             "provenance": provenance,
             "links": _result_links_payload(run_id),
@@ -797,7 +811,7 @@ def _comparison_signature(run: dict[str, Any]) -> dict[str, Any]:
         "endDate": run.get("end_date"),
         "barSize": run.get("bar_size"),
         "resultsSchemaVersion": run.get("results_schema_version"),
-        "assumptions": _execution_assumptions_payload(run) or {},
+        "executionSettings": _execution_settings_payload(run) or {},
     }
 
 
@@ -1022,7 +1036,7 @@ async def submit_backtest(payload: SubmitBacktestRequest, request: Request) -> R
                 start_ts=payload.startTs,
                 end_ts=payload.endTs,
                 bar_size=payload.barSize,
-                assumptions=getattr(payload, "assumptions", None),
+                execution_settings=getattr(payload, "executionSettings", None),
             ),
         )
     except ValueError as exc:
@@ -1073,7 +1087,7 @@ async def lookup_backtest_results(
                 start_ts=payload.startTs,
                 end_ts=payload.endTs,
                 bar_size=payload.barSize,
-                assumptions=getattr(payload, "assumptions", None),
+                execution_settings=getattr(payload, "executionSettings", None),
             ),
         )
     except ValueError as exc:
@@ -1189,7 +1203,7 @@ async def run_backtest(
                 start_ts=payload.startTs,
                 end_ts=payload.endTs,
                 bar_size=payload.barSize,
-                assumptions=getattr(payload, "assumptions", None),
+                execution_settings=getattr(payload, "executionSettings", None),
             ),
         )
     except ValueError as exc:
@@ -1269,7 +1283,7 @@ async def validate_backtest_request(
                 start_ts=payload.startTs,
                 end_ts=payload.endTs,
                 bar_size=payload.barSize,
-                assumptions=getattr(payload, "assumptions", None),
+                execution_settings=getattr(payload, "executionSettings", None),
             ),
         )
     except ValueError as exc:

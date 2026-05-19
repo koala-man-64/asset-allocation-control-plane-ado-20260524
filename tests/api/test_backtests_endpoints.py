@@ -1221,7 +1221,7 @@ async def test_validate_backtest_reports_duplicate_and_inflight_evidence(
         "startTs": "2026-03-03T14:30:00Z",
         "endTs": "2026-03-03T14:35:00Z",
         "barSize": "5m",
-        "assumptions": {"benchmarkSymbol": "SPY", "costModel": "desk-default"},
+        "executionSettings": {"benchmarkSymbol": "SPY", "executionModel": "simple_bps", "commissionBps": 2.5},
     }
     async with get_test_client(app) as client:
         response = await client.post("/api/backtests/validation", json=payload)
@@ -1231,7 +1231,7 @@ async def test_validate_backtest_reports_duplicate_and_inflight_evidence(
     assert body["verdict"] == "warn"
     assert body["duplicateRun"]["run_id"] == "run-completed-1"
     assert body["reusedInflightRun"]["run_id"] == "run-inflight-1"
-    assert captured["assumptions"].benchmarkSymbol == "SPY"
+    assert captured["execution_settings"].benchmarkSymbol == "SPY"
 
 
 @pytest.mark.asyncio
@@ -1287,12 +1287,16 @@ async def test_get_run_detail_returns_config_validation_and_provenance(
                 "startTs": "2026-03-03T14:30:00Z",
                 "endTs": "2026-03-03T14:35:00Z",
                 "barSize": "5m",
-                "assumptions": {"benchmarkSymbol": "SPY", "costModel": "desk-default"},
+                "executionSettings": {"benchmarkSymbol": "SPY", "executionModel": "simple_bps", "commissionBps": 2.5},
             },
             "effective_config": {
                 "pins": _sample_resolved_request().effective_config["pins"],
                 "execution": {
-                    "assumptions": {"benchmarkSymbol": "SPY", "costModel": "desk-default"},
+                    "executionSettings": {
+                        "benchmarkSymbol": "SPY",
+                        "executionModel": "simple_bps",
+                        "commissionBps": 2.5,
+                    },
                 },
                 "dataProvenance": {
                     "quality": "complete",
@@ -1314,7 +1318,7 @@ async def test_get_run_detail_returns_config_validation_and_provenance(
     assert response.status_code == 200
     body = response.json()
     assert body["run"]["run_id"] == "run-detail-1"
-    assert body["assumptions"]["benchmarkSymbol"] == "SPY"
+    assert body["executionSettings"]["benchmarkSymbol"] == "SPY"
     assert body["provenance"]["quality"] == "complete"
     assert body["provenance"]["dataSnapshotId"] == "snap-1"
     assert body["validation"]["verdict"] == "pass"
@@ -1516,7 +1520,7 @@ async def test_get_exit_rule_attribution_groups_closed_positions_by_rule(
 
 
 @pytest.mark.asyncio
-async def test_compare_backtest_runs_suppresses_winner_when_assumptions_differ(
+async def test_compare_backtest_runs_suppresses_winner_when_execution_settings_differ(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
@@ -1532,7 +1536,13 @@ async def test_compare_backtest_runs_suppresses_winner_when_assumptions_differ(
             "bar_size": "5m",
             "strategy_name": "quality-trend",
             "strategy_version": 4,
-            "config": {"assumptions": {"benchmarkSymbol": "SPY", "costModel": "desk-default"}},
+            "config": {
+                "executionSettings": {
+                    "benchmarkSymbol": "SPY",
+                    "executionModel": "simple_bps",
+                    "commissionBps": 1.0,
+                }
+            },
         },
         "run-challenger": {
             "run_id": "run-challenger",
@@ -1545,7 +1555,13 @@ async def test_compare_backtest_runs_suppresses_winner_when_assumptions_differ(
             "bar_size": "5m",
             "strategy_name": "quality-trend",
             "strategy_version": 5,
-            "config": {"assumptions": {"benchmarkSymbol": "SPY", "costModel": "high-touch"}},
+            "config": {
+                "executionSettings": {
+                    "benchmarkSymbol": "SPY",
+                    "executionModel": "simple_bps",
+                    "commissionBps": 4.0,
+                }
+            },
         },
     }
     summaries = {
@@ -1567,5 +1583,5 @@ async def test_compare_backtest_runs_suppresses_winner_when_assumptions_differ(
     assert response.status_code == 200
     body = response.json()
     assert body["alignment"] == "caveated"
-    assert "assumptions" in body["alignmentWarnings"][0]
+    assert "executionSettings" in body["alignmentWarnings"][0]
     assert body["metrics"][0]["winnerRunId"] is None

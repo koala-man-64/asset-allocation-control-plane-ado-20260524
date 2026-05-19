@@ -103,6 +103,7 @@ def resolve_backtest_request(
     start_ts: datetime,
     end_ts: datetime,
     bar_size: str,
+    execution_settings: BaseModel | dict[str, Any] | None = None,
     assumptions: BaseModel | dict[str, Any] | None = None,
 ) -> ResolvedBacktestRequest:
     normalized_start_ts = _ensure_utc(start_ts)
@@ -147,7 +148,7 @@ def resolve_backtest_request(
         bar_size=normalized_bar_size,
     )
     pins = _frozen_pins(definition)
-    normalized_assumptions = _as_request_dict(assumptions) or {}
+    normalized_execution_settings = _as_request_dict(execution_settings) or _as_request_dict(assumptions) or {}
     config_fingerprint = _json_hash(
         {
             "schemaVersion": _CONFIG_FINGERPRINT_VERSION,
@@ -162,7 +163,7 @@ def resolve_backtest_request(
             "startTs": normalized_start_ts.isoformat(),
             "endTs": normalized_end_ts.isoformat(),
             "barSize": normalized_bar_size,
-            "assumptions": normalized_assumptions,
+            "executionSettings": normalized_execution_settings,
             "resultsSchemaVersion": BACKTEST_RESULTS_SCHEMA_VERSION,
         }
     )
@@ -172,7 +173,7 @@ def resolve_backtest_request(
         "startTs": normalized_start_ts.isoformat(),
         "endTs": normalized_end_ts.isoformat(),
         "barSize": normalized_bar_size,
-        "assumptions": normalized_assumptions or None,
+        "executionSettings": normalized_execution_settings or None,
     }
     effective_config = {
         "schemaVersion": _REPLAY_CONFIG_VERSION,
@@ -185,7 +186,7 @@ def resolve_backtest_request(
             "endTs": normalized_end_ts.isoformat(),
             "barSize": normalized_bar_size,
             "barsResolved": len(schedule),
-            "assumptions": normalized_assumptions,
+            "executionSettings": normalized_execution_settings,
         },
         "fingerprints": {
             "configFingerprint": config_fingerprint,
