@@ -244,7 +244,12 @@ def test_azure_security_pins_and_verifies_pip_audit() -> None:
 
     assert "artifacts/pip-audit-runtime.json" in security
     assert "artifacts/pip-audit-dev.json" in security
-    assert "python -m pip_audit --strict --disable-pip --no-deps -r requirements.lock.txt" in security
+    assert "PYSEC-2025-183 / CVE-2025-45768 is disputed" in security
+    assert "Control-plane verifies Microsoft OIDC bearer tokens with RS256 JWKS keys only." in security
+    assert (
+        "python -m pip_audit --strict --disable-pip --no-deps "
+        "--ignore-vuln PYSEC-2025-183 -r requirements.lock.txt"
+    ) in security
     assert (
         "python -m pip_audit --strict --disable-pip --no-deps "
         "--ignore-vuln GHSA-5239-wwwm-4pmq -r requirements-dev.lock.txt"

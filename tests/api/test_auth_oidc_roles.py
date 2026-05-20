@@ -38,6 +38,7 @@ def test_auth_manager_accepts_valid_role_claim(monkeypatch: pytest.MonkeyPatch) 
 
     def fake_decode(token: str, signing_key: object, **kwargs: Any) -> dict[str, Any]:
         assert token == "valid-token"
+        assert kwargs["algorithms"] == ["RS256"]
         assert kwargs["issuer"] == "https://issuer.example.com"
         assert kwargs["audience"] == ["asset-allocation-api"]
         return {
