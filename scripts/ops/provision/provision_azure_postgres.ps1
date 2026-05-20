@@ -554,13 +554,11 @@ BEGIN
   IF to_regclass('core.symbols') IS NOT NULL THEN
     CREATE INDEX IF NOT EXISTS idx_core_symbols_sector ON core.symbols(sector);
     CREATE INDEX IF NOT EXISTS idx_core_symbols_industry ON core.symbols(industry);
-    CREATE INDEX IF NOT EXISTS idx_core_symbols_status ON core.symbols(status);
     CREATE INDEX IF NOT EXISTS idx_core_symbols_exchange ON core.symbols(exchange);
     CREATE INDEX IF NOT EXISTS idx_core_symbols_updated_at ON core.symbols(updated_at DESC);
   END IF;
 
   IF to_regclass('public.symbols') IS NOT NULL THEN
-    CREATE INDEX IF NOT EXISTS idx_public_symbols_status ON public.symbols(status);
     CREATE INDEX IF NOT EXISTS idx_public_symbols_exchange ON public.symbols(exchange);
     CREATE INDEX IF NOT EXISTS idx_public_symbols_updated_at ON public.symbols(updated_at DESC);
     DROP INDEX IF EXISTS idx_public_symbols_source;

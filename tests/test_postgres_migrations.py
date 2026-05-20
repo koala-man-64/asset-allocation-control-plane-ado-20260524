@@ -217,6 +217,17 @@ def test_alpha_vantage_source_unification_migration_drops_legacy_alias_column() 
     assert "DROP COLUMN source_alphavantage" in text
 
 
+def test_remove_core_symbols_status_migration_drops_redundant_column() -> None:
+    repo_root = _repo_root()
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0061_remove_core_symbols_status.sql"
+    text = migration.read_text(encoding="utf-8")
+
+    assert "p.listing_status_norm AS status" in text
+    assert "DROP INDEX IF EXISTS core.idx_core_symbols_status" in text
+    assert "ALTER TABLE IF EXISTS core.symbols DROP COLUMN IF EXISTS status" in text
+    assert "ALTER TABLE IF EXISTS public.symbols DROP COLUMN IF EXISTS status" in text
+
+
 def test_gold_column_lookup_migration_defines_constraints_and_indexes() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0031_gold_column_lookup.sql"

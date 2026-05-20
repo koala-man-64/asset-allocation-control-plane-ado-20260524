@@ -2,8 +2,8 @@ import pandas as pd
 import pytest
 from datetime import datetime, timedelta, timezone
 
-import asset_allocation_runtime_common.market_data.core as core_module
-from asset_allocation_runtime_common.market_data.core import (
+import core.core as core_module
+from core.core import (
     _parse_alpha_vantage_listing_status_csv,
     _symbols_refresh_due,
     merge_symbol_sources,
@@ -22,7 +22,7 @@ OLD,Old Co,NYSE,Stock,1990-01-01,2020-01-01,Delisted
     assert set(df["Symbol"].tolist()) == {"AAPL"}
     assert "Exchange" in df.columns
     assert "AssetType" in df.columns
-    assert "Status" in df.columns
+    assert "Status" not in df.columns
 
 
 def test_merge_symbol_sources_prefers_nasdaq_name_and_keeps_massive_metadata():
@@ -42,6 +42,7 @@ def test_merge_symbol_sources_prefers_nasdaq_name_and_keeps_massive_metadata():
     assert row["source_massive"] == True
     assert row["source_alpha_vantage"] == True
     assert "source_alphavantage" not in merged.columns
+    assert "Status" not in merged.columns
     assert "source" not in merged.columns
 
 
@@ -59,6 +60,7 @@ def test_merge_symbol_sources_includes_alpha_only_symbols():
     assert row["source_massive"] == False
     assert row["source_alpha_vantage"] == True
     assert "source_alphavantage" not in merged.columns
+    assert "Status" not in merged.columns
 
 
 class _FakeCursor:

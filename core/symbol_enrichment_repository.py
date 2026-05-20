@@ -1022,31 +1022,33 @@ def get_symbol_enrichment_symbol_detail(dsn: str, symbol: str) -> SymbolEnrichme
             cur.execute(
                 f"""
                 SELECT
-                    symbol,
-                    name,
-                    description,
-                    sector,
-                    industry,
-                    industry_2,
-                    country,
-                    exchange,
-                    asset_type,
-                    ipo_date,
-                    delisting_date,
-                    status,
+                    s.symbol,
+                    s.name,
+                    s.description,
+                    s.sector,
+                    s.industry,
+                    s.industry_2,
+                    s.country,
+                    s.exchange,
+                    s.asset_type,
+                    s.ipo_date,
+                    s.delisting_date,
+                    p.listing_status_norm AS status,
                     COALESCE(
-                        is_optionable,
+                        s.is_optionable,
                         CASE
-                            WHEN upper(trim(COALESCE(optionable, ''))) IN ('Y', 'YES', 'TRUE', 'T', '1') THEN TRUE
-                            WHEN upper(trim(COALESCE(optionable, ''))) IN ('N', 'NO', 'FALSE', 'F', '0') THEN FALSE
+                            WHEN upper(trim(COALESCE(s.optionable, ''))) IN ('Y', 'YES', 'TRUE', 'T', '1') THEN TRUE
+                            WHEN upper(trim(COALESCE(s.optionable, ''))) IN ('N', 'NO', 'FALSE', 'F', '0') THEN FALSE
                             ELSE NULL
                         END
                     ) AS is_optionable,
-                    source_nasdaq,
-                    source_massive,
-                    source_alpha_vantage
-                FROM {_SYMBOLS_TABLE}
-                WHERE symbol = %s
+                    s.source_nasdaq,
+                    s.source_massive,
+                    s.source_alpha_vantage
+                FROM {_SYMBOLS_TABLE} AS s
+                LEFT JOIN {_PROFILES_TABLE} AS p
+                  ON p.symbol = s.symbol
+                WHERE s.symbol = %s
                 """,
                 (resolved_symbol,),
             )

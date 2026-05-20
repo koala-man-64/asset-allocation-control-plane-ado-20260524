@@ -619,7 +619,7 @@ def _parse_alpha_vantage_listing_status_csv(csv_text: str) -> pd.DataFrame:
     Returns
     -------
     pandas.DataFrame
-        Columns: Symbol, Name, Exchange, AssetType, IpoDate, DelistingDate, Status
+        Columns: Symbol, Name, Exchange, AssetType, IpoDate, DelistingDate
     """
     raw = (csv_text or "").strip()
     if not raw:
@@ -660,7 +660,7 @@ def _parse_alpha_vantage_listing_status_csv(csv_text: str) -> pd.DataFrame:
     if "AssetType" in df.columns:
         df = df[df["AssetType"].str.upper() == "STOCK"]
 
-    keep = [c for c in ["Symbol", "Name", "Exchange", "AssetType", "IpoDate", "DelistingDate", "Status"] if c in df.columns]
+    keep = [c for c in ["Symbol", "Name", "Exchange", "AssetType", "IpoDate", "DelistingDate"] if c in df.columns]
     df = df[keep].drop_duplicates(subset=["Symbol"]).reset_index(drop=True)
     return df
 
@@ -769,7 +769,6 @@ def merge_symbol_sources(
             "AssetType",
             "IpoDate",
             "DelistingDate",
-            "Status",
         ]
         if c in df_a.columns
     ]
@@ -855,11 +854,6 @@ def merge_symbol_sources(
         lambda row: pick_str(row.get("DelistingDate_alpha_vantage"), row.get("DelistingDate")),
         axis=1,
     )
-    out["Status"] = merged.apply(
-        lambda row: pick_str(row.get("Status_alpha_vantage"), row.get("Status")),
-        axis=1,
-    )
-
     for col in ["Locale", "Market", "CurrencyName"]:
         if col in merged.columns:
             out[col] = merged[col]
@@ -938,7 +932,6 @@ def _ensure_symbols_tables(cur) -> None:
         ("asset_type", "TEXT"),
         ("ipo_date", "TEXT"),
         ("delisting_date", "TEXT"),
-        ("status", "TEXT"),
         ("source_nasdaq", "BOOLEAN"),
         ("source_massive", "BOOLEAN"),
         ("source_alpha_vantage", "BOOLEAN"),
@@ -1100,7 +1093,6 @@ def upsert_symbols_to_db(
         "AssetType": "asset_type",
         "IpoDate": "ipo_date",
         "DelistingDate": "delisting_date",
-        "Status": "status",
         "source_nasdaq": "source_nasdaq",
         "source_massive": "source_massive",
         "source_alpha_vantage": "source_alpha_vantage",
@@ -1315,7 +1307,6 @@ def get_symbols_from_db():
                 'asset_type': 'AssetType',
                 'ipo_date': 'IpoDate',
                 'delisting_date': 'DelistingDate',
-                'status': 'Status',
                 'source_nasdaq': 'source_nasdaq',
                 'source_massive': 'source_massive',
                 'source_alpha_vantage': 'source_alpha_vantage',
