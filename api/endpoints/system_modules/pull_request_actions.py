@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sys
 from types import ModuleType
-from typing import Any, Dict
+from typing import Any, Dict, Mapping, Sequence
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -111,6 +111,68 @@ def _build_status_for_retry(build: Dict[str, Any]) -> str:
     return "unknown"
 
 
+def _to_int_or_none(value: Any) -> int | None:
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _project_id_from_build(build: Mapping[str, Any]) -> str:
+    project = build.get("project") if isinstance(build.get("project"), dict) else {}
+    definition = build.get("definition") if isinstance(build.get("definition"), dict) else {}
+    definition_project = definition.get("project") if isinstance(definition.get("project"), dict) else {}
+    for candidate in (project, definition_project):
+        project_id = str(candidate.get("id") or "").strip()
+        if project_id:
+            return project_id
+    return ""
+
+
+def _policy_evaluation_context(evaluation: Mapping[str, Any]) -> Mapping[str, Any]:
+    context = evaluation.get("context")
+    return context if isinstance(context, dict) else {}
+
+
+def _policy_evaluation_settings(evaluation: Mapping[str, Any]) -> Mapping[str, Any]:
+    configuration = evaluation.get("configuration") if isinstance(evaluation.get("configuration"), dict) else {}
+    settings = configuration.get("settings") if isinstance(configuration.get("settings"), dict) else {}
+    return settings
+
+
+def _policy_evaluation_build_definition_id(evaluation: Mapping[str, Any]) -> int | None:
+    context = _policy_evaluation_context(evaluation)
+    settings = _policy_evaluation_settings(evaluation)
+    return _to_int_or_none(context.get("buildDefinitionId")) or _to_int_or_none(settings.get("buildDefinitionId"))
+
+
+def _policy_evaluation_build_id(evaluation: Mapping[str, Any]) -> int | None:
+    return _to_int_or_none(_policy_evaluation_context(evaluation).get("buildId"))
+
+
+def _policy_evaluation_status(evaluation: Mapping[str, Any]) -> str:
+    return str(evaluation.get("status") or "").strip().lower()
+
+
+def _matching_build_policy_evaluation(
+    evaluations: Sequence[Mapping[str, Any]],
+    *,
+    definition_id: int,
+    run_id: int,
+) -> Mapping[str, Any] | None:
+    matches = [
+        evaluation
+        for evaluation in evaluations
+        if _policy_evaluation_build_definition_id(evaluation) == definition_id
+    ]
+    current_run = next(
+        (evaluation for evaluation in matches if _policy_evaluation_build_id(evaluation) == run_id),
+        None,
+    )
+    return current_run or (matches[0] if matches else None)
+
+
 _normalize_identity_token_impl = _normalize_identity_token
 _normalize_identity_token = _compat_export("_normalize_identity_token", _normalize_identity_token_impl)
 _viewer_identity_hints_impl = _viewer_identity_hints
@@ -121,6 +183,17 @@ _pull_request_merge_ref_impl = _pull_request_merge_ref
 _pull_request_merge_ref = _compat_export("_pull_request_merge_ref", _pull_request_merge_ref_impl)
 _build_status_for_retry_impl = _build_status_for_retry
 _build_status_for_retry = _compat_export("_build_status_for_retry", _build_status_for_retry_impl)
+_project_id_from_build_impl = _project_id_from_build
+_project_id_from_build = _compat_export("_project_id_from_build", _project_id_from_build_impl)
+_policy_evaluation_build_id_impl = _policy_evaluation_build_id
+_policy_evaluation_build_id = _compat_export("_policy_evaluation_build_id", _policy_evaluation_build_id_impl)
+_policy_evaluation_status_impl = _policy_evaluation_status
+_policy_evaluation_status = _compat_export("_policy_evaluation_status", _policy_evaluation_status_impl)
+_matching_build_policy_evaluation_impl = _matching_build_policy_evaluation
+_matching_build_policy_evaluation = _compat_export(
+    "_matching_build_policy_evaluation",
+    _matching_build_policy_evaluation_impl,
+)
 
 
 def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
@@ -230,6 +303,10 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
         azure_devops_pull_request_client_cls = _runtime_attr(runtime, "AzureDevOpsPullRequestClient")
         build_status_for_retry = _runtime_attr(runtime, "_build_status_for_retry")
         pull_request_merge_ref = _runtime_attr(runtime, "_pull_request_merge_ref")
+        project_id_from_build = _runtime_attr(runtime, "_project_id_from_build")
+        matching_build_policy_evaluation = _runtime_attr(runtime, "_matching_build_policy_evaluation")
+        policy_evaluation_build_id = _runtime_attr(runtime, "_policy_evaluation_build_id")
+        policy_evaluation_status = _runtime_attr(runtime, "_policy_evaluation_status")
 
         require_system_operate_access(request)
 
@@ -255,30 +332,68 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
         if build_status not in {"failed", "canceled"}:
             raise HTTPException(status_code=409, detail="Only failed or canceled validation runs can be retried.")
 
-        definition_id = definition.get("id")
-        if not definition_id:
+        definition_id_int = _to_int_or_none(definition.get("id"))
+        if definition_id_int is None:
             raise HTTPException(status_code=409, detail="Validation run is missing a pipeline definition id.")
 
+        project_id = project_id_from_build(build)
+        if not project_id:
+            raise HTTPException(status_code=409, detail="Validation run is missing an Azure DevOps project id.")
+
         try:
-            queued = ado_client.queue_build(
-                definition_id=int(definition_id),
-                source_branch=source_branch,
-                repository_id=build_repository_id or None,
-                repository_name=str(repository.get("name") or "").strip() or None,
-                repository_type=str(repository.get("type") or "").strip() or None,
+            evaluations = ado_client.list_policy_evaluations(
+                project_id=project_id,
+                pull_request_id=pull_request_id,
             )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to load pull request policy evaluations: {exc}") from exc
+
+        evaluation = matching_build_policy_evaluation(
+            evaluations,
+            definition_id=definition_id_int,
+            run_id=payload.runId,
+        )
+        if evaluation is None:
+            raise HTTPException(
+                status_code=409,
+                detail="No build policy evaluation matches the selected validation run.",
+            )
+
+        current_run_id = policy_evaluation_build_id(evaluation)
+        if current_run_id is not None and current_run_id != payload.runId:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Validation run is no longer the current policy evaluation. "
+                    "Refresh pull request sync before retrying."
+                ),
+            )
+
+        evaluation_status = policy_evaluation_status(evaluation)
+        if evaluation_status not in {"rejected", "broken"}:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Current build policy evaluation is {evaluation_status or 'unknown'}, not failed.",
+            )
+
+        evaluation_id = str(evaluation.get("evaluationId") or "").strip()
+        if not evaluation_id:
+            raise HTTPException(status_code=409, detail="Build policy evaluation is missing an evaluation id.")
+
+        try:
+            queued = ado_client.requeue_policy_evaluation(evaluation_id=evaluation_id)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Failed to queue validation rerun: {exc}") from exc
 
-        queued_run_id = int(queued["id"]) if str(queued.get("id") or "").strip().isdigit() else None
-        queued_run_name = str(queued.get("buildNumber") or queued.get("name") or "").strip() or None
+        queued_run_id = policy_evaluation_build_id(queued)
+        queued_run_name = str(definition.get("name") or "").strip() or None
         return JSONResponse(
             {
                 "repositoryId": repository_id,
                 "pullRequestId": int(pull_request_id),
                 "action": "retry-stage",
                 "status": "accepted",
-                "message": "Queued a new pull request validation run.",
+                "message": "Queued the pull request build policy evaluation.",
                 "runId": queued_run_id,
                 "runName": queued_run_name,
                 "links": [],

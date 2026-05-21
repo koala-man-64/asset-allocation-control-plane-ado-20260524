@@ -11,6 +11,7 @@ import httpx
 
 
 DEFAULT_AZURE_DEVOPS_API_VERSION = "7.1"
+DEFAULT_AZURE_DEVOPS_POLICY_API_VERSION = "7.1-preview.1"
 DEFAULT_AZURE_DEVOPS_TIMEOUT_SECONDS = 5.0
 DEFAULT_ACTIVE_PULL_REQUEST_TOP = 100
 DEFAULT_PULL_REQUEST_BUILD_TOP = 25
@@ -43,12 +44,13 @@ class AzureDevOpsPullRequestClient:
         method: str,
         path: str,
         *,
-        params: Mapping[str, str] | None = None,
+        params: Mapping[str, Any] | None = None,
         json_body: Mapping[str, Any] | None = None,
+        api_version: str | None = None,
     ) -> dict[str, Any]:
         url = f"{self._config.org_url.rstrip('/')}/{self._config.project}{path}"
         request_params = dict(params or {})
-        request_params["api-version"] = self._config.api_version
+        request_params["api-version"] = api_version or self._config.api_version
         client = self._client or httpx.Client(
             timeout=httpx.Timeout(self._config.timeout_seconds),
             trust_env=False,
@@ -57,7 +59,14 @@ class AzureDevOpsPullRequestClient:
         close_client = self._client is None
         try:
             response = client.request(method, url, params=request_params, json=json_body)
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                detail = _http_error_detail(response)
+                message = f"{response.status_code} {response.reason_phrase} for {response.url}"
+                if detail:
+                    message = f"{message}: {detail}"
+                raise RuntimeError(message) from exc
             payload = response.json()
         finally:
             if close_client:
@@ -200,6 +209,37 @@ class AzureDevOpsPullRequestClient:
             body["repository"] = repository
         return self._request_json("POST", "/_apis/build/builds", json_body=body)
 
+    def list_policy_evaluations(
+        self,
+        *,
+        project_id: str,
+        pull_request_id: int,
+        top: int = 100,
+    ) -> list[dict[str, Any]]:
+        artifact_id = f"vstfs:///CodeReview/CodeReviewId/{str(project_id).strip()}/{int(pull_request_id)}"
+        payload = self._request_json(
+            "GET",
+            "/_apis/policy/evaluations",
+            params={
+                "artifactId": artifact_id,
+                "$top": str(max(1, min(int(top), 100))),
+            },
+            api_version=DEFAULT_AZURE_DEVOPS_POLICY_API_VERSION,
+        )
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def requeue_policy_evaluation(self, *, evaluation_id: str) -> dict[str, Any]:
+        evaluation_id_text = str(evaluation_id or "").strip()
+        if not evaluation_id_text:
+            raise ValueError("Azure DevOps policy evaluation id is required.")
+        return self._request_json(
+            "PATCH",
+            f"/_apis/policy/evaluations/{quote(evaluation_id_text, safe='')}",
+            json_body={"status": "queued"},
+            api_version=DEFAULT_AZURE_DEVOPS_POLICY_API_VERSION,
+        )
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -236,6 +276,23 @@ def azure_devops_pull_request_config_from_env(
         api_version=api_version,
         timeout_seconds=timeout_seconds,
     )
+
+
+def _http_error_detail(response: httpx.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return " ".join(response.text.strip().split())
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("message", "Message", "detail", "error", "error_description"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return " ".join(value.strip().split())
+    value = payload.get("value")
+    if isinstance(value, str) and value.strip():
+        return " ".join(value.strip().split())
+    return ""
 
 
 def _normalize_sha(value: Any) -> str:
@@ -454,6 +511,26 @@ def _stage_status_for_build(build: Mapping[str, Any]) -> str:
     if status in {"notstarted", "postponed"}:
         return "pending"
     return "unknown"
+
+
+def _build_definition_id(build: Mapping[str, Any]) -> int | None:
+    definition = build.get("definition") if isinstance(build.get("definition"), dict) else {}
+    return _to_int_or_none(definition.get("id"))
+
+
+def _latest_builds_by_definition(builds: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    latest: list[Mapping[str, Any]] = []
+    seen_definition_ids: set[int] = set()
+    for build in builds:
+        definition_id = _build_definition_id(build)
+        if definition_id is None:
+            latest.append(build)
+            continue
+        if definition_id in seen_definition_ids:
+            continue
+        seen_definition_ids.add(definition_id)
+        latest.append(build)
+    return latest
 
 
 def _failed_stage_from_build(build: Mapping[str, Any], *, env: Mapping[str, str]) -> dict[str, Any] | None:
@@ -713,13 +790,15 @@ def collect_pull_request_sync(
                 branch_name=_pull_request_merge_ref(pull_request_id),
                 top=DEFAULT_PULL_REQUEST_BUILD_TOP,
             )
+            latest_builds = _latest_builds_by_definition(
+                [build for build in raw_builds if isinstance(build, dict)]
+            )
             stages = [
                 item
                 for item in (
                     _failed_stage_from_build(build, env=env)
-                    for build in raw_builds
-                    if isinstance(build, dict)
-                    and str(
+                    for build in latest_builds
+                    if str(
                         (
                             build.get("repository")
                             if isinstance(build.get("repository"), dict)

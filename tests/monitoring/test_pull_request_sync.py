@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import json
 from typing import Any, Sequence
 
-from monitoring.pull_request_sync import collect_pull_request_sync
+import httpx
+
+from monitoring.pull_request_sync import (
+    AzureDevOpsPullRequestClient,
+    AzureDevOpsPullRequestConfig,
+    collect_pull_request_sync,
+)
 
 
 class FakePullRequestClient:
@@ -238,3 +245,91 @@ def test_collect_pull_request_sync_collects_reviewers_and_failed_validation_runs
     assert row["stages"][0]["pipelineName"] == "asset-allocation-ui-ci"
     assert row["stages"][0]["runId"] == 1958
     assert row["stages"][0]["action"]["kind"] == "retry-stage"
+
+
+def test_collect_pull_request_sync_ignores_stale_failed_validation_runs() -> None:
+    source_sha = "2222222222222222222222222222222222222222"
+    target_sha = "1111111111111111111111111111111111111111"
+    client = FakePullRequestClient(
+        pull_requests=[_pr(source_sha=source_sha, target_sha=target_sha)],
+        refs={
+            ("repo-ui", "refs/heads/feature"): source_sha,
+            ("repo-ui", "refs/heads/main"): target_sha,
+        },
+        builds_by_branch={
+            "refs/pull/280/merge": [
+                {
+                    "id": 1960,
+                    "buildNumber": "asset-allocation-ui-ci-20260517.2",
+                    "status": "completed",
+                    "result": "succeeded",
+                    "definition": {"id": 44, "name": "asset-allocation-ui-ci"},
+                    "repository": {"id": "repo-ui", "name": "asset-allocation-ui", "type": "TfsGit"},
+                },
+                {
+                    "id": 1959,
+                    "buildNumber": "asset-allocation-ui-security-20260517.1",
+                    "status": "completed",
+                    "result": "failed",
+                    "definition": {"id": 45, "name": "asset-allocation-ui-security"},
+                    "repository": {"id": "repo-ui", "name": "asset-allocation-ui", "type": "TfsGit"},
+                },
+                {
+                    "id": 1958,
+                    "buildNumber": "asset-allocation-ui-ci-20260517.1",
+                    "status": "completed",
+                    "result": "failed",
+                    "definition": {"id": 44, "name": "asset-allocation-ui-ci"},
+                    "repository": {"id": "repo-ui", "name": "asset-allocation-ui", "type": "TfsGit"},
+                },
+            ]
+        },
+    )
+
+    payload = collect_pull_request_sync(
+        checked_at="2026-05-17T12:00:00+00:00",
+        env={
+            "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL": "https://dev.azure.com/example",
+            "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT": "AdaptiveAssetAllocation",
+        },
+        ado_client=client,
+    )
+
+    assert payload["summary"]["failedStages"] == 1
+    stages = payload["pullRequests"][0]["stages"]
+    assert len(stages) == 1
+    assert stages[0]["runId"] == 1959
+
+
+def test_pull_request_client_requeues_policy_evaluation_with_preview_api() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        params = dict(request.url.params.multi_items())
+        assert params["api-version"] == "7.1-preview.1"
+        if request.method == "GET":
+            assert request.url.path.endswith("/AdaptiveAssetAllocation/_apis/policy/evaluations")
+            assert params["artifactId"] == "vstfs:///CodeReview/CodeReviewId/project-1/280"
+            return httpx.Response(200, json={"value": [{"evaluationId": "eval-1"}]})
+        if request.method == "PATCH":
+            assert request.url.path.endswith("/AdaptiveAssetAllocation/_apis/policy/evaluations/eval-1")
+            assert json.loads(request.content.decode("utf-8")) == {"status": "queued"}
+            return httpx.Response(200, json={"evaluationId": "eval-1", "status": "queued"})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = AzureDevOpsPullRequestClient(
+        AzureDevOpsPullRequestConfig(
+            org_url="https://dev.azure.com/example",
+            project="AdaptiveAssetAllocation",
+            pat="token",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    evaluations = client.list_policy_evaluations(project_id="project-1", pull_request_id=280)
+    requeued = client.requeue_policy_evaluation(evaluation_id="eval-1")
+
+    assert evaluations == [{"evaluationId": "eval-1"}]
+    assert requeued == {"evaluationId": "eval-1", "status": "queued"}
+    assert [request.method for request in requests] == ["GET", "PATCH"]
