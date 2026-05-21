@@ -17,6 +17,7 @@ from core.ranking_engine.contracts import (
     RankingSchemaConfig,
     RankingTransform,
 )
+from core.ranking_engine.compat import normalize_ranking_schema_config_payload
 from core.ranking_engine.naming import build_scoped_identifier, slugify_strategy_output_table
 from core.ranking_repository import RankingRepository
 from core.strategy_engine import StrategyConfig, UniverseCondition, UniverseDefinition, UniverseGroup
@@ -75,7 +76,9 @@ def materialize_strategy_rankings(
     if not ranking_schema_record:
         raise ValueError(f"Ranking schema '{strategy_config.rankingSchemaName}' not found.")
 
-    ranking_schema = RankingSchemaConfig.model_validate(ranking_schema_record["config"])
+    ranking_schema = RankingSchemaConfig.model_validate(
+        normalize_ranking_schema_config_payload(ranking_schema_record["config"])
+    )
     resolved_start, resolved_end = _resolve_date_range(dsn, ranking_schema, strategy_config, start_date, end_date)
     run_id = uuid.uuid4().hex
     output_table_name = str(strategy.get("output_table_name") or slugify_strategy_output_table(strategy_name))

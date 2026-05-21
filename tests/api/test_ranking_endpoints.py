@@ -192,7 +192,7 @@ async def test_list_ranking_schemas_returns_repo_rows(monkeypatch: pytest.Monkey
             "thesis": "Composite quality factor basket.",
             "whatToMonitor": ["coverage"],
             "updatedAt": "2026-03-08T00:00:00Z",
-            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+            "legacyRegimeGate": {"blockedRegimes": ["high_volatility"]},
         }
     ]
 
@@ -259,8 +259,8 @@ async def test_get_ranking_schema_detail_returns_library_envelope(monkeypatch: p
     assert response.status_code == 200
     body = response.json()
     assert body["rankingSchema"]["usageCount"] == 4
-    assert body["rankingSchema"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
-    assert body["activeRevision"]["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert body["rankingSchema"]["legacyRegimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert "regimeGate" not in body["activeRevision"]["config"]
     assert body["revisions"][0]["configHash"] == "abc123"
 
 
@@ -561,7 +561,7 @@ async def test_save_ranking_schema_rejects_unknown_universe_reference(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_save_ranking_schema_persists_metadata_and_regime_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_save_ranking_schema_persists_metadata_without_regime_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
     monkeypatch.setattr(
         UniverseRepository,
@@ -585,7 +585,6 @@ async def test_save_ranking_schema_persists_metadata_and_regime_gate(monkeypatch
         "whatToMonitor": ["coverage", "turnover"],
         "config": {
             "universeConfigName": "us-large-liquid",
-            "regimeGate": {"blockedRegimes": ["high_volatility"]},
             "groups": [
                 {
                     "name": "quality",
@@ -618,7 +617,46 @@ async def test_save_ranking_schema_persists_metadata_and_regime_gate(monkeypatch
     assert captured["intended_use"] == "validation"
     assert captured["thesis"] == "Favor quality with controlled turnover."
     assert captured["what_to_monitor"] == ["coverage", "turnover"]
-    assert captured["config"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert "regimeGate" not in captured["config"]
+
+
+@pytest.mark.asyncio
+async def test_save_ranking_schema_rejects_regime_gate_authoring(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    payload = {
+        "name": "quality",
+        "description": "Quality composite",
+        "config": {
+            "universeConfigName": "us-large-liquid",
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+            "groups": [
+                {
+                    "name": "quality",
+                    "weight": 1,
+                    "factors": [
+                        {
+                            "name": "f1",
+                            "table": "market_data",
+                            "column": "return_20d",
+                            "weight": 1,
+                            "direction": "desc",
+                            "missingValuePolicy": "exclude",
+                            "transforms": [],
+                        }
+                    ],
+                    "transforms": [],
+                }
+            ],
+            "overallTransforms": [],
+        },
+    }
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/rankings/", json=payload)
+
+    assert response.status_code == 422
+    assert "regimeGate" in response.text
 
 
 @pytest.mark.asyncio

@@ -44,6 +44,25 @@ class _FakeConnection:
         return self._cursor
 
 
+def _inline_universe() -> dict[str, object]:
+    return {
+        "source": "postgres_gold",
+        "root": {
+            "kind": "group",
+            "operator": "and",
+            "clauses": [
+                {
+                    "kind": "condition",
+                    "table": "market_data",
+                    "column": "close",
+                    "operator": "gt",
+                    "value": 1,
+                }
+            ],
+        },
+    }
+
+
 def test_get_strategy_config_reads_from_core_schema(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_result=(
@@ -501,6 +520,160 @@ def test_save_strategy_pins_risk_profile_revision(monkeypatch) -> None:
     assert revision_params[7] == 9
     assert revision_params[8] == "balanced"
     assert revision_params[9] == 3
+
+
+def test_save_strategy_persists_weighted_regime_playbook_refs(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_results=[
+            ("risk-on-core", 2, "Risk-on sleeve", {"universe": _inline_universe()}),
+            (3,),
+        ]
+    )
+
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    repo.save_strategy(
+        name="orchestrator",
+        config={
+            "universe": _inline_universe(),
+            "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+            "regimeGates": {
+                "risk-on": {
+                    "when": {"requiredRegimes": ["trending_up"]},
+                    "allocations": [
+                        {"strategyRef": {"name": "risk-on-core", "version": 2}, "weight": 3.0}
+                    ],
+                }
+            },
+        },
+        strategy_type="configured",
+        description="Regime playbook",
+    )
+
+    assert "FROM core.strategy_revisions" in cursor.execute_calls[0][0]
+    insert_sql, insert_params = cursor.execute_calls[1]
+    assert "INSERT INTO core.strategies" in insert_sql
+    assert insert_params is not None
+    persisted = json.loads(insert_params[1])
+    assert persisted["regimeGates"]["risk-on"]["allocations"][0]["strategyRef"] == {
+        "name": "risk-on-core",
+        "version": 2,
+    }
+
+
+def test_save_strategy_rejects_regime_playbook_without_regime_source(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    try:
+        repo.save_strategy(
+            name="orchestrator",
+            config={
+                "universe": _inline_universe(),
+                "regimeGates": {
+                    "risk-on": {
+                        "when": {"requiredRegimes": ["trending_up"]},
+                        "allocations": [
+                            {"strategyRef": {"name": "risk-on-core", "version": 2}, "weight": 1.0}
+                        ],
+                    }
+                },
+            },
+        )
+    except ValueError as exc:
+        assert "regimeSource is required" in str(exc)
+    else:
+        raise AssertionError("save_strategy should reject regimeGates without regimeSource")
+
+    assert not any("INSERT INTO core.strategies" in sql for sql, _params in cursor.execute_calls)
+
+
+def test_save_strategy_rejects_self_referencing_regime_playbook(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    try:
+        repo.save_strategy(
+            name="orchestrator",
+            config={
+                "universe": _inline_universe(),
+                "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+                "regimeGates": {
+                    "risk-on": {
+                        "when": {"requiredRegimes": ["trending_up"]},
+                        "allocations": [
+                            {"strategyRef": {"name": "orchestrator", "version": 1}, "weight": 1.0}
+                        ],
+                    }
+                },
+            },
+        )
+    except ValueError as exc:
+        assert "cannot reference strategy 'orchestrator' itself" in str(exc)
+    else:
+        raise AssertionError("save_strategy should reject self-referencing regimeGates")
+
+
+def test_save_strategy_rejects_nested_regime_playbook_reference(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_results=[
+            (
+                "risk-on-core",
+                2,
+                "Nested sleeve",
+                {
+                    "universe": _inline_universe(),
+                    "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+                    "regimeGates": {
+                        "nested": {
+                            "when": {"requiredRegimes": ["low_volatility"]},
+                            "allocations": [
+                                {"strategyRef": {"name": "low-vol-core", "version": 1}, "weight": 1.0}
+                            ],
+                        }
+                    },
+                },
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    try:
+        repo.save_strategy(
+            name="orchestrator",
+            config={
+                "universe": _inline_universe(),
+                "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+                "regimeGates": {
+                    "risk-on": {
+                        "when": {"requiredRegimes": ["trending_up"]},
+                        "allocations": [
+                            {"strategyRef": {"name": "risk-on-core", "version": 2}, "weight": 1.0}
+                        ],
+                    }
+                },
+            },
+        )
+    except ValueError as exc:
+        assert "nested regime playbooks are not supported" in str(exc)
+    else:
+        raise AssertionError("save_strategy should reject nested playbook references")
 
 
 def test_get_strategy_revision_reads_risk_profile_pins(monkeypatch) -> None:

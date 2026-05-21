@@ -17,6 +17,7 @@ from core.backtest_repository import BacktestRepository
 from core.backtest_runtime import _required_columns, resolve_backtest_definition, validate_backtest_submission
 from asset_allocation_runtime_common.foundation.postgres import connect
 from core.ranking_engine import service as ranking_service
+from core.ranking_engine.compat import normalize_ranking_schema_config_payload
 from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_repository import RankingRepository
 from core.strategy_engine import StrategyConfig
@@ -725,7 +726,9 @@ def _build_ranking_dependency_state(
         return None
 
     ranking_schema = RankingSchemaConfig.model_validate(
-        ranking_revision.get("config") or ranking_schema_record.get("config") or {}
+        normalize_ranking_schema_config_payload(
+            ranking_revision.get("config") or ranking_schema_record.get("config") or {}
+        )
     )
     strategy_universe = ranking_service._resolve_strategy_universe(dsn, strategy_config)
     ranking_universe = ranking_service._resolve_ranking_universe(dsn, ranking_schema)

@@ -175,6 +175,7 @@ def _assert_ranking_schema_factor_refs_supported(preset_name: str, config: dict[
 def provision_preset_configurations(dsn: str, families: list[str] | None = None) -> dict[str, Any]:
     from core.config_library_repository import ConfigLibraryRepository
     from core.configuration_presets import iter_presets
+    from core.ranking_engine.compat import normalize_ranking_schema_config_payload
     from core.ranking_engine.contracts import RankingSchemaConfig
     from core.ranking_repository import RankingRepository
     from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
@@ -198,7 +199,9 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
             )
             provisioned_universe_names.add(preset.name)
         elif preset.family == "rankingSchema":
-            normalized_config = RankingSchemaConfig.model_validate(preset.config).model_dump(
+            normalized_config = RankingSchemaConfig.model_validate(
+                normalize_ranking_schema_config_payload(preset.config)
+            ).model_dump(
                 mode="json",
                 exclude_none=True,
             )

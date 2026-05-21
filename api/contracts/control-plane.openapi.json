@@ -19435,16 +19435,6 @@
             "title": "Overalltransforms",
             "type": "array"
           },
-          "regimeGate": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RegimeGate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "universeConfigName": {
             "anyOf": [
               {
@@ -19482,16 +19472,6 @@
             },
             "title": "Overalltransforms",
             "type": "array"
-          },
-          "regimeGate": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RegimeGate"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "universeConfigName": {
             "anyOf": [
@@ -19824,19 +19804,21 @@
             "title": "Intendeduse",
             "type": "string"
           },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "regimeGate": {
+          "legacyRegimeGate": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RegimeGate"
+                "additionalProperties": true,
+                "type": "object"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Legacyregimegate"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
           },
           "status": {
             "default": "active",
@@ -20727,6 +20709,62 @@
           "modelName"
         ],
         "title": "RegimeSourceRef",
+        "type": "object"
+      },
+      "RegimeStrategyPredicate": {
+        "additionalProperties": false,
+        "properties": {
+          "blockWhenUnclassified": {
+            "default": true,
+            "title": "Blockwhenunclassified",
+            "type": "boolean"
+          },
+          "blockedRegimes": {
+            "items": {
+              "enum": [
+                "trending_up",
+                "trending_down",
+                "mean_reverting",
+                "low_volatility",
+                "high_volatility",
+                "liquidity_stress",
+                "macro_alignment",
+                "unclassified"
+              ],
+              "type": "string"
+            },
+            "title": "Blockedregimes",
+            "type": "array"
+          },
+          "honorModelHalt": {
+            "default": true,
+            "title": "Honormodelhalt",
+            "type": "boolean"
+          },
+          "requireAllRequired": {
+            "default": false,
+            "title": "Requireallrequired",
+            "type": "boolean"
+          },
+          "requiredRegimes": {
+            "items": {
+              "enum": [
+                "trending_up",
+                "trending_down",
+                "mean_reverting",
+                "low_volatility",
+                "high_volatility",
+                "liquidity_stress",
+                "macro_alignment",
+                "unclassified"
+              ],
+              "type": "string"
+            },
+            "title": "Requiredregimes",
+            "type": "array"
+          }
+        },
+        "title": "RegimeStrategyPredicate",
         "type": "object"
       },
       "RemoveBrokerAccountRequest": {
@@ -23047,6 +23085,13 @@
               }
             ]
           },
+          "regimeGates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StrategyRegimeGatePlan-Input"
+            },
+            "title": "Regimegates",
+            "type": "object"
+          },
           "regimePolicy": {
             "anyOf": [
               {
@@ -23335,6 +23380,13 @@
                 "type": "null"
               }
             ]
+          },
+          "regimeGates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StrategyRegimeGatePlan-Output"
+            },
+            "title": "Regimegates",
+            "type": "object"
           },
           "regimePolicy": {
             "anyOf": [
@@ -23758,6 +23810,67 @@
           "strategyName"
         ],
         "title": "StrategyReferenceInput",
+        "type": "object"
+      },
+      "StrategyRegimeAllocation": {
+        "additionalProperties": false,
+        "properties": {
+          "strategyRef": {
+            "$ref": "#/components/schemas/ConfigReference"
+          },
+          "weight": {
+            "exclusiveMinimum": 0.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "strategyRef",
+          "weight"
+        ],
+        "title": "StrategyRegimeAllocation",
+        "type": "object"
+      },
+      "StrategyRegimeGatePlan-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyRegimeAllocation"
+            },
+            "minItems": 1,
+            "title": "Allocations",
+            "type": "array"
+          },
+          "when": {
+            "$ref": "#/components/schemas/RegimeStrategyPredicate"
+          }
+        },
+        "required": [
+          "allocations"
+        ],
+        "title": "StrategyRegimeGatePlan",
+        "type": "object"
+      },
+      "StrategyRegimeGatePlan-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyRegimeAllocation"
+            },
+            "minItems": 1,
+            "title": "Allocations",
+            "type": "array"
+          },
+          "when": {
+            "$ref": "#/components/schemas/RegimeStrategyPredicate"
+          }
+        },
+        "required": [
+          "allocations"
+        ],
+        "title": "StrategyRegimeGatePlan",
         "type": "object"
       },
       "StrategyRiskAuditPolicy": {

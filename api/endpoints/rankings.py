@@ -4,7 +4,6 @@ import logging
 from datetime import date, datetime
 from typing import Any, List, Literal
 
-from asset_allocation_contracts.regime import RegimeGate
 from asset_allocation_contracts.strategy import (
     RankingSchemaDraftGenerationRequest,
     RankingSchemaDraftGenerationResponse,
@@ -20,6 +19,7 @@ from api.service.ranking_draft_generation import (
     generate_ranking_schema_draft,
 )
 from core.ranking_engine.catalog import list_gold_ranking_catalog
+from core.ranking_engine.compat import legacy_ranking_regime_gate_payload, normalize_ranking_schema_config_payload
 from core.ranking_engine.contracts import RankingMaterializationSummary, RankingSchemaConfig
 from core.ranking_engine.service import materialize_strategy_rankings, preview_strategy_rankings
 from core.ranking_repository import RankingRepository
@@ -58,7 +58,7 @@ class RankingSchemaSummaryResponse(BaseModel):
     thesis: str = ""
     whatToMonitor: list[str] = Field(default_factory=list)
     updatedAt: datetime | None = None
-    regimeGate: RegimeGate | None = None
+    legacyRegimeGate: dict[str, Any] | None = None
 
 
 class RankingSchemaRevisionResponse(BaseModel):
@@ -151,7 +151,6 @@ def _build_detail_response(schema: dict[str, Any]) -> RankingSchemaDetailRespons
 
 def _build_summary_response(schema: dict[str, Any]) -> RankingSchemaSummaryResponse:
     config = schema.get("config") or {}
-    regime_gate = config.get("regimeGate")
     return RankingSchemaSummaryResponse(
         name=str(schema.get("name") or ""),
         description=str(schema.get("description") or ""),
@@ -165,7 +164,7 @@ def _build_summary_response(schema: dict[str, Any]) -> RankingSchemaSummaryRespo
             str(item).strip() for item in (schema.get("whatToMonitor") or []) if str(item).strip()
         ],
         updatedAt=schema.get("updatedAt") or schema.get("updated_at"),
-        regimeGate=RegimeGate.model_validate(regime_gate) if regime_gate is not None else None,
+        legacyRegimeGate=legacy_ranking_regime_gate_payload(config),
     )
 
 
@@ -174,7 +173,7 @@ def _build_revision_response(schema: dict[str, Any]) -> RankingSchemaRevisionRes
         name=str(schema.get("name") or ""),
         version=int(schema.get("version") or 1),
         description=str(schema.get("description") or ""),
-        config=RankingSchemaConfig.model_validate(schema.get("config") or {}),
+        config=RankingSchemaConfig.model_validate(normalize_ranking_schema_config_payload(schema.get("config") or {})),
         status=str(schema.get("status") or "active"),
         intendedUse=str(schema.get("intendedUse") or "research"),
         thesis=str(schema.get("thesis") or ""),
@@ -355,7 +354,9 @@ async def preview_rankings(payload: RankingPreviewRequest, request: Request) -> 
             schema_record = repo.get_ranking_schema(str(payload.schemaName))
             if not schema_record:
                 raise HTTPException(status_code=404, detail=f"Ranking schema '{payload.schemaName}' not found")
-            ranking_schema = RankingSchemaConfig.model_validate(schema_record.get("config") or {})
+            ranking_schema = RankingSchemaConfig.model_validate(
+                normalize_ranking_schema_config_payload(schema_record.get("config") or {})
+            )
         preview = preview_strategy_rankings(
             dsn,
             strategy_name=payload.strategyName,

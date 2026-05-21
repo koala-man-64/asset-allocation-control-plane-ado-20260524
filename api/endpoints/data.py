@@ -22,6 +22,7 @@ from asset_allocation_runtime_common.market_data.delta_core import load_delta
 from asset_allocation_runtime_common.market_data.pipeline import DataPaths
 from asset_allocation_runtime_common.foundation.postgres import PostgresError, connect
 from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME
+from core.ranking_engine.compat import normalize_ranking_schema_config_payload
 from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_engine.service import compute_schema_rankings_for_screener
 from core.ranking_repository import RankingRepository
@@ -291,13 +292,7 @@ def _ranking_component_column(index: int) -> str:
 
 
 def _ranking_schema_config_payload(value: object) -> dict[str, Any]:
-    if isinstance(value, str):
-        return json.loads(value)
-    if isinstance(value, dict):
-        return value
-    if hasattr(value, "model_dump"):
-        return value.model_dump(exclude_none=True)  # type: ignore[no-any-return]
-    return dict(value or {})  # type: ignore[arg-type]
+    return normalize_ranking_schema_config_payload(value)
 
 
 def _validate_ticker(value: Optional[str]) -> Optional[str]:
