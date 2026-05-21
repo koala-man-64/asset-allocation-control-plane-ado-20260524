@@ -389,10 +389,7 @@ def _resolve_loaded_column_sql_and_kind(table_name: str, table_spec: Any, column
 
     column_identifier = universe_service._quote_identifier(column_name)
     if resolved_field_spec and resolved_field_spec.candidate_sql:
-        select_sql = (
-            f'{universe_service._render_candidate_sql(resolved_field_spec.candidate_sql, column_identifier)} '
-            f"AS {column_identifier}"
-        )
+        select_sql = universe_service._render_candidate_sql(resolved_field_spec.candidate_sql, column_identifier)
         return select_sql, resolved_field_spec.value_kind
 
     resolved_value_kind = (
@@ -450,11 +447,18 @@ def _load_table_frames(
                 column: _resolve_loaded_column_sql_and_kind(table_name, spec, column)
                 for column in selected_columns
             }
+            raw_aliases = {
+                column: f"__ranking_value_{index}"
+                for index, column in enumerate(selected_columns)
+            }
             select_parts = [
                 f"{universe_service._quote_identifier(spec.as_of_column)} AS date",
                 f'{universe_service._quote_identifier("symbol")} AS symbol',
             ]
-            select_parts.extend(select_sql for select_sql, _value_kind in resolved_column_specs.values())
+            select_parts.extend(
+                f"{select_sql} AS {universe_service._quote_identifier(raw_aliases[column])}"
+                for column, (select_sql, _value_kind) in resolved_column_specs.items()
+            )
             query = f"""
                 SELECT {", ".join(select_parts)}
                 FROM {universe_service._quote_identifier(spec.schema)}.{universe_service._quote_identifier(spec.name)}
@@ -474,7 +478,7 @@ def _load_table_frames(
             for column in selected_columns:
                 normalized = f"{table_name}__{column}"
                 _select_sql, value_kind = resolved_column_specs[column]
-                frame[normalized] = _coerce_loaded_series(frame[column], value_kind)
+                frame[normalized] = _coerce_loaded_series(frame[raw_aliases[column]], value_kind)
             frames[table_name] = frame[["date", "symbol", *[f"{table_name}__{column}" for column in selected_columns]]]
     return frames
 

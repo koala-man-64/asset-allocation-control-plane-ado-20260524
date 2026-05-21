@@ -7,6 +7,7 @@ import pandas as pd
 from core.ranking_engine.naming import build_scoped_identifier, slugify_strategy_output_table
 from core.ranking_engine.service import (
     _apply_transforms,
+    compute_schema_rankings_for_screener,
     _compute_rankings_dataframe,
     _evaluate_universe_mask,
     _load_table_frames,
@@ -250,14 +251,22 @@ def test_load_table_frames_uses_declared_schema_and_preserves_universe_field_typ
             (
                 date(2026, 3, 7),
                 "AAPL",
-                "Technology",
-                True,
                 "US",
                 None,
                 3_000_000_000.0,
+                "Technology",
+                True,
             )
         ],
-        columns=["date", "symbol", "sector", "status", "country", "delisting_date", "market_cap"],
+        columns=[
+            "date",
+            "symbol",
+            "__ranking_value_0",
+            "__ranking_value_1",
+            "__ranking_value_2",
+            "__ranking_value_3",
+            "__ranking_value_4",
+        ],
     )
     monkeypatch.setattr("core.ranking_engine.service.connect", lambda _dsn: _FakeConnection(cursor))
 
@@ -330,6 +339,149 @@ def test_load_table_frames_uses_declared_schema_and_preserves_universe_field_typ
     assert bool(frame.loc[0, "symbols__status"]) is True
     assert pd.isna(frame.loc[0, "symbols__delisting_date"])
     assert frame.loc[0, "symbols__market_cap"] == 3_000_000_000.0
+
+
+def test_load_table_frames_aliases_required_key_columns(monkeypatch) -> None:
+    cursor = _ResultCursor(
+        rows=[(date(2026, 3, 7), "aapl", date(2026, 3, 7), "aapl")],
+        columns=["date", "symbol", "__ranking_value_0", "__ranking_value_1"],
+    )
+    monkeypatch.setattr("core.ranking_engine.service.connect", lambda _dsn: _FakeConnection(cursor))
+
+    table_spec = universe_service.UniverseTableSpec(
+        schema="gold",
+        name="market_data",
+        as_of_column="date",
+        columns={
+            "date": universe_service.UniverseColumnSpec(
+                name="date",
+                data_type="date",
+                value_kind="date",
+                operators=("eq", "is_not_null"),
+            ),
+            "symbol": universe_service.UniverseColumnSpec(
+                name="symbol",
+                data_type="text",
+                value_kind="string",
+                operators=("eq",),
+            ),
+        },
+    )
+
+    frames = _load_table_frames(
+        "postgresql://test:test@localhost:5432/asset_allocation",
+        table_specs={"market_data": table_spec},
+        required_columns={"market_data": {"date", "symbol"}},
+        start_date=date(2026, 3, 7),
+        end_date=date(2026, 3, 7),
+    )
+
+    sql, _params = cursor.execute_calls[0]
+    frame = frames["market_data"]
+
+    assert '"date" AS date' in sql
+    assert '"symbol" AS symbol' in sql
+    assert '"date" AS "__ranking_value_0"' in sql
+    assert '"symbol" AS "__ranking_value_1"' in sql
+    assert not frame.columns.duplicated().any()
+    assert frame.columns.tolist() == ["date", "symbol", "market_data__date", "market_data__symbol"]
+    assert frame.loc[0, "date"] == date(2026, 3, 7)
+    assert frame.loc[0, "symbol"] == "AAPL"
+    assert frame.loc[0, "market_data__date"] == date(2026, 3, 7)
+    assert frame.loc[0, "market_data__symbol"] == "aapl"
+
+
+def test_compute_schema_rankings_for_screener_handles_default_universe_key_columns(monkeypatch) -> None:
+    cursor = _ResultCursor(
+        rows=[(date(2026, 3, 7), "AAPL", date(2026, 3, 7), 25_000_000.0)],
+        columns=["date", "symbol", "__ranking_value_0", "__ranking_value_1"],
+    )
+    table_spec = universe_service.UniverseTableSpec(
+        schema="gold",
+        name="market_data",
+        as_of_column="date",
+        columns={
+            "date": universe_service.UniverseColumnSpec(
+                name="date",
+                data_type="date",
+                value_kind="date",
+                operators=("eq", "is_not_null"),
+            ),
+            "symbol": universe_service.UniverseColumnSpec(
+                name="symbol",
+                data_type="text",
+                value_kind="string",
+                operators=("eq",),
+            ),
+            "dollar_volume_20d": universe_service.UniverseColumnSpec(
+                name="dollar_volume_20d",
+                data_type="double precision",
+                value_kind="number",
+                operators=("eq", "gt", "gte", "lt", "lte"),
+            ),
+        },
+    )
+    ranking_universe = universe_service._normalize_universe_definition(
+        {
+            "source": "postgres_gold",
+            "root": {
+                "kind": "group",
+                "operator": "and",
+                "clauses": [
+                    {"kind": "condition", "field": "market.trade_date", "operator": "is_not_null"},
+                    {"kind": "condition", "field": "market.timestamp", "operator": "is_not_null"},
+                ],
+            },
+        }
+    )
+    ranking_schema = RankingSchemaConfig.model_validate(
+        {
+            "universeConfigName": "diagnostic-consensus-confidence",
+            "groups": [
+                {
+                    "name": "liquidity",
+                    "weight": 1,
+                    "factors": [
+                        {
+                            "name": "dollar_volume_20d",
+                            "table": "market_data",
+                            "column": "dollar_volume_20d",
+                            "weight": 1,
+                            "direction": "desc",
+                            "missingValuePolicy": "exclude",
+                            "transforms": [],
+                        }
+                    ],
+                    "transforms": [],
+                }
+            ],
+            "overallTransforms": [],
+        }
+    )
+
+    monkeypatch.setattr("core.ranking_engine.service.connect", lambda _dsn: _FakeConnection(cursor))
+    monkeypatch.setattr(
+        "core.ranking_engine.service.universe_service._load_gold_table_specs",
+        lambda _dsn: {"market_data": table_spec},
+    )
+    monkeypatch.setattr("core.ranking_engine.service._resolve_ranking_universe", lambda _dsn, _schema: ranking_universe)
+
+    ranked = compute_schema_rankings_for_screener(
+        "postgresql://test:test@localhost:5432/asset_allocation",
+        ranking_schema=ranking_schema,
+        as_of_date=date(2026, 3, 7),
+    )
+
+    assert not ranked.empty
+    assert ranked.to_dict("records") == [
+        {
+            "date": date(2026, 3, 7),
+            "symbol": "AAPL",
+            "score": 25_000_000.0,
+            "rank": 1,
+            "ranking_component__0": 25_000_000.0,
+        }
+    ]
 
 
 def test_write_rankings_to_platinum_copies_score_and_rank(monkeypatch) -> None:
