@@ -13,6 +13,10 @@ from tests.api._client import get_test_client
 class _FakePullRequestClient:
     reviewers_payload: list[dict[str, Any]] = []
     build_payload: dict[str, Any] = {}
+    timeline_payload: dict[str, Any] = {"records": []}
+    approvals_payload: list[dict[str, Any]] = []
+    approval_update_payload: dict[str, Any] = {"value": []}
+    approval_update_error: Exception | None = None
     policy_evaluations_payload: list[dict[str, Any]] = []
     requeued_policy_payload: dict[str, Any] = {
         "evaluationId": "eval-1",
@@ -23,6 +27,9 @@ class _FakePullRequestClient:
     queue_calls: list[dict[str, Any]] = []
     policy_evaluation_calls: list[dict[str, Any]] = []
     requeue_policy_calls: list[dict[str, Any]] = []
+    timeline_calls: list[dict[str, Any]] = []
+    approval_query_calls: list[dict[str, Any]] = []
+    approval_update_calls: list[dict[str, Any]] = []
 
     def __init__(self, _cfg: Any) -> None:
         return None
@@ -50,6 +57,32 @@ class _FakePullRequestClient:
 
     def get_build(self, *, build_id: int) -> dict[str, Any]:
         return dict(self.build_payload)
+
+    def get_build_timeline(self, *, build_id: int) -> dict[str, Any]:
+        self.timeline_calls.append({"build_id": build_id})
+        return dict(self.timeline_payload)
+
+    def list_pipeline_approvals(
+        self,
+        *,
+        approval_ids: list[str] | None = None,
+        state: str | None = None,
+        top: int = 100,
+    ) -> list[dict[str, Any]]:
+        self.approval_query_calls.append(
+            {
+                "approval_ids": list(approval_ids or []),
+                "state": state,
+                "top": top,
+            }
+        )
+        return list(self.approvals_payload)
+
+    def approve_pipeline_approval(self, *, approval_id: str, comment: str | None = None) -> dict[str, Any]:
+        self.approval_update_calls.append({"approval_id": approval_id, "comment": comment})
+        if self.approval_update_error is not None:
+            raise self.approval_update_error
+        return dict(self.approval_update_payload)
 
     def list_policy_evaluations(self, *, project_id: str, pull_request_id: int) -> list[dict[str, Any]]:
         self.policy_evaluation_calls.append(
@@ -88,6 +121,10 @@ class _FakePullRequestClient:
     def reset(cls) -> None:
         cls.reviewers_payload = []
         cls.build_payload = {}
+        cls.timeline_payload = {"records": []}
+        cls.approvals_payload = []
+        cls.approval_update_payload = {"value": []}
+        cls.approval_update_error = None
         cls.policy_evaluations_payload = []
         cls.requeued_policy_payload = {
             "evaluationId": "eval-1",
@@ -98,6 +135,9 @@ class _FakePullRequestClient:
         cls.queue_calls.clear()
         cls.policy_evaluation_calls.clear()
         cls.requeue_policy_calls.clear()
+        cls.timeline_calls.clear()
+        cls.approval_query_calls.clear()
+        cls.approval_update_calls.clear()
 
 
 class _FakeAuthManager:
@@ -137,6 +177,49 @@ def _configure_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("API_OIDC_ISSUER", "https://issuer.example.com")
     monkeypatch.setenv("API_OIDC_AUDIENCE", "asset-allocation-api")
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://app:password@db.example.com:5432/app")
+
+
+def _pending_approval_fixture(approval_id: str = "b2d2ab90-b959-4cc1-a63b-663965c445d2") -> None:
+    _FakePullRequestClient.build_payload = {
+        "id": 1960,
+        "buildNumber": "asset-allocation-ui-deploy-20260517.3",
+        "status": "inProgress",
+        "sourceBranch": "refs/pull/280/merge",
+        "definition": {
+            "id": 44,
+            "name": "asset-allocation-ui-deploy",
+            "project": {"id": "project-1"},
+        },
+        "repository": {"id": "repo-ui", "name": "asset-allocation-ui", "type": "TfsGit"},
+    }
+    _FakePullRequestClient.timeline_payload = {
+        "records": [
+            {
+                "type": "Checkpoint.Approval",
+                "name": "Deploy approval",
+                "state": "inProgress",
+                "identifier": approval_id,
+            }
+        ]
+    }
+    _FakePullRequestClient.approvals_payload = [
+        {
+            "id": approval_id,
+            "status": "pending",
+            "steps": [
+                {
+                    "status": "pending",
+                    "assignedApprover": {
+                        "displayName": "Rudy Prokes",
+                        "uniqueName": "rdprokes@example.com",
+                    },
+                }
+            ],
+        }
+    ]
+    _FakePullRequestClient.approval_update_payload = {
+        "value": [{"id": approval_id, "status": "approved"}],
+    }
 
 
 @pytest.mark.asyncio
@@ -277,6 +360,193 @@ async def test_retry_pull_request_validation_queues_new_run(monkeypatch: pytest.
     ]
     assert _FakePullRequestClient.requeue_policy_calls == [{"evaluation_id": "eval-1"}]
     assert _FakePullRequestClient.queue_calls == []
+
+
+@pytest.mark.asyncio
+async def test_approve_pull_request_pipeline_check_patches_pending_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_oidc(monkeypatch)
+    _FakePullRequestClient.reset()
+    approval_id = "b2d2ab90-b959-4cc1-a63b-663965c445d2"
+    _pending_approval_fixture(approval_id)
+
+    with patch("api.endpoints.system.azure_devops_pull_request_config_from_env", return_value=object()), patch(
+        "api.endpoints.system.AzureDevOpsPullRequestClient",
+        _FakePullRequestClient,
+    ):
+        app = create_app()
+        app.state.auth = _FakeAuthManager(
+            roles=["AssetAllocation.System.Operate"],
+            username="rdprokes@example.com",
+            display_name="Rudy Prokes",
+        )
+        async with get_test_client(app) as client:
+            response = await client.post(
+                "/api/system/pull-request-sync/repo-ui/280/approve-check",
+                json={"runId": 1960, "approvalId": approval_id, "comment": "Approve deploy."},
+            )
+
+    assert response.status_code == 200
+    assert response.json()["action"] == "approve-check"
+    assert response.json()["approvalId"] == approval_id
+    assert response.json()["approvalStatus"] == "approved"
+    assert _FakePullRequestClient.timeline_calls == [{"build_id": 1960}]
+    assert _FakePullRequestClient.approval_query_calls == [
+        {"approval_ids": [approval_id], "state": None, "top": 1}
+    ]
+    assert _FakePullRequestClient.approval_update_calls == [
+        {"approval_id": approval_id, "comment": "Approve deploy."}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_approve_pull_request_pipeline_check_rejects_non_matching_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_oidc(monkeypatch)
+    _FakePullRequestClient.reset()
+    _pending_approval_fixture()
+    _FakePullRequestClient.build_payload["sourceBranch"] = "refs/heads/main"
+
+    with patch("api.endpoints.system.azure_devops_pull_request_config_from_env", return_value=object()), patch(
+        "api.endpoints.system.AzureDevOpsPullRequestClient",
+        _FakePullRequestClient,
+    ):
+        app = create_app()
+        app.state.auth = _FakeAuthManager(
+            roles=["AssetAllocation.System.Operate"],
+            username="rdprokes@example.com",
+            display_name="Rudy Prokes",
+        )
+        async with get_test_client(app) as client:
+            response = await client.post(
+                "/api/system/pull-request-sync/repo-ui/280/approve-check",
+                json={"runId": 1960, "approvalId": "b2d2ab90-b959-4cc1-a63b-663965c445d2"},
+            )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Validation run does not belong to the requested pull request."
+    assert _FakePullRequestClient.approval_update_calls == []
+
+
+@pytest.mark.asyncio
+async def test_approve_pull_request_pipeline_check_rejects_already_approved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_oidc(monkeypatch)
+    _FakePullRequestClient.reset()
+    approval_id = "b2d2ab90-b959-4cc1-a63b-663965c445d2"
+    _pending_approval_fixture(approval_id)
+    _FakePullRequestClient.approvals_payload = [{"id": approval_id, "status": "approved"}]
+
+    with patch("api.endpoints.system.azure_devops_pull_request_config_from_env", return_value=object()), patch(
+        "api.endpoints.system.AzureDevOpsPullRequestClient",
+        _FakePullRequestClient,
+    ):
+        app = create_app()
+        app.state.auth = _FakeAuthManager(
+            roles=["AssetAllocation.System.Operate"],
+            username="rdprokes@example.com",
+            display_name="Rudy Prokes",
+        )
+        async with get_test_client(app) as client:
+            response = await client.post(
+                "/api/system/pull-request-sync/repo-ui/280/approve-check",
+                json={"runId": 1960, "approvalId": approval_id},
+            )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Pipeline approval is approved, not pending."
+    assert _FakePullRequestClient.approval_update_calls == []
+
+
+@pytest.mark.asyncio
+async def test_approve_pull_request_pipeline_check_requires_approval_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_oidc(monkeypatch)
+    _FakePullRequestClient.reset()
+
+    with patch("api.endpoints.system.azure_devops_pull_request_config_from_env", return_value=object()), patch(
+        "api.endpoints.system.AzureDevOpsPullRequestClient",
+        _FakePullRequestClient,
+    ):
+        app = create_app()
+        app.state.auth = _FakeAuthManager(
+            roles=["AssetAllocation.System.Operate"],
+            username="rdprokes@example.com",
+            display_name="Rudy Prokes",
+        )
+        async with get_test_client(app) as client:
+            response = await client.post(
+                "/api/system/pull-request-sync/repo-ui/280/approve-check",
+                json={"runId": 1960},
+            )
+
+    assert response.status_code == 422
+    assert _FakePullRequestClient.approval_update_calls == []
+
+
+@pytest.mark.asyncio
+async def test_approve_pull_request_pipeline_check_requires_operate_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_oidc(monkeypatch)
+    _FakePullRequestClient.reset()
+    _pending_approval_fixture()
+
+    with patch("api.endpoints.system.azure_devops_pull_request_config_from_env", return_value=object()), patch(
+        "api.endpoints.system.AzureDevOpsPullRequestClient",
+        _FakePullRequestClient,
+    ):
+        app = create_app()
+        app.state.auth = _FakeAuthManager(
+            roles=[],
+            username="rdprokes@example.com",
+            display_name="Rudy Prokes",
+        )
+        async with get_test_client(app) as client:
+            response = await client.post(
+                "/api/system/pull-request-sync/repo-ui/280/approve-check",
+                json={"runId": 1960, "approvalId": "b2d2ab90-b959-4cc1-a63b-663965c445d2"},
+            )
+
+    assert response.status_code in {401, 403}
+    assert _FakePullRequestClient.approval_update_calls == []
+
+
+@pytest.mark.asyncio
+async def test_approve_pull_request_pipeline_check_maps_azure_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_oidc(monkeypatch)
+    _FakePullRequestClient.reset()
+    approval_id = "b2d2ab90-b959-4cc1-a63b-663965c445d2"
+    _pending_approval_fixture(approval_id)
+    _FakePullRequestClient.approval_update_error = RuntimeError("403 Forbidden: approval denied")
+
+    with patch("api.endpoints.system.azure_devops_pull_request_config_from_env", return_value=object()), patch(
+        "api.endpoints.system.AzureDevOpsPullRequestClient",
+        _FakePullRequestClient,
+    ):
+        app = create_app()
+        app.state.auth = _FakeAuthManager(
+            roles=["AssetAllocation.System.Operate"],
+            username="rdprokes@example.com",
+            display_name="Rudy Prokes",
+        )
+        async with get_test_client(app) as client:
+            response = await client.post(
+                "/api/system/pull-request-sync/repo-ui/280/approve-check",
+                json={"runId": 1960, "approvalId": approval_id},
+            )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Failed to approve pipeline gate: 403 Forbidden: approval denied"
+    assert _FakePullRequestClient.approval_update_calls == [
+        {"approval_id": approval_id, "comment": None}
+    ]
 
 
 @pytest.mark.asyncio

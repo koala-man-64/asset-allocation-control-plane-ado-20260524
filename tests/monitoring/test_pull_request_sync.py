@@ -22,6 +22,8 @@ class FakePullRequestClient:
         work_items: dict[tuple[str, int], Sequence[dict[str, Any]]] | None = None,
         reviewers: dict[tuple[str, int], Sequence[dict[str, Any]]] | None = None,
         builds_by_branch: dict[str, Sequence[dict[str, Any]]] | None = None,
+        timelines_by_build: dict[int, dict[str, Any]] | None = None,
+        approvals_by_id: dict[str, dict[str, Any]] | None = None,
         work_item_details: Sequence[dict[str, Any]] | None = None,
     ) -> None:
         self._pull_requests = pull_requests
@@ -30,6 +32,8 @@ class FakePullRequestClient:
         self._work_items = work_items or {}
         self._reviewers = reviewers or {}
         self._builds_by_branch = builds_by_branch or {}
+        self._timelines_by_build = timelines_by_build or {}
+        self._approvals_by_id = approvals_by_id or {}
         self._work_item_details = list(work_item_details or [])
 
     def list_active_pull_requests(self, *, top: int = 100) -> list[dict[str, Any]]:
@@ -55,6 +59,22 @@ class FakePullRequestClient:
 
     def list_builds_for_branch(self, *, branch_name: str, top: int = 25) -> list[dict[str, Any]]:
         return list(self._builds_by_branch.get(branch_name, []))[:top]
+
+    def get_build_timeline(self, *, build_id: int) -> dict[str, Any]:
+        return dict(self._timelines_by_build.get(int(build_id), {"records": []}))
+
+    def list_pipeline_approvals(
+        self,
+        *,
+        approval_ids: Sequence[str] | None = None,
+        state: str | None = None,
+        top: int = 100,
+    ) -> list[dict[str, Any]]:
+        ids = [str(item) for item in approval_ids or []]
+        approvals = [self._approvals_by_id[item] for item in ids if item in self._approvals_by_id]
+        if state:
+            approvals = [item for item in approvals if str(item.get("status") or "").lower() == state]
+        return approvals[:top]
 
 
 def _pr(
@@ -247,6 +267,74 @@ def test_collect_pull_request_sync_collects_reviewers_and_failed_validation_runs
     assert row["stages"][0]["action"]["kind"] == "retry-stage"
 
 
+def test_collect_pull_request_sync_projects_pending_pipeline_approvals() -> None:
+    source_sha = "2222222222222222222222222222222222222222"
+    target_sha = "1111111111111111111111111111111111111111"
+    approval_id = "b2d2ab90-b959-4cc1-a63b-663965c445d2"
+    client = FakePullRequestClient(
+        pull_requests=[_pr(source_sha=source_sha, target_sha=target_sha)],
+        refs={
+            ("repo-ui", "refs/heads/feature"): source_sha,
+            ("repo-ui", "refs/heads/main"): target_sha,
+        },
+        builds_by_branch={
+            "refs/pull/280/merge": [
+                {
+                    "id": 1960,
+                    "buildNumber": "asset-allocation-ui-deploy-20260517.3",
+                    "status": "inProgress",
+                    "definition": {"id": 44, "name": "asset-allocation-ui-deploy"},
+                    "repository": {"id": "repo-ui", "name": "asset-allocation-ui", "type": "TfsGit"},
+                }
+            ]
+        },
+        timelines_by_build={
+            1960: {
+                "records": [
+                    {
+                        "type": "Checkpoint.Approval",
+                        "name": "Deploy approval",
+                        "state": "inProgress",
+                        "identifier": approval_id,
+                    }
+                ]
+            }
+        },
+        approvals_by_id={
+            approval_id: {
+                "id": approval_id,
+                "status": "pending",
+                "instructions": "Approve production deploy.",
+                "steps": [
+                    {
+                        "status": "pending",
+                        "assignedApprover": {
+                            "displayName": "Rudy Prokes",
+                            "uniqueName": "rdprokes@example.com",
+                        },
+                    }
+                ],
+            }
+        },
+    )
+
+    payload = collect_pull_request_sync(
+        checked_at="2026-05-17T12:00:00+00:00",
+        env={
+            "SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL": "https://dev.azure.com/example",
+            "SYSTEM_STATUS_AZURE_DEVOPS_PROJECT": "AdaptiveAssetAllocation",
+        },
+        ado_client=client,
+    )
+
+    assert payload["summary"]["pendingApprovals"] == 1
+    stage = payload["pullRequests"][0]["stages"][0]
+    assert stage["action"]["kind"] == "approve-check"
+    assert stage["approval"]["approvalId"] == approval_id
+    assert stage["approval"]["approverUniqueName"] == "rdprokes@example.com"
+    assert stage["approval"]["instructions"] == "Approve production deploy."
+
+
 def test_collect_pull_request_sync_ignores_stale_failed_validation_runs() -> None:
     source_sha = "2222222222222222222222222222222222222222"
     target_sha = "1111111111111111111111111111111111111111"
@@ -332,4 +420,47 @@ def test_pull_request_client_requeues_policy_evaluation_with_preview_api() -> No
 
     assert evaluations == [{"evaluationId": "eval-1"}]
     assert requeued == {"evaluationId": "eval-1", "status": "queued"}
+    assert [request.method for request in requests] == ["GET", "PATCH"]
+
+
+def test_pull_request_client_queries_and_approves_pipeline_approval() -> None:
+    requests: list[httpx.Request] = []
+    approval_id = "b2d2ab90-b959-4cc1-a63b-663965c445d2"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        params = dict(request.url.params.multi_items())
+        assert params["api-version"] == "7.1"
+        if request.method == "GET":
+            assert request.url.path.endswith("/AdaptiveAssetAllocation/_apis/pipelines/approvals")
+            assert params["approvalIds"] == approval_id
+            assert params["state"] == "pending"
+            assert params["$expand"] == "steps"
+            return httpx.Response(200, json={"value": [{"id": approval_id, "status": "pending"}]})
+        if request.method == "PATCH":
+            assert request.url.path.endswith("/AdaptiveAssetAllocation/_apis/pipelines/approvals")
+            assert json.loads(request.content.decode("utf-8")) == [
+                {
+                    "approvalId": approval_id,
+                    "status": "approved",
+                    "comment": "Approved from test.",
+                }
+            ]
+            return httpx.Response(200, json={"value": [{"id": approval_id, "status": "approved"}]})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = AzureDevOpsPullRequestClient(
+        AzureDevOpsPullRequestConfig(
+            org_url="https://dev.azure.com/example",
+            project="AdaptiveAssetAllocation",
+            pat="token",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    approvals = client.list_pipeline_approvals(approval_ids=[approval_id], state="pending")
+    approved = client.approve_pipeline_approval(approval_id=approval_id, comment="Approved from test.")
+
+    assert approvals == [{"id": approval_id, "status": "pending"}]
+    assert approved == {"value": [{"id": approval_id, "status": "approved"}]}
     assert [request.method for request in requests] == ["GET", "PATCH"]

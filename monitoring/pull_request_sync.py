@@ -18,6 +18,7 @@ DEFAULT_PULL_REQUEST_BUILD_TOP = 25
 
 _HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _FAILED_BUILD_RESULTS = {"failed", "canceled", "cancelled", "partiallysucceeded"}
+_PENDING_APPROVAL_STATES = {"pending", "inprogress"}
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class AzureDevOpsPullRequestClient:
         path: str,
         *,
         params: Mapping[str, Any] | None = None,
-        json_body: Mapping[str, Any] | None = None,
+        json_body: Any | None = None,
         api_version: str | None = None,
     ) -> dict[str, Any]:
         url = f"{self._config.org_url.rstrip('/')}/{self._config.project}{path}"
@@ -166,6 +167,47 @@ class AzureDevOpsPullRequestClient:
 
     def get_build(self, *, build_id: int) -> dict[str, Any]:
         return self._request_json("GET", f"/_apis/build/builds/{int(build_id)}")
+
+    def get_build_timeline(self, *, build_id: int) -> dict[str, Any]:
+        return self._request_json("GET", f"/_apis/build/builds/{int(build_id)}/timeline")
+
+    def list_pipeline_approvals(
+        self,
+        *,
+        approval_ids: Sequence[str] | None = None,
+        state: str | None = None,
+        top: int = 100,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {
+            "$expand": "steps",
+            "top": str(max(1, min(int(top), 100))),
+        }
+        cleaned_ids = [str(item or "").strip() for item in approval_ids or [] if str(item or "").strip()]
+        if cleaned_ids:
+            params["approvalIds"] = ",".join(cleaned_ids)
+        if state:
+            params["state"] = str(state).strip()
+        payload = self._request_json("GET", "/_apis/pipelines/approvals", params=params)
+        values = payload.get("value") if isinstance(payload, dict) else None
+        return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def approve_pipeline_approval(
+        self,
+        *,
+        approval_id: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        approval_id_text = str(approval_id or "").strip()
+        if not approval_id_text:
+            raise ValueError("Azure DevOps pipeline approval id is required.")
+        body = [
+            {
+                "approvalId": approval_id_text,
+                "status": "approved",
+                "comment": str(comment or "Approved from System Status.").strip(),
+            }
+        ]
+        return self._request_json("PATCH", "/_apis/pipelines/approvals", json_body=body)
 
     def list_builds_for_branch(
         self,
@@ -570,6 +612,136 @@ def _failed_stage_from_build(build: Mapping[str, Any], *, env: Mapping[str, str]
     }
 
 
+def _timeline_records(timeline: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    records = timeline.get("records") if isinstance(timeline, Mapping) else None
+    return [record for record in records if isinstance(record, Mapping)] if isinstance(records, list) else []
+
+
+def _approval_id_from_timeline_record(record: Mapping[str, Any]) -> str:
+    for key in ("identifier", "approvalId"):
+        value = str(record.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _is_pending_approval_timeline_record(record: Mapping[str, Any]) -> bool:
+    record_type = str(record.get("type") or "").strip().lower()
+    state = str(record.get("state") or "").strip().lower()
+    result = str(record.get("result") or "").strip().lower()
+    if record_type != "checkpoint.approval":
+        return False
+    if result in {"succeeded", "failed", "canceled", "cancelled", "skipped"}:
+        return False
+    return state in _PENDING_APPROVAL_STATES
+
+
+def _normalize_pipeline_approval_status(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if text == "timedout":
+        text = "timed-out"
+    return text if text in {"pending", "approved", "rejected", "skipped"} else "unknown"
+
+
+def _identity_unique_name(identity: Mapping[str, Any]) -> str:
+    return str(identity.get("uniqueName") or identity.get("mailAddress") or identity.get("id") or "").strip()
+
+
+def _assigned_approver(approval: Mapping[str, Any]) -> Mapping[str, Any]:
+    steps = approval.get("steps") if isinstance(approval.get("steps"), list) else []
+    for step in steps:
+        if not isinstance(step, Mapping):
+            continue
+        status = _normalize_pipeline_approval_status(step.get("status"))
+        assigned = step.get("assignedApprover") if isinstance(step.get("assignedApprover"), Mapping) else {}
+        if status == "pending" and assigned:
+            return assigned
+    for step in steps:
+        if not isinstance(step, Mapping):
+            continue
+        assigned = step.get("assignedApprover") if isinstance(step.get("assignedApprover"), Mapping) else {}
+        if assigned:
+            return assigned
+    return {}
+
+
+def _pending_approval_stages_from_build(
+    build: Mapping[str, Any],
+    *,
+    timeline: Mapping[str, Any],
+    approvals_by_id: Mapping[str, Mapping[str, Any]],
+    env: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    build_id = _to_int_or_none(build.get("id"))
+    if build_id is None:
+        return []
+
+    definition = build.get("definition") if isinstance(build.get("definition"), dict) else {}
+    pipeline_name = str(definition.get("name") or "").strip() or "Pull request validation"
+    build_number = str(build.get("buildNumber") or "").strip() or None
+    href = _build_web_url(build, env=env)
+    links = [{"label": "Build", "href": href}] if href else []
+    stages: list[dict[str, Any]] = []
+
+    for record in _timeline_records(timeline):
+        if not _is_pending_approval_timeline_record(record):
+            continue
+        approval_id = _approval_id_from_timeline_record(record)
+        record_name = str(record.get("name") or "").strip()
+        if not approval_id:
+            stages.append(
+                {
+                    "name": record_name or "Pipeline approval",
+                    "status": "pending",
+                    "result": "pending",
+                    "runId": build_id,
+                    "runName": build_number,
+                    "pipelineName": pipeline_name,
+                    "links": links,
+                    "warnings": ["Pending pipeline approval is missing an Azure DevOps approval id."],
+                }
+            )
+            continue
+
+        approval = approvals_by_id.get(approval_id, {})
+        approval_status = _normalize_pipeline_approval_status(approval.get("status")) if approval else "pending"
+        if approval and approval_status != "pending":
+            continue
+
+        approver = _assigned_approver(approval)
+        instructions = str(approval.get("instructions") or "").strip() or None
+        action = {
+            "kind": "approve-check",
+            "label": "Approve pipeline gate",
+            "href": href or None,
+            "links": links,
+        }
+        stages.append(
+            {
+                "name": record_name or "Pipeline approval",
+                "status": "pending",
+                "result": "pending",
+                "runId": build_id,
+                "runName": build_number,
+                "pipelineName": pipeline_name,
+                "approval": {
+                    "approvalId": approval_id,
+                    "status": "pending",
+                    "approverDisplayName": str(approver.get("displayName") or "").strip() or None,
+                    "approverUniqueName": _identity_unique_name(approver) or None,
+                    "instructions": instructions,
+                    "reason": str(record.get("message") or record_name or "Pipeline gate is waiting for approval.").strip(),
+                    "action": action,
+                    "links": links,
+                },
+                "action": action,
+                "links": links,
+                "warnings": [],
+            }
+        )
+    return stages
+
+
 def _result_for_pr(
     *,
     merge_status: str,
@@ -614,6 +786,7 @@ def _empty_summary() -> dict[str, int]:
         "unavailable": 0,
         "error": 0,
         "failedStages": 0,
+        "pendingApprovals": 0,
     }
 
 
@@ -640,7 +813,19 @@ def _summary_for(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
             summary["unknown"] += 1
         stages = row.get("stages")
         if isinstance(stages, list):
-            summary["failedStages"] += len(stages)
+            for stage in stages:
+                if not isinstance(stage, Mapping):
+                    continue
+                stage_status = str(stage.get("result") or stage.get("status") or "").strip().lower()
+                action = stage.get("action") if isinstance(stage.get("action"), Mapping) else {}
+                approval = stage.get("approval") if isinstance(stage.get("approval"), Mapping) else {}
+                if stage_status in {"failed", "canceled", "cancelled"}:
+                    summary["failedStages"] += 1
+                if (
+                    str(action.get("kind") or "").strip() == "approve-check"
+                    or _normalize_pipeline_approval_status(approval.get("status")) == "pending"
+                ):
+                    summary["pendingApprovals"] += 1
     return summary
 
 
@@ -793,23 +978,72 @@ def collect_pull_request_sync(
             latest_builds = _latest_builds_by_definition(
                 [build for build in raw_builds if isinstance(build, dict)]
             )
-            stages = [
+            matching_builds = [
+                build
+                for build in latest_builds
+                if str(
+                    (
+                        build.get("repository")
+                        if isinstance(build.get("repository"), dict)
+                        else {}
+                    ).get("id")
+                    or ""
+                ).strip()
+                == repository_id
+            ]
+            failed_stages = [
                 item
                 for item in (
                     _failed_stage_from_build(build, env=env)
-                    for build in latest_builds
-                    if str(
-                        (
-                            build.get("repository")
-                            if isinstance(build.get("repository"), dict)
-                            else {}
-                        ).get("id")
-                        or ""
-                    ).strip()
-                    == repository_id
+                    for build in matching_builds
                 )
                 if item is not None
             ]
+            pending_approval_stages: list[dict[str, Any]] = []
+            for build in matching_builds:
+                build_id = _to_int_or_none(build.get("id"))
+                if build_id is None:
+                    continue
+                try:
+                    timeline = ado_client.get_build_timeline(build_id=build_id)
+                except Exception as exc:
+                    row_warnings.append(f"Pull request validation timeline is unavailable for run {build_id}: {exc}")
+                    continue
+                approval_ids = [
+                    approval_id
+                    for approval_id in (
+                        _approval_id_from_timeline_record(record)
+                        for record in _timeline_records(timeline)
+                        if _is_pending_approval_timeline_record(record)
+                    )
+                    if approval_id
+                ]
+                approvals_by_id: dict[str, Mapping[str, Any]] = {}
+                if approval_ids:
+                    try:
+                        approvals = ado_client.list_pipeline_approvals(
+                            approval_ids=approval_ids,
+                            state="pending",
+                            top=len(approval_ids),
+                        )
+                        approvals_by_id = {
+                            str(approval.get("id") or "").strip(): approval
+                            for approval in approvals
+                            if isinstance(approval, Mapping) and str(approval.get("id") or "").strip()
+                        }
+                    except Exception as exc:
+                        row_warnings.append(
+                            f"Pipeline approval details are unavailable for run {build_id}: {exc}"
+                        )
+                pending_approval_stages.extend(
+                    _pending_approval_stages_from_build(
+                        build,
+                        timeline=timeline,
+                        approvals_by_id=approvals_by_id,
+                        env=env,
+                    )
+                )
+            stages = failed_stages + pending_approval_stages
         except Exception as exc:
             row_warnings.append(f"Pull request validation runs are unavailable: {exc}")
 

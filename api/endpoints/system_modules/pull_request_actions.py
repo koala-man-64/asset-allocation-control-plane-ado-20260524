@@ -45,6 +45,14 @@ class PullRequestRetryRequest(BaseModel):
     runId: int = Field(ge=1)
 
 
+class PullRequestApproveCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    runId: int = Field(ge=1)
+    approvalId: str = Field(min_length=1, max_length=128)
+    comment: str | None = Field(default=None, min_length=1, max_length=512)
+
+
 def _normalize_identity_token(value: Any) -> str:
     return " ".join(str(value or "").strip().lower().split())
 
@@ -109,6 +117,52 @@ def _build_status_for_retry(build: Dict[str, Any]) -> str:
     if status in {"notstarted", "postponed"}:
         return "pending"
     return "unknown"
+
+
+def _approval_status(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if text in {"pending", "approved", "rejected", "skipped"} else "unknown"
+
+
+def _timeline_records(timeline: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    records = timeline.get("records") if isinstance(timeline, Mapping) else None
+    return [record for record in records if isinstance(record, Mapping)] if isinstance(records, list) else []
+
+
+def _timeline_approval_id(record: Mapping[str, Any]) -> str:
+    for key in ("identifier", "approvalId"):
+        value = str(record.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _matching_pending_approval_record(
+    timeline: Mapping[str, Any],
+    *,
+    approval_id: str,
+) -> Mapping[str, Any] | None:
+    approval_id_text = str(approval_id or "").strip()
+    for record in _timeline_records(timeline):
+        record_type = str(record.get("type") or "").strip().lower()
+        state = str(record.get("state") or "").strip().lower()
+        result = str(record.get("result") or "").strip().lower()
+        if record_type != "checkpoint.approval":
+            continue
+        if _timeline_approval_id(record) != approval_id_text:
+            continue
+        if state in {"pending", "inprogress"} and result not in {"succeeded", "failed", "canceled", "cancelled"}:
+            return record
+    return None
+
+
+def _approval_detail_by_id(
+    approvals: Sequence[Mapping[str, Any]],
+    *,
+    approval_id: str,
+) -> Mapping[str, Any] | None:
+    approval_id_text = str(approval_id or "").strip()
+    return next((item for item in approvals if str(item.get("id") or "").strip() == approval_id_text), None)
 
 
 def _to_int_or_none(value: Any) -> int | None:
@@ -183,6 +237,15 @@ _pull_request_merge_ref_impl = _pull_request_merge_ref
 _pull_request_merge_ref = _compat_export("_pull_request_merge_ref", _pull_request_merge_ref_impl)
 _build_status_for_retry_impl = _build_status_for_retry
 _build_status_for_retry = _compat_export("_build_status_for_retry", _build_status_for_retry_impl)
+_approval_status_impl = _approval_status
+_approval_status = _compat_export("_approval_status", _approval_status_impl)
+_matching_pending_approval_record_impl = _matching_pending_approval_record
+_matching_pending_approval_record = _compat_export(
+    "_matching_pending_approval_record",
+    _matching_pending_approval_record_impl,
+)
+_approval_detail_by_id_impl = _approval_detail_by_id
+_approval_detail_by_id = _compat_export("_approval_detail_by_id", _approval_detail_by_id_impl)
 _project_id_from_build_impl = _project_id_from_build
 _project_id_from_build = _compat_export("_project_id_from_build", _project_id_from_build_impl)
 _policy_evaluation_build_id_impl = _policy_evaluation_build_id
@@ -403,7 +466,109 @@ def build_router(*, runtime: ModuleType) -> tuple[APIRouter, dict[str, Any]]:
             headers={"Cache-Control": "no-store"},
         )
 
+    @router.post("/pull-request-sync/{repository_id}/{pull_request_id}/approve-check")
+    def approve_pull_request_pipeline_check(
+        repository_id: str,
+        pull_request_id: int,
+        payload: PullRequestApproveCheckRequest,
+        request: Request,
+    ) -> JSONResponse:
+        require_system_operate_access = _runtime_attr(runtime, "require_system_operate_access")
+        azure_devops_pull_request_config_from_env = _runtime_attr(
+            runtime,
+            "azure_devops_pull_request_config_from_env",
+        )
+        azure_devops_pull_request_client_cls = _runtime_attr(runtime, "AzureDevOpsPullRequestClient")
+        pull_request_merge_ref = _runtime_attr(runtime, "_pull_request_merge_ref")
+        matching_pending_approval_record = _runtime_attr(runtime, "_matching_pending_approval_record")
+        approval_status = _runtime_attr(runtime, "_approval_status")
+        approval_detail_by_id = _runtime_attr(runtime, "_approval_detail_by_id")
+
+        require_system_operate_access(request)
+
+        ado_config = azure_devops_pull_request_config_from_env()
+        if ado_config is None:
+            raise HTTPException(status_code=503, detail="Azure DevOps pull request actions are not configured.")
+
+        ado_client = azure_devops_pull_request_client_cls(ado_config)
+        try:
+            build = ado_client.get_build(build_id=payload.runId)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to load validation run: {exc}") from exc
+
+        repository = build.get("repository") if isinstance(build.get("repository"), dict) else {}
+        definition = build.get("definition") if isinstance(build.get("definition"), dict) else {}
+        build_repository_id = str(repository.get("id") or "").strip()
+        source_branch = str(build.get("sourceBranch") or "").strip()
+        if build_repository_id != str(repository_id).strip():
+            raise HTTPException(status_code=409, detail="Validation run does not belong to the requested repository.")
+        if source_branch != pull_request_merge_ref(pull_request_id):
+            raise HTTPException(status_code=409, detail="Validation run does not belong to the requested pull request.")
+
+        try:
+            timeline = ado_client.get_build_timeline(build_id=payload.runId)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to load validation timeline: {exc}") from exc
+
+        approval_record = matching_pending_approval_record(timeline, approval_id=payload.approvalId)
+        if approval_record is None:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Pipeline approval is no longer pending for the selected validation run. "
+                    "Refresh pull request sync before approving."
+                ),
+            )
+
+        try:
+            approvals = ado_client.list_pipeline_approvals(approval_ids=[payload.approvalId], top=1)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to load pipeline approval: {exc}") from exc
+
+        approval = approval_detail_by_id(approvals, approval_id=payload.approvalId)
+        if approval is None:
+            raise HTTPException(status_code=409, detail="Pipeline approval is not available or no longer pending.")
+
+        current_status = approval_status(approval.get("status"))
+        if current_status != "pending":
+            raise HTTPException(status_code=409, detail=f"Pipeline approval is {current_status}, not pending.")
+
+        try:
+            updated = ado_client.approve_pipeline_approval(
+                approval_id=payload.approvalId,
+                comment=payload.comment,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to approve pipeline gate: {exc}") from exc
+
+        updated_values = updated.get("value") if isinstance(updated, Mapping) else None
+        updated_approvals = [
+            item for item in updated_values if isinstance(item, Mapping)
+        ] if isinstance(updated_values, list) else []
+        updated_approval = approval_detail_by_id(updated_approvals, approval_id=payload.approvalId) or {}
+        updated_status = approval_status(updated_approval.get("status")) or "approved"
+        if updated_status == "unknown":
+            updated_status = "approved"
+
+        return JSONResponse(
+            {
+                "repositoryId": repository_id,
+                "pullRequestId": int(pull_request_id),
+                "action": "approve-check",
+                "status": "completed",
+                "message": "Approved the pull request pipeline gate.",
+                "runId": int(payload.runId),
+                "runName": str(definition.get("name") or "").strip() or None,
+                "approvalId": payload.approvalId,
+                "approvalStatus": updated_status,
+                "links": [],
+                "warnings": [],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
     return router, {
         "approve_pull_request": approve_pull_request,
         "retry_pull_request_validation": retry_pull_request_validation,
+        "approve_pull_request_pipeline_check": approve_pull_request_pipeline_check,
     }
