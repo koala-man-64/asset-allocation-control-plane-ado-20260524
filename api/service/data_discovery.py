@@ -18,7 +18,7 @@ from core.gold_column_lookup_catalog import SUPPORTED_GOLD_LOOKUP_TABLES
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP, UniverseTableSpec, _load_gold_table_specs
 
 _HIDDEN_EXPLORER_SCHEMAS = frozenset({"information_schema", "public"})
-_SUPPORTED_GOLD_EXPLORER_TABLES = frozenset(SUPPORTED_GOLD_LOOKUP_TABLES)
+_SUPPORTED_GOLD_LOOKUP_TABLES = frozenset(SUPPORTED_GOLD_LOOKUP_TABLES)
 _SUPPORTED_LOOKUP_STATUS = frozenset({"draft", "reviewed", "approved"})
 _AS_OF_COLUMN_CANDIDATES = (
     "as_of_ts",
@@ -255,12 +255,6 @@ def _normalize_visible_schemas(values: Sequence[str]) -> list[str]:
     return normalized
 
 
-def _is_hidden_explorer_table(*, schema_name: str, table_name: str) -> bool:
-    normalized_schema = str(schema_name or "").strip().lower()
-    normalized_table = str(table_name or "").strip().lower()
-    return normalized_schema == "gold" and normalized_table not in _SUPPORTED_GOLD_EXPLORER_TABLES
-
-
 def _visible_schema_names(insp: Any, *, visible_schemas: Sequence[str]) -> List[str]:
     allowed = set(_normalize_visible_schemas(visible_schemas))
     return sorted(
@@ -280,9 +274,9 @@ def _visible_table_names(
     if str(schema_name or "").strip().lower() not in set(_normalize_visible_schemas(visible_schemas)):
         return []
     return sorted(
-        table_name
+        str(table_name or "")
         for table_name in insp.get_table_names(schema=schema_name)
-        if not _is_hidden_explorer_table(schema_name=schema_name, table_name=str(table_name or ""))
+        if str(table_name or "")
     )
 
 
@@ -480,7 +474,7 @@ def _query_gold_lookup_rows(
     normalized_status = _normalize_lookup_status(status)
     query_text = str(q or "").strip()
 
-    if normalized_table and normalized_table not in _SUPPORTED_GOLD_EXPLORER_TABLES:
+    if normalized_table and normalized_table not in _SUPPORTED_GOLD_LOOKUP_TABLES:
         raise HTTPException(
             status_code=404,
             detail=f"Gold table '{normalized_table}' is not supported by the lookup catalog.",
@@ -491,7 +485,7 @@ def _query_gold_lookup_rows(
         "table_name = ANY(:supported_tables)",
     ]
     query_params: Dict[str, Any] = {
-        "supported_tables": list(_SUPPORTED_GOLD_EXPLORER_TABLES),
+        "supported_tables": list(_SUPPORTED_GOLD_LOOKUP_TABLES),
         "limit": int(limit) + 1,
         "offset": int(offset),
     }
@@ -585,7 +579,7 @@ def _load_gold_lookup_tables(engine: Any) -> list[str]:
         """
     )
     with engine.connect() as conn:
-        rows = conn.execute(statement, {"supported_tables": list(_SUPPORTED_GOLD_EXPLORER_TABLES)}).all()
+        rows = conn.execute(statement, {"supported_tables": list(_SUPPORTED_GOLD_LOOKUP_TABLES)}).all()
     return [str(row[0]) for row in rows if str(row[0] or "").strip()]
 
 
@@ -656,7 +650,7 @@ def _normalize_gold_dependencies(value: Any) -> tuple[str, ...]:
 
 
 def _load_gold_lookup_field_map(engine: Any, *, table_name: str) -> dict[str, _GoldLookupFieldMetadata]:
-    if table_name not in _SUPPORTED_GOLD_EXPLORER_TABLES:
+    if table_name not in _SUPPORTED_GOLD_LOOKUP_TABLES:
         return {}
 
     statement = text(
@@ -696,7 +690,7 @@ def _load_gold_lookup_field_map_safely(
     schema_name: str,
     table_name: str,
 ) -> tuple[dict[str, _GoldLookupFieldMetadata], list[str]]:
-    if schema_name != "gold" or table_name not in _SUPPORTED_GOLD_EXPLORER_TABLES:
+    if schema_name != "gold" or table_name not in _SUPPORTED_GOLD_LOOKUP_TABLES:
         return {}, []
 
     try:

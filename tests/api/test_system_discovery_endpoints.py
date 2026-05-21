@@ -59,13 +59,23 @@ def _mock_discovery_inspector() -> MagicMock:
 
     table_names = {
         "core": ["symbols"],
-        "gold": ["market_data", "market_data_backup", "finance_data"],
+        "gold": [
+            "economic_catalyst_entity_daily",
+            "market_data",
+            "market_data_backup",
+            "finance_data",
+        ],
         "platinum": ["portfolio_scores"],
     }
     primary_keys = {
         ("core", "symbols"): ["symbol"],
         ("gold", "market_data"): ["symbol", "date"],
         ("gold", "finance_data"): ["symbol", "date"],
+        ("gold", "economic_catalyst_entity_daily"): [
+            "as_of_date",
+            "entity_type",
+            "entity_key",
+        ],
         ("platinum", "portfolio_scores"): ["symbol", "as_of_date"],
     }
     columns = {
@@ -83,6 +93,12 @@ def _mock_discovery_inspector() -> MagicMock:
             {"name": "date", "type": "DATE", "nullable": False},
             {"name": "revenue", "type": "BIGINT", "nullable": True},
         ],
+        ("gold", "economic_catalyst_entity_daily"): [
+            {"name": "as_of_date", "type": "DATE", "nullable": False},
+            {"name": "entity_type", "type": "TEXT", "nullable": False},
+            {"name": "entity_key", "type": "TEXT", "nullable": False},
+            {"name": "last_effective_at", "type": "TIMESTAMPTZ", "nullable": True},
+        ],
         ("platinum", "portfolio_scores"): [
             {"name": "symbol", "type": "TEXT", "nullable": False},
             {"name": "as_of_date", "type": "DATE", "nullable": False},
@@ -99,7 +115,7 @@ def _mock_discovery_inspector() -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_discovery_catalog_filters_hidden_and_noncanonical_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_discovery_catalog_includes_all_live_gold_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_engine = MagicMock()
     mock_inspector = _mock_discovery_inspector()
 
@@ -124,8 +140,10 @@ async def test_discovery_catalog_filters_hidden_and_noncanonical_tables(monkeypa
     assert datasets == {
         ("control_plane", "core", "symbols"),
         ("control_plane", "platinum", "portfolio_scores"),
+        ("gold", "gold", "economic_catalyst_entity_daily"),
         ("gold", "gold", "finance_data"),
         ("gold", "gold", "market_data"),
+        ("gold", "gold", "market_data_backup"),
     }
 
 

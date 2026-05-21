@@ -60,11 +60,12 @@ async def test_list_tables(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_tables_hides_noncanonical_gold_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_list_tables_includes_all_live_gold_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_engine = MagicMock()
     mock_inspector = MagicMock()
     mock_inspector.get_schema_names.return_value = ["gold"]
     mock_inspector.get_table_names.return_value = [
+        "economic_catalyst_entity_daily",
         "market_data",
         "market_data_backup",
         "finance_data",
@@ -79,7 +80,12 @@ async def test_list_tables_hides_noncanonical_gold_tables(monkeypatch: pytest.Mo
                 resp = await client.get("/api/system/postgres/schemas/gold/tables")
 
     assert resp.status_code == 200
-    assert resp.json() == ["finance_data", "market_data"]
+    assert resp.json() == [
+        "economic_catalyst_entity_daily",
+        "finance_data",
+        "market_data",
+        "market_data_backup",
+    ]
 
 
 @pytest.mark.asyncio
