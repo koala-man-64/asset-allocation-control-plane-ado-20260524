@@ -16,6 +16,7 @@ from core.backtest_repository import BacktestRepository
 from asset_allocation_runtime_common.foundation.postgres import connect
 from asset_allocation_runtime_common.domain.regime import evaluate_regime_gate
 from core.ranking_engine import service as ranking_service
+from core.ranking_engine.compat import normalize_ranking_schema_config_payload
 from core.ranking_engine.contracts import RankingSchemaConfig
 from asset_allocation_runtime_common.domain.regime import DEFAULT_REGIME_MODEL_NAME
 from core.regime_repository import RegimeRepository
@@ -421,7 +422,9 @@ def resolve_backtest_definition_from_config(
     )
     if not ranking_record:
         raise ValueError(f"Ranking schema '{resolved_ranking_schema_name}' not found.")
-    ranking_schema = RankingSchemaConfig.model_validate(ranking_record.get("config") or {})
+    ranking_schema = RankingSchemaConfig.model_validate(
+        normalize_ranking_schema_config_payload(ranking_record.get("config") or {})
+    )
 
     resolved_universe_name = str(
         universe_name
@@ -1636,6 +1639,145 @@ def _gate_is_active(decision: dict[str, Any]) -> bool:
     return str(decision.get("state") or "").strip() == "active"
 
 
+def _regime_code(value: Any) -> str:
+    raw = getattr(value, "value", value)
+    return str(raw or "").strip()
+
+
+def _regime_strategy_predicate_decision(
+    predicate: Any,
+    regime_row: dict[str, Any] | None,
+    *,
+    gate_name: str,
+    model_name: str | None,
+    model_version: int | None,
+) -> dict[str, Any]:
+    active_regimes = {
+        _regime_code(value)
+        for value in (
+            (regime_row or {}).get("active_regimes")
+            or (regime_row or {}).get("activeRegimes")
+            or []
+        )
+        if _regime_code(value)
+    }
+    required_regimes = {
+        _regime_code(value)
+        for value in getattr(predicate, "requiredRegimes", []) or []
+        if _regime_code(value)
+    }
+    blocked_regimes = {
+        _regime_code(value)
+        for value in getattr(predicate, "blockedRegimes", []) or []
+        if _regime_code(value)
+    }
+    reason_code = "matched_predicate"
+    state = "active"
+    if not regime_row:
+        reason_code = "missing_regime_snapshot"
+    elif bool(getattr(predicate, "honorModelHalt", True)) and bool(regime_row.get("halt_flag") or regime_row.get("haltFlag")):
+        reason_code = "model_halt"
+    elif bool(getattr(predicate, "blockWhenUnclassified", True)) and (
+        not active_regimes or "unclassified" in active_regimes
+    ):
+        reason_code = "unclassified" if "unclassified" in active_regimes else "missing_active_regimes"
+    elif blocked_regimes.intersection(active_regimes):
+        reason_code = "blocked_regime"
+    elif required_regimes and bool(getattr(predicate, "requireAllRequired", False)):
+        if not required_regimes.issubset(active_regimes):
+            reason_code = "missing_required_regime"
+    elif required_regimes and not required_regimes.intersection(active_regimes):
+        reason_code = "missing_required_regime"
+
+    if reason_code != "matched_predicate":
+        state = "inactive"
+
+    return {
+        "gateName": gate_name,
+        "state": state,
+        "reasonCode": reason_code,
+        "modelName": model_name,
+        "modelVersion": model_version,
+        "activeRegimes": sorted(active_regimes),
+        "requiredRegimes": sorted(required_regimes),
+        "blockedRegimes": sorted(blocked_regimes),
+        "haltFlag": bool((regime_row or {}).get("halt_flag") or (regime_row or {}).get("haltFlag")),
+    }
+
+
+def _strategy_regime_playbook_decision(
+    strategy_config: StrategyConfig,
+    regime_row: dict[str, Any] | None,
+    *,
+    model_name: str | None,
+    model_version: int | None,
+) -> dict[str, Any]:
+    gate_plans = getattr(strategy_config, "regimeGates", None) or {}
+    if not gate_plans:
+        return {
+            "state": "active",
+            "reasonCode": "no_strategy_regime_gates",
+            "targetWeightMultiplier": 1.0,
+            "allocations": [],
+            "gates": [],
+        }
+
+    raw_weights: dict[tuple[str, int], float] = {}
+    gate_decisions: list[dict[str, Any]] = []
+    for gate_name, gate_plan in sorted(gate_plans.items(), key=lambda item: str(item[0])):
+        decision = _regime_strategy_predicate_decision(
+            getattr(gate_plan, "when", None),
+            regime_row,
+            gate_name=str(gate_name),
+            model_name=model_name,
+            model_version=model_version,
+        )
+        gate_decisions.append(decision)
+        if not _gate_is_active(decision):
+            continue
+        for allocation in getattr(gate_plan, "allocations", []) or []:
+            strategy_ref = getattr(allocation, "strategyRef", None)
+            ref_name = str(getattr(strategy_ref, "name", "") or "").strip()
+            ref_version = int(getattr(strategy_ref, "version", 0) or 0)
+            if not ref_name or ref_version <= 0:
+                continue
+            key = (ref_name, ref_version)
+            raw_weights[key] = raw_weights.get(key, 0.0) + float(getattr(allocation, "weight", 0.0) or 0.0)
+
+    total_weight = sum(weight for weight in raw_weights.values() if weight > 0)
+    if total_weight <= 0:
+        return {
+            "state": "inactive",
+            "reasonCode": "no_active_strategy_regime_gate",
+            "targetWeightMultiplier": 0.0,
+            "allocations": [],
+            "gates": gate_decisions,
+        }
+
+    allocations = [
+        {
+            "strategyName": strategy_name,
+            "strategyVersion": strategy_version,
+            "rawWeight": float(raw_weight),
+            "normalizedWeight": float(raw_weight / total_weight),
+            "normalizedWeightPct": float(raw_weight / total_weight * 100.0),
+        }
+        for (strategy_name, strategy_version), raw_weight in sorted(raw_weights.items())
+        if raw_weight > 0
+    ]
+    return {
+        "state": "active",
+        "reasonCode": "active_strategy_regime_gate",
+        "targetWeightMultiplier": 1.0,
+        "allocations": allocations,
+        "gates": gate_decisions,
+    }
+
+
+def _playbook_should_target_zero(decision: dict[str, Any]) -> bool:
+    return bool(decision.get("gates")) and not _gate_is_active(decision)
+
+
 def _execute_trade(
     *,
     trades: list[dict[str, Any]],
@@ -1886,12 +2028,21 @@ def execute_backtest_run(
             repo.update_heartbeat(run_id)
             regime_row = regime_schedule_map.get(session_date)
             regime_context = _regime_context_for_session(definition.strategy_config.regimeSource, regime_row)
-            ranking_gate_decision = _gate_decision(
-                definition.ranking_schema.regimeGate,
+            ranking_gate_decision = {
+                "state": "active",
+                "reasonCode": "ranking_schema_has_no_regime_gate",
+                "targetWeightMultiplier": 1.0,
+                "modelName": definition.regime_model_name,
+                "modelVersion": definition.regime_model_version,
+            }
+            strategy_playbook_decision = _strategy_regime_playbook_decision(
+                definition.strategy_config,
                 regime_row,
                 model_name=definition.regime_model_name,
                 model_version=definition.regime_model_version,
             )
+            strategy_playbook_active = _gate_is_active(strategy_playbook_decision)
+            strategy_playbook_target_zero = _playbook_should_target_zero(strategy_playbook_decision)
             rebalance_gate_decision = _gate_decision(
                 rebalance_policy.regimeGate if rebalance_policy is not None else None,
                 regime_row,
@@ -1934,6 +2085,7 @@ def execute_backtest_run(
                     "signals": list(regime_context["signals"]),
                     "component_gates": {
                         "ranking": ranking_gate_decision,
+                        "strategyRegimePlaybook": strategy_playbook_decision,
                         "rebalance": rebalance_gate_decision,
                         "risk": risk_gate_decision,
                         "exit": exit_gate_decision,
@@ -1941,7 +2093,7 @@ def execute_backtest_run(
                 }
             )
             if not first_signal_computed:
-                if _gate_is_active(ranking_gate_decision):
+                if strategy_playbook_active:
                     target_multiplier = _active_strategy_exposure_multiplier(
                         policy_state,
                         policy=active_risk_policy,
@@ -1979,7 +2131,7 @@ def execute_backtest_run(
                             if bool(row["selected"])
                         }
                 else:
-                    pending_target_weights = None if structured_policy_enabled else {}
+                    pending_target_weights = {}
                 first_signal_computed = True
                 continue
 
@@ -1997,9 +2149,11 @@ def execute_backtest_run(
                 market_equity_open += position.quantity * open_price
 
             should_apply_pending_rebalance = (
-                pending_target_weights is not None and _gate_is_active(ranking_gate_decision) and _gate_is_active(rebalance_gate_decision)
+                pending_target_weights is not None
+                and (strategy_playbook_active or strategy_playbook_target_zero)
+                and _gate_is_active(rebalance_gate_decision)
                 if structured_policy_enabled
-                else _gate_is_active(ranking_gate_decision) and _gate_is_active(rebalance_gate_decision)
+                else (strategy_playbook_active or strategy_playbook_target_zero) and _gate_is_active(rebalance_gate_decision)
             )
             target_qty_by_symbol: dict[str, float] = {}
             if should_apply_pending_rebalance and pending_target_weights:
@@ -2177,7 +2331,7 @@ def execute_backtest_run(
                 )
 
             if index < len(session_schedule) - 1:
-                if _gate_is_active(ranking_gate_decision):
+                if strategy_playbook_active:
                     target_multiplier = _active_strategy_exposure_multiplier(
                         policy_state,
                         policy=active_risk_policy,
@@ -2215,7 +2369,7 @@ def execute_backtest_run(
                             if bool(row["selected"])
                         }
                 else:
-                    pending_target_weights = None if structured_policy_enabled else {}
+                    pending_target_weights = {}
 
     timeseries = pd.DataFrame(timeseries_rows)
     trades = pd.DataFrame(trade_rows)

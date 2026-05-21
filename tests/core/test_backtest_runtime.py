@@ -13,6 +13,7 @@ from core.backtest_runtime import (
     _regime_context_for_session,
     _schedule_rebalance_targets,
     _score_snapshot,
+    _strategy_regime_playbook_decision,
     validate_backtest_submission,
 )
 from core.ranking_engine.contracts import RankingSchemaConfig
@@ -849,3 +850,84 @@ def test_regime_activation_gate_blocks_missing_backtest_snapshot() -> None:
 
     assert policy_events[0]["decision"] == "blocked"
     assert policy_events[0]["reason_code"] == "missing_regime_snapshot"
+
+
+def test_strategy_regime_playbook_normalizes_duplicate_allocations() -> None:
+    strategy_config = StrategyConfig.model_validate(
+        {
+            "universe": _sample_universe().model_dump(exclude_none=True),
+            "rankingSchemaName": "quality",
+            "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+            "regimeGates": {
+                "risk-on": {
+                    "when": {"requiredRegimes": ["trending_up"]},
+                    "allocations": [
+                        {"strategyRef": {"name": "core-momentum", "version": 1}, "weight": 2.0},
+                        {"strategyRef": {"name": "breakout-runner", "version": 3}, "weight": 1.0},
+                    ],
+                },
+                "trend-confirmed": {
+                    "when": {"requiredRegimes": ["trending_up"], "blockedRegimes": ["liquidity_stress"]},
+                    "allocations": [
+                        {"strategyRef": {"name": "core-momentum", "version": 1}, "weight": 1.0}
+                    ],
+                },
+            },
+        }
+    )
+
+    decision = _strategy_regime_playbook_decision(
+        strategy_config,
+        {"active_regimes": ["trending_up"], "halt_flag": False},
+        model_name="default-regime",
+        model_version=1,
+    )
+
+    assert decision["state"] == "active"
+    assert decision["allocations"] == [
+        {
+            "strategyName": "breakout-runner",
+            "strategyVersion": 3,
+            "rawWeight": 1.0,
+            "normalizedWeight": pytest.approx(0.25),
+            "normalizedWeightPct": pytest.approx(25.0),
+        },
+        {
+            "strategyName": "core-momentum",
+            "strategyVersion": 1,
+            "rawWeight": 3.0,
+            "normalizedWeight": pytest.approx(0.75),
+            "normalizedWeightPct": pytest.approx(75.0),
+        },
+    ]
+
+
+def test_strategy_regime_playbook_targets_zero_when_no_gate_is_active() -> None:
+    strategy_config = StrategyConfig.model_validate(
+        {
+            "universe": _sample_universe().model_dump(exclude_none=True),
+            "rankingSchemaName": "quality",
+            "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+            "regimeGates": {
+                "risk-on": {
+                    "when": {"requiredRegimes": ["trending_up"]},
+                    "allocations": [
+                        {"strategyRef": {"name": "core-momentum", "version": 1}, "weight": 1.0}
+                    ],
+                },
+            },
+        }
+    )
+
+    decision = _strategy_regime_playbook_decision(
+        strategy_config,
+        {"active_regimes": ["high_volatility"], "halt_flag": False},
+        model_name="default-regime",
+        model_version=1,
+    )
+
+    assert decision["state"] == "inactive"
+    assert decision["reasonCode"] == "no_active_strategy_regime_gate"
+    assert decision["targetWeightMultiplier"] == 0.0
+    assert decision["allocations"] == []
+    assert decision["gates"][0]["reasonCode"] == "missing_required_regime"

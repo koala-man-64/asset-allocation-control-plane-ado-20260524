@@ -5,6 +5,7 @@ import logging
 from typing import Any, Optional, Dict
 
 from asset_allocation_runtime_common.foundation.postgres import connect
+from core.ranking_engine.compat import normalize_ranking_schema_config_payload
 from core.ranking_engine.naming import slugify_strategy_output_table
 
 logger = logging.getLogger(__name__)
@@ -99,6 +100,63 @@ def _remove_component_ref(config: dict[str, Any], key: str) -> None:
         config["componentRefs"] = refs
     else:
         config.pop("componentRefs", None)
+
+
+def _iter_regime_gate_strategy_refs(config: dict[str, Any]) -> list[tuple[str, str, int]]:
+    gate_refs: list[tuple[str, str, int]] = []
+    raw_gates = _as_mapping(config.get("regimeGates"))
+    for raw_gate_name, raw_gate in raw_gates.items():
+        gate_name = str(raw_gate_name or "").strip()
+        if not gate_name:
+            raise ValueError("regimeGates keys must be non-empty gate names.")
+        gate = _as_mapping(raw_gate)
+        allocations = gate.get("allocations")
+        if not isinstance(allocations, list) or not allocations:
+            raise ValueError(f"regimeGates.{gate_name}.allocations must contain at least one strategy allocation.")
+        for index, raw_allocation in enumerate(allocations):
+            allocation = _as_mapping(raw_allocation)
+            strategy_ref = _as_mapping(allocation.get("strategyRef"))
+            ref_name = str(strategy_ref.get("name") or "").strip()
+            ref_version = _optional_int(strategy_ref.get("version"))
+            try:
+                weight = float(allocation.get("weight"))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"regimeGates.{gate_name}.allocations[{index}].weight must be positive.") from exc
+            if not ref_name or ref_version is None:
+                raise ValueError(
+                    f"regimeGates.{gate_name}.allocations[{index}].strategyRef must include name and version."
+                )
+            if weight <= 0:
+                raise ValueError(f"regimeGates.{gate_name}.allocations[{index}].weight must be positive.")
+            gate_refs.append((gate_name, ref_name, ref_version))
+    return gate_refs
+
+
+def _validate_regime_gate_strategy_refs(cur, *, current_strategy_name: str, config: dict[str, Any]) -> None:
+    gate_refs = _iter_regime_gate_strategy_refs(config)
+    if not gate_refs:
+        return
+    if config.get("regimeSource") in (None, {}):
+        raise ValueError("regimeSource is required when strategy regimeGates are configured.")
+
+    current_key = str(current_strategy_name or "").strip().casefold()
+    for gate_name, ref_name, ref_version in gate_refs:
+        if ref_name.casefold() == current_key:
+            raise ValueError(f"regimeGates.{gate_name} cannot reference strategy '{current_strategy_name}' itself.")
+        referenced_revision = _resolve_revision(
+            cur,
+            table="core.strategy_revisions",
+            name_column="strategy_name",
+            label="Strategy",
+            name=ref_name,
+            version=ref_version,
+        )
+        referenced_config = _as_mapping(referenced_revision.get("config"))
+        if _as_mapping(referenced_config.get("regimeGates")):
+            raise ValueError(
+                f"regimeGates.{gate_name} references strategy '{ref_name}' version {ref_version}, "
+                "but nested regime playbooks are not supported in v1."
+            )
 
 
 def _dual_write_component_ref(
@@ -257,7 +315,7 @@ class StrategyRepository:
                             name=ranking_schema_name,
                             version=ranking_schema_version,
                         )
-                        ranking_config = _as_mapping(ranking_revision.get("config"))
+                        ranking_config = normalize_ranking_schema_config_payload(ranking_revision.get("config"))
                         if universe_name is None:
                             universe_name = str(ranking_config.get("universeConfigName") or "").strip() or None
 
@@ -278,7 +336,6 @@ class StrategyRepository:
                             version=universe_version,
                         )
 
-                    ranking_requires_regime_source = bool(ranking_config.get("regimeGate"))
                     regime_policy_name = (
                         regime_ref_name or str(normalized_config.get("regimePolicyConfigName") or "").strip() or None
                     )
@@ -395,12 +452,14 @@ class StrategyRepository:
                         if exit_rule_set_config.get("regimeGate") is not None:
                             normalized_config["exitRegimeGate"] = exit_rule_set_config.get("regimeGate")
 
-                    requires_regime_source = ranking_requires_regime_source or bool(
+                    _validate_regime_gate_strategy_refs(cur, current_strategy_name=name, config=normalized_config)
+
+                    requires_regime_source = bool(
                         _as_mapping(normalized_config.get("rebalancePolicy")).get("regimeGate")
                     ) or normalized_config.get("riskRegimeGate") is not None or normalized_config.get("exitRegimeGate") is not None
                     if requires_regime_source and normalized_config.get("regimeSource") in (None, {}):
                         raise ValueError(
-                            "regimeSource is required when ranking, rebalance, risk, or exit configuration uses regimeGate."
+                            "regimeSource is required when rebalance, risk, or exit configuration uses regimeGate."
                         )
 
                     risk_profile_name = str(normalized_config.get("riskProfileName") or "").strip() or None
