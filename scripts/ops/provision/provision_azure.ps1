@@ -2667,6 +2667,8 @@ $jobStartAssignmentsCreated = 0
 $jobStartAssignmentsSkipped = 0
 $logReaderAssignmentsCreated = 0
 $logReaderAssignmentsSkipped = 0
+$monitoringReaderAssignmentsCreated = 0
+$monitoringReaderAssignmentsSkipped = 0
 
 if ($GrantAcrPullToAcaResources) {
   if (-not $doAcr -or -not $doManagedIdentity) {
@@ -2811,14 +2813,38 @@ if ($GrantJobStartToAcaResources) {
       }
     }
 
+    if ([string]::IsNullOrWhiteSpace($apiRuntimeIdentityPrincipalId)) {
+      Write-Warning "Skipping Monitoring Reader grant because API runtime identity principal id is missing."
+    }
+    else {
+      try {
+        $created = Ensure-RoleAssignment `
+          -PrincipalId $apiRuntimeIdentityPrincipalId `
+          -RoleName "Monitoring Reader" `
+          -Scope $rgScope
+        if ($created) {
+          $monitoringReaderAssignmentsCreated += 1
+          Write-Host "  Monitoring Reader granted to $ApiRuntimeIdentityName on $ResourceGroup." -ForegroundColor Cyan
+        }
+        else {
+          $monitoringReaderAssignmentsSkipped += 1
+          Write-Host "  Monitoring Reader already assigned to $ApiRuntimeIdentityName on $ResourceGroup."
+        }
+      }
+      catch {
+        Write-Warning "Failed to grant Monitoring Reader to ${ApiRuntimeIdentityName}: $($_.Exception.Message)"
+      }
+    }
+
     Write-Host "Job start role assignment summary: created=$jobStartAssignmentsCreated skipped=$jobStartAssignmentsSkipped"
     Write-Host "Log Analytics Reader assignment summary: created=$logReaderAssignmentsCreated skipped=$logReaderAssignmentsSkipped"
+    Write-Host "Monitoring Reader assignment summary: created=$monitoringReaderAssignmentsCreated skipped=$monitoringReaderAssignmentsSkipped"
   }
 }
 else {
   Write-Host ""
-  Write-Host "NOTE: Jobs may trigger downstream jobs, wake API container apps via ARM, and read console logs from Log Analytics."
-  Write-Host "To grant the required narrow permissions and API log-read access, re-run this script with -GrantJobStartToAcaResources."
+  Write-Host "NOTE: Jobs may trigger downstream jobs, wake API container apps via ARM, read Azure Monitor metrics, and read console logs from Log Analytics."
+  Write-Host "To grant the required narrow permissions plus API metrics/log-read access, re-run this script with -GrantJobStartToAcaResources."
 }
 
 if ($ConfigureAcrPullIdentityOnAcaResources) {

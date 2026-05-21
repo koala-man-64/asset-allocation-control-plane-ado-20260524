@@ -586,6 +586,9 @@ if (-not [string]::IsNullOrWhiteSpace($apiRuntimePrincipalId)) {
     $runtimeHasLogReader = Has-RoleAtScope -Assignments $runtimeAssignments -RoleNames @("Log Analytics Reader", "Log Analytics Contributor", "Contributor", "Owner") -Scope $logAnalyticsWorkspaceId
     Add-Result -Name "API runtime identity has Log Analytics Reader" -Ok $runtimeHasLogReader -Details "principalId=$apiRuntimePrincipalId workspace=$LogAnalyticsWorkspaceName" -Remediation "Grant Log Analytics Reader on $LogAnalyticsWorkspaceName to $ApiRuntimeIdentityName."
   }
+
+  $runtimeHasMonitorMetricsReader = Has-RoleAtScope -Assignments $runtimeAssignments -RoleNames @("Monitoring Reader", "Reader", "Contributor", "Owner") -Scope $rgId
+  Add-Result -Name "API runtime identity has Azure Monitor metrics read" -Ok $runtimeHasMonitorMetricsReader -Details "principalId=$apiRuntimePrincipalId resourceGroup=$ResourceGroup" -Remediation "Grant Monitoring Reader on resource group $ResourceGroup to $ApiRuntimeIdentityName so system health can read Microsoft.Insights metrics."
 }
 
 $azureSpObjectId = ""

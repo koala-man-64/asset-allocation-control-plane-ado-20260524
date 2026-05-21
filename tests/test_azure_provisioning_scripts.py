@@ -489,6 +489,12 @@ def test_permission_validator_checks_api_log_analytics_reader_access() -> None:
     assert '"Log Analytics Reader", "Log Analytics Contributor", "Contributor", "Owner"' in text, (
         "Azure permission validation must recognize built-in log-reader access and stronger explicit roles"
     )
+    assert 'Add-Result -Name "API runtime identity has Azure Monitor metrics read"' in text, (
+        "Azure permission validation must fail when API runtime metrics-read access is missing"
+    )
+    assert '"Monitoring Reader", "Reader", "Contributor", "Owner"' in text, (
+        "Azure permission validation must recognize built-in metrics-reader access and stronger explicit roles"
+    )
 
 
 def test_shared_provisioner_uses_workspace_safe_log_analytics_retention() -> None:
@@ -613,6 +619,12 @@ def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke(
     )
     assert "-Scope $lawWorkspaceResourceId" in text, (
         "Log Analytics Reader must be scoped to the workspace, not only the resource group"
+    )
+    assert '-RoleName "Monitoring Reader"' in text, (
+        "API runtime identity must receive built-in Monitoring Reader for Azure Monitor metrics"
+    )
+    assert "Monitoring Reader assignment summary" in text, (
+        "Shared Azure provisioning must report API runtime metrics-read role assignment status"
     )
     assert "Storage Blob Data Contributor granted to $AcrPullIdentityName" not in text, (
         "ACR pull identity must not receive storage data-plane permissions"
