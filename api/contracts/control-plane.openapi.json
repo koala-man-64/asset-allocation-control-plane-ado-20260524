@@ -15837,6 +15837,130 @@
         "title": "PauseBrokerSyncRequest",
         "type": "object"
       },
+      "PipelineApproveCheckRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "approvalId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Approvalid",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "pipelineId": {
+            "minimum": 1.0,
+            "title": "Pipelineid",
+            "type": "integer"
+          },
+          "runId": {
+            "minimum": 1.0,
+            "title": "Runid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pipelineId",
+          "runId",
+          "approvalId"
+        ],
+        "title": "PipelineApproveCheckRequest",
+        "type": "object"
+      },
+      "PipelineQueueRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "pipelineId": {
+            "minimum": 1.0,
+            "title": "Pipelineid",
+            "type": "integer"
+          },
+          "sourceBranch": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcebranch"
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "title": "PipelineQueueRequest",
+        "type": "object"
+      },
+      "PipelineRetryStageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "pipelineId": {
+            "minimum": 1.0,
+            "title": "Pipelineid",
+            "type": "integer"
+          },
+          "runId": {
+            "minimum": 1.0,
+            "title": "Runid",
+            "type": "integer"
+          },
+          "stageName": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stagename"
+          }
+        },
+        "required": [
+          "pipelineId",
+          "runId"
+        ],
+        "title": "PipelineRetryStageRequest",
+        "type": "object"
+      },
+      "PipelineRunRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "pipelineId": {
+            "minimum": 1.0,
+            "title": "Pipelineid",
+            "type": "integer"
+          },
+          "runId": {
+            "minimum": 1.0,
+            "title": "Runid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pipelineId",
+          "runId"
+        ],
+        "title": "PipelineRunRequest",
+        "type": "object"
+      },
       "PortfolioAccount": {
         "additionalProperties": false,
         "properties": {
@@ -27737,6 +27861,11 @@
           "metadataSnapshot": {
             "$ref": "#/components/schemas/DomainMetadataSnapshotResponse-Output"
           },
+          "pipelineSync": {
+            "additionalProperties": true,
+            "title": "Pipelinesync",
+            "type": "object"
+          },
           "pullRequestSync": {
             "additionalProperties": true,
             "title": "Pullrequestsync",
@@ -27779,6 +27908,14 @@
             "title": "Metadatasnapshot",
             "type": "string"
           },
+          "pipelineSync": {
+            "enum": [
+              "cache",
+              "live-refresh"
+            ],
+            "title": "Pipelinesync",
+            "type": "string"
+          },
           "pullRequestSync": {
             "enum": [
               "cache",
@@ -27799,7 +27936,8 @@
         "required": [
           "systemHealth",
           "deploymentProvenance",
-          "pullRequestSync"
+          "pullRequestSync",
+          "pipelineSync"
         ],
         "title": "SystemStatusViewSources",
         "type": "object"
@@ -52939,6 +53077,292 @@
           }
         },
         "summary": "System Lineage",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/pipeline-sync/{pipeline_id}/queue": {
+      "post": {
+        "operationId": "queue_pipeline_api_system_pipeline_sync__pipeline_id__queue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "title": "Pipeline Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineQueueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue Pipeline",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/pipeline-sync/{pipeline_id}/runs/{run_id}/approve-check": {
+      "post": {
+        "operationId": "approve_pipeline_check_api_system_pipeline_sync__pipeline_id__runs__run_id__approve_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "title": "Pipeline Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineApproveCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Pipeline Check",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/pipeline-sync/{pipeline_id}/runs/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_pipeline_run_api_system_pipeline_sync__pipeline_id__runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "title": "Pipeline Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Pipeline Run",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/pipeline-sync/{pipeline_id}/runs/{run_id}/retry": {
+      "post": {
+        "operationId": "retry_pipeline_run_api_system_pipeline_sync__pipeline_id__runs__run_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "title": "Pipeline Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Pipeline Run",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/pipeline-sync/{pipeline_id}/runs/{run_id}/retry-stage": {
+      "post": {
+        "operationId": "retry_pipeline_stage_api_system_pipeline_sync__pipeline_id__runs__run_id__retry_stage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "title": "Pipeline Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineRetryStageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Pipeline Stage",
         "tags": [
           "System"
         ]

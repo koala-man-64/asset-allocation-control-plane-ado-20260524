@@ -19,6 +19,7 @@ from api.endpoints.system_modules import discovery as system_discovery_routes
 from api.endpoints.system_modules import domain_columns as system_domain_columns_routes
 from api.endpoints.system_modules import domain_metadata as system_domain_metadata_routes
 from api.endpoints.system_modules import jobs as system_jobs_routes
+from api.endpoints.system_modules import pipeline_actions as system_pipeline_actions_routes
 from api.endpoints.system_modules import pull_request_actions as system_pull_request_actions_routes
 from api.endpoints.system_modules import purge as system_purge_routes
 from api.endpoints.system_modules import runtime_ops as system_runtime_ops_routes
@@ -45,6 +46,11 @@ from monitoring.control_plane import collect_jobs_and_executions, resolve_contai
 from monitoring.deployment_provenance import collect_deployment_provenance
 from monitoring.domain_metadata import collect_domain_metadata
 from monitoring.log_analytics import AzureLogAnalyticsClient, extract_first_table_rows
+from monitoring.pipeline_sync import (
+    AzureDevOpsPipelineSyncClient,
+    azure_devops_pipeline_sync_config_from_env,
+    collect_pipeline_sync,
+)
 from monitoring.pull_request_sync import (
     AzureDevOpsPullRequestClient,
     azure_devops_pull_request_config_from_env,
@@ -103,12 +109,15 @@ _LEGACY_EXPORTS = (
     collect_jobs_and_executions,
     resolve_container_app_job_names,
     collect_deployment_provenance,
+    collect_pipeline_sync,
     collect_pull_request_sync,
     collect_domain_metadata,
     AzureLogAnalyticsClient,
     extract_first_table_rows,
     AzureDevOpsPullRequestClient,
     azure_devops_pull_request_config_from_env,
+    AzureDevOpsPipelineSyncClient,
+    azure_devops_pipeline_sync_config_from_env,
     collect_system_health_snapshot,
     TtlCache,
     mdc,
@@ -323,8 +332,10 @@ _same_job_run = status_read._same_job_run
 _merge_live_job_runs = status_read._merge_live_job_runs
 get_deployment_provenance_cache = status_read.get_deployment_provenance_cache
 get_pull_request_sync_cache = status_read.get_pull_request_sync_cache
+get_pipeline_sync_cache = status_read.get_pipeline_sync_cache
 _resolve_deployment_provenance_payload = status_read._resolve_deployment_provenance_payload
 _resolve_pull_request_sync_payload = status_read._resolve_pull_request_sync_payload
+_resolve_pipeline_sync_payload = status_read._resolve_pipeline_sync_payload
 _overlay_live_domain_job_runtime = status_read._overlay_live_domain_job_runtime
 build_system_status_view = status_read.build_system_status_view
 
@@ -872,6 +883,29 @@ _project_id_from_build = system_pull_request_actions_routes._project_id_from_bui
 _policy_evaluation_build_id = system_pull_request_actions_routes._policy_evaluation_build_id
 _policy_evaluation_status = system_pull_request_actions_routes._policy_evaluation_status
 _matching_build_policy_evaluation = system_pull_request_actions_routes._matching_build_policy_evaluation
+
+
+_pipeline_actions_router, _pipeline_actions_exports = system_pipeline_actions_routes.build_router(
+    runtime=_system_runtime(),
+)
+router.include_router(_pipeline_actions_router)
+
+queue_pipeline = _pipeline_actions_exports["queue_pipeline"]
+cancel_pipeline_run = _pipeline_actions_exports["cancel_pipeline_run"]
+retry_pipeline_run = _pipeline_actions_exports["retry_pipeline_run"]
+retry_pipeline_stage = _pipeline_actions_exports["retry_pipeline_stage"]
+approve_pipeline_check = _pipeline_actions_exports["approve_pipeline_check"]
+
+PipelineQueueRequest = system_pipeline_actions_routes.PipelineQueueRequest
+PipelineRunRequest = system_pipeline_actions_routes.PipelineRunRequest
+PipelineRetryStageRequest = system_pipeline_actions_routes.PipelineRetryStageRequest
+PipelineApproveCheckRequest = system_pipeline_actions_routes.PipelineApproveCheckRequest
+_validate_path_payload_ids = system_pipeline_actions_routes._validate_path_payload_ids
+_load_allowed_definition = system_pipeline_actions_routes._load_allowed_definition
+_load_run = system_pipeline_actions_routes._load_run
+_failed_stage_exists = system_pipeline_actions_routes._failed_stage_exists
+_matching_pending_pipeline_approval_record = system_pipeline_actions_routes._matching_pending_approval_record
+_pipeline_approval_detail_by_id = system_pipeline_actions_routes._approval_detail_by_id
 
 
 _symbol_enrichment_router, _symbol_enrichment_exports = system_symbol_enrichment_routes.build_router(

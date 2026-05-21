@@ -40,3 +40,13 @@
   - `unavailable` / `error`: Azure DevOps evidence could not be collected or was rejected by policy.
 - Required Azure DevOps settings: `SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL`, `SYSTEM_STATUS_AZURE_DEVOPS_PROJECT`, and `SYSTEM_STATUS_AZURE_DEVOPS_PAT`. The generic `AZURE_DEVOPS_*` equivalents are accepted for local/operator reuse.
 - Missing or failing Azure DevOps credentials must appear as explicit payload warnings/errors while the rest of System Status remains usable.
+
+## Pipeline Sync
+
+- `pipelineSync` in the status-view payload reports Azure DevOps pipeline definitions in the `asset-allocation-` family, their latest run, active runs, failed stages, pending approvals, Azure links, and backend-issued action targets.
+- Pipeline definitions are categorized as `ci`, `security`, `release`, `deploy`, `rollback`, `compatibility`, `governance`, or `other` from the Azure DevOps definition name/path.
+- Action targets are evidence-bound. Queue, cancel, retry-run, retry-stage, and approve-check actions are only emitted with Azure DevOps pipeline/run/stage/approval IDs, and the POST endpoints re-load Azure DevOps evidence before performing the action.
+- Stage retry uses the safe replacement-run behavior for classic build APIs when no stable per-stage rerun operation is available.
+- Disallowed operations remain out of scope: pipeline variable edits, branch policy changes, deletes, rollback payload generation, or arbitrary pipeline mutation.
+- Required Azure DevOps settings: `SYSTEM_STATUS_AZURE_DEVOPS_ORG_URL`, `SYSTEM_STATUS_AZURE_DEVOPS_PROJECT`, and `SYSTEM_STATUS_AZURE_DEVOPS_PAT`. The generic `AZURE_DEVOPS_*` equivalents are accepted for local/operator reuse.
+- Missing or failing Azure DevOps credentials must appear as explicit payload warnings/errors while the rest of System Status remains usable.
