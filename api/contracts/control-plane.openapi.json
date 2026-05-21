@@ -6319,6 +6319,144 @@
         "title": "CreateRegimeModelRequest",
         "type": "object"
       },
+      "CryptoIntradayBar": {
+        "additionalProperties": false,
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "open": {
+            "title": "Open",
+            "type": "number"
+          },
+          "providerTimestampMs": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providertimestampms"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "transactions": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transactions"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "number"
+          },
+          "vwap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vwap"
+          }
+        },
+        "required": [
+          "timestamp",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "CryptoIntradayBar",
+        "type": "object"
+      },
+      "CryptoIntradayBarsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "title": "From",
+            "type": "string"
+          },
+          "interval": {
+            "enum": [
+              "1m",
+              "5m",
+              "15m"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "providerSymbol": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Providersymbol",
+            "type": "string"
+          },
+          "quoteCurrency": {
+            "default": "USD",
+            "title": "Quotecurrency",
+            "type": "string"
+          },
+          "rowCount": {
+            "minimum": 0.0,
+            "title": "Rowcount",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CryptoIntradayBar"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "symbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "providerSymbol",
+          "interval",
+          "from",
+          "to",
+          "rowCount"
+        ],
+        "title": "CryptoIntradayBarsResponse",
+        "type": "object"
+      },
       "DataDiscoveryCatalogResponse": {
         "properties": {
           "datasets": {
@@ -32518,6 +32656,13 @@
               "market.timestamp",
               "returns.return_20d",
               "returns.return_126d",
+              "alternative.wall_street_bets_observed_date",
+              "alternative.insider_trading_observed_date",
+              "alternative.congressional_trading_observed_date",
+              "alternative.government_contract_observed_date",
+              "alternative.institutional_holding_observed_date",
+              "alternative.patent_observed_date",
+              "alternative.congress_holding_observed_date",
               "qmom.adr_pct_20d",
               "qmom.volume_ratio_1d_50d",
               "qmom.range_contraction_5d_20d",
@@ -32756,6 +32901,13 @@
                 "market.timestamp",
                 "returns.return_20d",
                 "returns.return_126d",
+                "alternative.wall_street_bets_observed_date",
+                "alternative.insider_trading_observed_date",
+                "alternative.congressional_trading_observed_date",
+                "alternative.government_contract_observed_date",
+                "alternative.institutional_holding_observed_date",
+                "alternative.patent_observed_date",
+                "alternative.congress_holding_observed_date",
                 "qmom.adr_pct_20d",
                 "qmom.volume_ratio_1d_50d",
                 "qmom.range_contraction_5d_20d",
@@ -33031,6 +33183,13 @@
                 "market.timestamp",
                 "returns.return_20d",
                 "returns.return_126d",
+                "alternative.wall_street_bets_observed_date",
+                "alternative.insider_trading_observed_date",
+                "alternative.congressional_trading_observed_date",
+                "alternative.government_contract_observed_date",
+                "alternative.institutional_holding_observed_date",
+                "alternative.patent_observed_date",
+                "alternative.congress_holding_observed_date",
                 "qmom.adr_pct_20d",
                 "qmom.volume_ratio_1d_50d",
                 "qmom.range_contraction_5d_20d",
@@ -47760,6 +47919,140 @@
           }
         },
         "summary": "Get Reference Tickers",
+        "tags": [
+          "Massive"
+        ]
+      }
+    },
+    "/api/providers/massive/time-series/crypto-bars": {
+      "get": {
+        "operationId": "get_crypto_intraday_bars_api_providers_massive_time_series_crypto_bars_get",
+        "parameters": [
+          {
+            "description": "Crypto base or USD pair (e.g. BTC, BTCUSD, X:BTCUSD).",
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "default": "BTC",
+              "description": "Crypto base or USD pair (e.g. BTC, BTCUSD, X:BTCUSD).",
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Intraday bar interval: 1m, 5m, or 15m.",
+            "in": "query",
+            "name": "interval",
+            "required": true,
+            "schema": {
+              "description": "Intraday bar interval: 1m, 5m, or 15m.",
+              "enum": [
+                "1m",
+                "5m",
+                "15m"
+              ],
+              "title": "Interval",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required start date, ISO datetime, or millisecond timestamp.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "Required start date, ISO datetime, or millisecond timestamp.",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required end date, ISO datetime, or millisecond timestamp.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "Required end date, ISO datetime, or millisecond timestamp.",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Adjusted bars when true.",
+            "in": "query",
+            "name": "adjusted",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Adjusted bars when true.",
+              "title": "Adjusted",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Sort by provider timestamp.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "description": "Sort by provider timestamp.",
+              "pattern": "^(asc|desc)$",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Max base aggregates queried.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50000,
+              "description": "Max base aggregates queried.",
+              "maximum": 50000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Follow Massive next_url pagination when true.",
+            "in": "query",
+            "name": "pagination",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Follow Massive next_url pagination when true.",
+              "title": "Pagination",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CryptoIntradayBarsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Crypto Intraday Bars",
         "tags": [
           "Massive"
         ]

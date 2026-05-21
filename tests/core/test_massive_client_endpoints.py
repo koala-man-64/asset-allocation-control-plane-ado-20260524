@@ -42,6 +42,17 @@ def test_massive_client_paths_align_with_docs() -> None:
             limit=50000,
             pagination=False,
         )
+        client.list_ohlcv(
+            ticker="X:BTCUSD",
+            multiplier=5,
+            timespan="minute",
+            from_="1779235200000",
+            to="1779236100000",
+            adjusted=True,
+            sort="asc",
+            limit=50000,
+            pagination=False,
+        )
         client.get_short_interest(ticker="AAPL")
         client.get_short_volume(ticker="AAPL")
         client.get_float(ticker="AAPL")
@@ -61,24 +72,29 @@ def test_massive_client_paths_align_with_docs() -> None:
     assert seen[1][1].get("sort") == "asc"
     assert seen[1][1].get("limit") == "50000"
 
-    assert seen[2][0] == "/stocks/v1/short-interest"
-    assert seen[3][0] == "/stocks/v1/short-volume"
-    assert seen[4][0] == "/stocks/vX/float"
-    assert seen[5][0] == "/stocks/financials/v1/income-statements"
-    assert seen[5][1].get("tickers") == "AAPL"
-    assert seen[5][1].get("ticker") is None
-    assert seen[6][0] == "/stocks/financials/v1/cash-flow-statements"
+    assert seen[2][0] == "/v2/aggs/ticker/X:BTCUSD/range/5/minute/1779235200000/1779236100000"
+    assert seen[2][1].get("adjusted") == "true"
+    assert seen[2][1].get("sort") == "asc"
+    assert seen[2][1].get("limit") == "50000"
+
+    assert seen[3][0] == "/stocks/v1/short-interest"
+    assert seen[4][0] == "/stocks/v1/short-volume"
+    assert seen[5][0] == "/stocks/vX/float"
+    assert seen[6][0] == "/stocks/financials/v1/income-statements"
     assert seen[6][1].get("tickers") == "AAPL"
     assert seen[6][1].get("ticker") is None
-    assert seen[7][0] == "/stocks/financials/v1/balance-sheets"
+    assert seen[7][0] == "/stocks/financials/v1/cash-flow-statements"
     assert seen[7][1].get("tickers") == "AAPL"
     assert seen[7][1].get("ticker") is None
-    assert seen[8][0] == "/stocks/financials/v1/ratios"
-    assert seen[8][1].get("ticker") == "AAPL"
-    assert seen[9][0] == "/v3/snapshot"
-    assert seen[9][1].get("type") is None
-    assert seen[9][1].get("ticker.any_of") == "AAPL,MSFT"
-    assert seen[9][1].get("limit") == "2"
+    assert seen[8][0] == "/stocks/financials/v1/balance-sheets"
+    assert seen[8][1].get("tickers") == "AAPL"
+    assert seen[8][1].get("ticker") is None
+    assert seen[9][0] == "/stocks/financials/v1/ratios"
+    assert seen[9][1].get("ticker") == "AAPL"
+    assert seen[10][0] == "/v3/snapshot"
+    assert seen[10][1].get("type") is None
+    assert seen[10][1].get("ticker.any_of") == "AAPL,MSFT"
+    assert seen[10][1].get("limit") == "2"
 
 
 def test_massive_client_float_endpoint_can_be_overridden() -> None:

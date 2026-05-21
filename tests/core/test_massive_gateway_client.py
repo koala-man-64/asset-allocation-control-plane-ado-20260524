@@ -148,6 +148,77 @@ def test_market_history_uses_aggregated_route() -> None:
     assert seen[0][1].get("to") == "2025-01-10"
 
 
+def test_crypto_intraday_bars_uses_gateway_route_and_validates_response() -> None:
+    seen: list[tuple[str, dict[str, str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, dict(request.url.params)))
+        if request.url.path == "/api/providers/massive/time-series/crypto-bars":
+            return httpx.Response(
+                200,
+                json={
+                    "symbol": "BTC",
+                    "providerSymbol": "X:BTCUSD",
+                    "quoteCurrency": "USD",
+                    "interval": "5m",
+                    "from": "2026-05-20T00:00:00Z",
+                    "to": "2026-05-20T00:15:00Z",
+                    "rowCount": 1,
+                    "rows": [
+                        {
+                            "timestamp": "2026-05-20T00:00:00Z",
+                            "open": 101000.0,
+                            "high": 101250.0,
+                            "low": 100900.0,
+                            "close": 101200.0,
+                            "volume": 12.5,
+                            "vwap": 101125.25,
+                            "transactions": 42,
+                            "providerTimestampMs": 1779235200000,
+                        }
+                    ],
+                },
+            )
+        raise AssertionError(f"Unexpected path: {request.url.path}")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler), timeout=httpx.Timeout(5.0), trust_env=False)
+    client = MassiveGatewayClient(
+        MassiveGatewayClientConfig(
+            base_url="http://asset-allocation-api",
+            api_scope="api://asset-allocation/.default",
+            timeout_seconds=60.0,
+            warmup_enabled=False,
+            readiness_enabled=False,
+        ),
+        http_client=http_client,
+        access_token_provider=lambda: "oidc-token",
+    )
+    try:
+        payload = client.get_crypto_intraday_bars(
+            symbol="BTC",
+            interval="5m",
+            from_timestamp="2026-05-20T00:00:00Z",
+            to_timestamp="2026-05-20T00:15:00Z",
+            adjusted=False,
+            limit=100,
+            pagination=False,
+        )
+    finally:
+        http_client.close()
+
+    assert payload.symbol == "BTC"
+    assert payload.providerSymbol == "X:BTCUSD"
+    assert payload.rows[0].transactions == 42
+    assert seen[0][0] == "/api/providers/massive/time-series/crypto-bars"
+    assert seen[0][1].get("symbol") == "BTC"
+    assert seen[0][1].get("interval") == "5m"
+    assert seen[0][1].get("from") == "2026-05-20T00:00:00Z"
+    assert seen[0][1].get("to") == "2026-05-20T00:15:00Z"
+    assert seen[0][1].get("adjusted") == "false"
+    assert seen[0][1].get("limit") == "100"
+    assert seen[0][1].get("pagination") == "false"
+
+
 def test_get_tickers_uses_reference_ticker_route() -> None:
     seen: list[tuple[str, dict[str, str]]] = []
 

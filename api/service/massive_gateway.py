@@ -13,6 +13,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Iterator, Literal, Optional
 
+from asset_allocation_contracts.intraday import (
+    CryptoIntradayBar,
+    CryptoIntradayBarInterval,
+    CryptoIntradayBarsResponse,
+)
 from asset_allocation_contracts.market_history import (
     MARKET_HISTORY_START_DATE,
     MARKET_HISTORY_STATUS_NO_HISTORY,
@@ -38,6 +43,7 @@ _CANONICAL_TO_PROVIDER_SYMBOL = {
 _PROVIDER_TO_CANONICAL_SYMBOL = {
     provider: canonical for canonical, provider in _CANONICAL_TO_PROVIDER_SYMBOL.items()
 }
+_CRYPTO_BAR_INTERVAL_TO_MULTIPLIER: dict[str, int] = {"1m": 1, "5m": 5, "15m": 15}
 
 FinanceReport = Literal["balance_sheet", "cash_flow", "income_statement", "valuation"]
 _FINANCE_TRACE_ENABLED = (os.environ.get("MASSIVE_FINANCE_TRACE_ENABLED") or "").strip().lower() in {
@@ -107,6 +113,63 @@ def _to_canonical_symbol(symbol: object) -> str:
     if not provider:
         return ""
     return _PROVIDER_TO_CANONICAL_SYMBOL.get(provider, provider)
+
+
+def _normalize_crypto_symbol(symbol: object) -> tuple[str, str, str]:
+    raw = str(symbol or "").strip().upper()
+    if not raw:
+        raise ValueError("symbol is required.")
+
+    if raw.startswith("X:") and not raw.endswith("USD"):
+        raise ValueError("symbol must resolve to a USD crypto pair.")
+    pair = raw[2:] if raw.startswith("X:") else raw
+    if not pair:
+        raise ValueError("symbol is required.")
+    if pair.endswith("USD") and len(pair) > 3:
+        base = pair[:-3]
+    else:
+        base = pair
+    base = str(base or "").strip().upper()
+    if not base or ":" in base:
+        raise ValueError("symbol must resolve to a USD crypto pair.")
+    return base, f"X:{base}USD", "USD"
+
+
+def _normalize_crypto_window_value(value: object, *, field_name: str) -> tuple[str, datetime]:
+    raw = str(value or "").strip()
+    if not raw:
+        raise ValueError(f"{field_name} is required.")
+
+    if raw.isdigit():
+        provider_value = raw
+        timestamp = int(raw)
+        return provider_value, datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+
+    try:
+        parsed_date = date.fromisoformat(raw)
+        parsed_dt = datetime(parsed_date.year, parsed_date.month, parsed_date.day, tzinfo=timezone.utc)
+        return parsed_date.isoformat(), parsed_dt
+    except ValueError:
+        pass
+
+    try:
+        parsed_dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(
+            f"{field_name} must be an ISO-8601 date/datetime or millisecond timestamp."
+        ) from exc
+    if parsed_dt.tzinfo is None:
+        parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+    parsed_dt = parsed_dt.astimezone(timezone.utc)
+    return str(int(parsed_dt.timestamp() * 1000)), parsed_dt
+
+
+def _provider_timestamp_to_utc(value: object) -> datetime | None:
+    try:
+        timestamp = int(value)
+    except Exception:
+        return None
+    return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
 
 
 _CALLER_JOB: ContextVar[str] = ContextVar("massive_caller_job", default="api")
@@ -431,6 +494,51 @@ class MassiveGateway:
         rows.sort(key=lambda row: str(row["Date"]))
         return rows
 
+    def _normalize_crypto_intraday_rows(self, bars: list[dict[str, Any]]) -> list[CryptoIntradayBar]:
+        rows: list[CryptoIntradayBar] = []
+        for bar in bars:
+            if not isinstance(bar, dict):
+                continue
+
+            timestamp = _provider_timestamp_to_utc(bar.get("t"))
+            open_ = _coerce_number(bar, "o", "open", "Open")
+            high = _coerce_number(bar, "h", "high", "High")
+            low = _coerce_number(bar, "l", "low", "Low")
+            close = _coerce_number(bar, "c", "close", "Close")
+            volume = _coerce_number(bar, "v", "volume", "Volume")
+
+            if timestamp is None:
+                continue
+            if open_ is None or high is None or low is None or close is None or volume is None:
+                continue
+
+            try:
+                provider_timestamp_ms = int(bar["t"])
+            except Exception:
+                provider_timestamp_ms = None
+            transactions = bar.get("n")
+            try:
+                transaction_count = int(transactions) if transactions is not None else None
+            except Exception:
+                transaction_count = None
+
+            rows.append(
+                CryptoIntradayBar(
+                    timestamp=timestamp,
+                    open=float(open_),
+                    high=float(high),
+                    low=float(low),
+                    close=float(close),
+                    volume=float(volume),
+                    vwap=_coerce_number(bar, "vw", "vwap"),
+                    transactions=transaction_count,
+                    providerTimestampMs=provider_timestamp_ms,
+                )
+            )
+
+        rows.sort(key=lambda row: row.timestamp)
+        return rows
+
     def _to_csv(self, rows: list[dict[str, float | str]]) -> str:
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
@@ -700,6 +808,57 @@ class MassiveGateway:
             symbol=sym,
             rows=merged_rows,
             status=MARKET_HISTORY_STATUS_OK,
+        )
+
+    def get_crypto_intraday_bars(
+        self,
+        *,
+        symbol: str,
+        interval: CryptoIntradayBarInterval,
+        from_timestamp: str,
+        to_timestamp: str,
+        adjusted: bool = True,
+        sort: str = "asc",
+        limit: int = 50000,
+        pagination: bool = True,
+    ) -> CryptoIntradayBarsResponse:
+        canonical_symbol, provider_symbol, quote_currency = _normalize_crypto_symbol(symbol)
+        normalized_interval = str(interval or "").strip()
+        multiplier = _CRYPTO_BAR_INTERVAL_TO_MULTIPLIER.get(normalized_interval)
+        if multiplier is None:
+            raise ValueError("interval must be one of: 1m, 5m, 15m.")
+        provider_from, from_dt = _normalize_crypto_window_value(from_timestamp, field_name="from")
+        provider_to, to_dt = _normalize_crypto_window_value(to_timestamp, field_name="to")
+        if from_dt > to_dt:
+            raise ValueError("'from' must be <= 'to'.")
+        normalized_sort = str(sort or "asc").strip().lower()
+        if normalized_sort not in {"asc", "desc"}:
+            raise ValueError("sort must be 'asc' or 'desc'.")
+        normalized_limit = int(limit)
+        if normalized_limit < 1 or normalized_limit > 50000:
+            raise ValueError("limit must be between 1 and 50000.")
+
+        bars = self.get_client().list_ohlcv(
+            ticker=provider_symbol,
+            multiplier=multiplier,
+            timespan="minute",
+            from_=provider_from,
+            to=provider_to,
+            adjusted=bool(adjusted),
+            sort=normalized_sort,
+            limit=normalized_limit,
+            pagination=bool(pagination),
+        )
+        rows = self._normalize_crypto_intraday_rows([b for b in bars if isinstance(b, dict)])
+        return CryptoIntradayBarsResponse(
+            symbol=canonical_symbol,
+            providerSymbol=provider_symbol,
+            quoteCurrency=quote_currency,
+            interval=normalized_interval,
+            from_=from_dt,
+            to=to_dt,
+            rowCount=len(rows),
+            rows=rows,
         )
 
     def get_short_interest(

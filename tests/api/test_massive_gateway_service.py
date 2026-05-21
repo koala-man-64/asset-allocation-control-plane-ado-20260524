@@ -285,6 +285,114 @@ def test_daily_time_series_maps_regime_index_symbols_to_provider_aliases() -> No
     assert captured["adjusted"] is True
 
 
+def test_crypto_intraday_bars_normalize_aliases_interval_and_rows() -> None:
+    calls: list[dict[str, object]] = []
+
+    class _FakeClient:
+        def list_ohlcv(self, **kwargs):
+            calls.append(kwargs)
+            return [
+                {
+                    "t": 1779235500000,
+                    "o": 101200.0,
+                    "h": 101350.0,
+                    "l": 101000.0,
+                    "c": 101250.0,
+                    "v": 7.25,
+                },
+                {
+                    "t": 1779235200000,
+                    "o": 101000.0,
+                    "h": 101250.0,
+                    "l": 100900.0,
+                    "c": 101200.0,
+                    "v": 12.5,
+                    "vw": 101125.25,
+                    "n": 42,
+                },
+            ]
+
+    gateway = MassiveGateway()
+    gateway.get_client = lambda: _FakeClient()  # type: ignore[method-assign]
+
+    for alias in ("BTC", "BTCUSD", "X:BTCUSD"):
+        response = gateway.get_crypto_intraday_bars(
+            symbol=alias,
+            interval="5m",
+            from_timestamp="2026-05-20T00:00:00Z",
+            to_timestamp="2026-05-20T00:15:00Z",
+            adjusted=False,
+            sort="desc",
+            limit=100,
+            pagination=False,
+        )
+
+        assert response.symbol == "BTC"
+        assert response.providerSymbol == "X:BTCUSD"
+        assert response.quoteCurrency == "USD"
+        assert response.interval == "5m"
+        assert response.rowCount == 2
+        assert response.rows[0].timestamp.isoformat() == "2026-05-20T00:00:00+00:00"
+        assert response.rows[0].open == 101000.0
+        assert response.rows[0].vwap == 101125.25
+        assert response.rows[0].transactions == 42
+        assert response.rows[0].providerTimestampMs == 1779235200000
+        assert response.model_dump(mode="json", by_alias=True)["from"] == "2026-05-20T00:00:00Z"
+
+    assert all(call["ticker"] == "X:BTCUSD" for call in calls)
+    assert all(call["multiplier"] == 5 for call in calls)
+    assert all(call["timespan"] == "minute" for call in calls)
+    assert all(call["from_"] == "1779235200000" for call in calls)
+    assert all(call["to"] == "1779236100000" for call in calls)
+    assert all(call["adjusted"] is False for call in calls)
+    assert all(call["sort"] == "desc" for call in calls)
+    assert all(call["limit"] == 100 for call in calls)
+    assert all(call["pagination"] is False for call in calls)
+
+
+def test_crypto_intraday_bars_support_expected_minute_intervals() -> None:
+    calls: list[dict[str, object]] = []
+
+    class _FakeClient:
+        def list_ohlcv(self, **kwargs):
+            calls.append(kwargs)
+            return []
+
+    gateway = MassiveGateway()
+    gateway.get_client = lambda: _FakeClient()  # type: ignore[method-assign]
+
+    for interval in ("1m", "5m", "15m"):
+        gateway.get_crypto_intraday_bars(
+            symbol="ETHUSD",
+            interval=interval,
+            from_timestamp="2026-05-20T00:00:00Z",
+            to_timestamp="2026-05-20T00:15:00Z",
+        )
+
+    assert [call["ticker"] for call in calls] == ["X:ETHUSD", "X:ETHUSD", "X:ETHUSD"]
+    assert [call["multiplier"] for call in calls] == [1, 5, 15]
+
+
+def test_crypto_intraday_bars_reject_invalid_interval_and_window() -> None:
+    class _FakeClient:
+        def list_ohlcv(self, **kwargs):
+            raise AssertionError("provider should not be called for invalid requests")
+
+    gateway = MassiveGateway()
+    gateway.get_client = lambda: _FakeClient()  # type: ignore[method-assign]
+
+    invalid_payloads = (
+        {"interval": "30m", "from_timestamp": "2026-05-20T00:00:00Z", "to_timestamp": "2026-05-20T00:15:00Z"},
+        {"interval": "1m", "from_timestamp": "2026-05-20T00:15:00Z", "to_timestamp": "2026-05-20T00:00:00Z"},
+    )
+    for payload in invalid_payloads:
+        try:
+            gateway.get_crypto_intraday_bars(symbol="BTC", **payload)  # type: ignore[arg-type]
+        except ValueError:
+            continue
+        raise AssertionError(f"Expected invalid crypto bars request to fail: {payload!r}")
+
+
 def test_gateway_unified_snapshot_rewrites_provider_aliases_to_canonical_symbols() -> None:
     captured: dict[str, object] = {}
 

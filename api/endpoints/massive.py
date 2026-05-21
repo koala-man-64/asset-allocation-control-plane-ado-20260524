@@ -7,6 +7,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 
+from asset_allocation_contracts.intraday import (
+    CryptoIntradayBarInterval,
+    CryptoIntradayBarsResponse,
+)
 from api.service.dependencies import validate_auth
 from core.log_redaction import redact_text
 from api.service.massive_gateway import (
@@ -59,6 +63,8 @@ def _get_gateway(request: Request) -> MassiveGateway:
 
 
 def _handle_massive_error(exc: Exception) -> None:
+    if isinstance(exc, ValueError):
+        raise HTTPException(status_code=400, detail=redact_text(str(exc))) from exc
     if isinstance(exc, MassiveNotConfiguredError):
         raise HTTPException(status_code=503, detail=redact_text(str(exc))) from exc
     if isinstance(exc, MassiveRateLimitError):
@@ -114,6 +120,37 @@ def get_daily_time_series(
         raise
 
     return Response(content=csv_text, media_type="text/csv", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/time-series/crypto-bars", response_model=CryptoIntradayBarsResponse)
+def get_crypto_intraday_bars(
+    request: Request,
+    symbol: str = Query(default="BTC", description="Crypto base or USD pair (e.g. BTC, BTCUSD, X:BTCUSD)."),
+    interval: CryptoIntradayBarInterval = Query(..., description="Intraday bar interval: 1m, 5m, or 15m."),
+    from_timestamp: str = Query(..., alias="from", description="Required start date, ISO datetime, or millisecond timestamp."),
+    to_timestamp: str = Query(..., alias="to", description="Required end date, ISO datetime, or millisecond timestamp."),
+    adjusted: bool = Query(default=True, description="Adjusted bars when true."),
+    sort: str = Query(default="asc", pattern="^(asc|desc)$", description="Sort by provider timestamp."),
+    limit: int = Query(default=50000, ge=1, le=50000, description="Max base aggregates queried."),
+    pagination: bool = Query(default=True, description="Follow Massive next_url pagination when true."),
+    gateway: MassiveGateway = Depends(_get_gateway),
+) -> CryptoIntradayBarsResponse:
+    validate_auth(request)
+    try:
+        with _caller_context(request):
+            return gateway.get_crypto_intraday_bars(
+                symbol=symbol,
+                interval=interval,
+                from_timestamp=from_timestamp,
+                to_timestamp=to_timestamp,
+                adjusted=bool(adjusted),
+                sort=sort,
+                limit=int(limit),
+                pagination=bool(pagination),
+            )
+    except Exception as exc:
+        _handle_massive_error(exc)
+        raise
 
 
 @router.get("/market-history")

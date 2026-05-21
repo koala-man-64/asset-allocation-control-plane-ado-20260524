@@ -114,6 +114,7 @@ API Root
     |   |   `-- /orders/cancel [POST] (etrade.etrade_cancel_order) - Cancels an E*TRADE order :: api/endpoints/etrade.py
     |   |-- /massive
     |   |   |-- /time-series/daily [GET] (massive.get_daily_time_series) - Massive OHLCV CSV normalized to Date,Open,High,Low,Close,Volume :: api/endpoints/massive.py
+    |   |   |-- /time-series/crypto-bars [GET] (massive.get_crypto_intraday_bars) - Massive crypto intraday OHLCV bars normalized to shared contracts :: api/endpoints/massive.py
     |   |   |-- /fundamentals/short-interest [GET] (massive.get_short_interest) - Massive short interest payload :: api/endpoints/massive.py
     |   |   |-- /fundamentals/short-volume [GET] (massive.get_short_volume) - Massive short volume payload :: api/endpoints/massive.py
     |   |   |-- /fundamentals/float [GET] (massive.get_float) - Massive float payload :: api/endpoints/massive.py
