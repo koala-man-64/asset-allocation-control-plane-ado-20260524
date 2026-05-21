@@ -17,6 +17,15 @@ def _stable_config_hash(config: dict[str, Any]) -> str:
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
 
+def _position_policy_regime_gate(config: Any) -> Any | None:
+    if not isinstance(config, dict):
+        return None
+    position_policy = config.get("positionPolicy")
+    if not isinstance(position_policy, dict):
+        return None
+    return position_policy.get("regimeGate")
+
+
 class StrategyRiskProfileRepository:
     def __init__(self, dsn: Optional[str] = None):
         self.dsn = dsn or os.environ.get("POSTGRES_DSN")
@@ -77,6 +86,7 @@ class StrategyRiskProfileRepository:
                         srp.version,
                         srp.is_system,
                         srp.updated_at,
+                        srp.config,
                         (
                             SELECT COUNT(*)
                             FROM core.strategies AS s
@@ -93,9 +103,16 @@ class StrategyRiskProfileRepository:
                     "version",
                     "isSystem",
                     "updatedAt",
+                    "config",
                     "usageCount",
                 ]
-                return [dict(zip(columns, row)) for row in cur.fetchall()]
+                summaries: list[dict[str, Any]] = []
+                for row in cur.fetchall():
+                    summary = dict(zip(columns, row))
+                    summary["regimeGate"] = _position_policy_regime_gate(summary.get("config"))
+                    summary.pop("config", None)
+                    summaries.append(summary)
+                return summaries
 
     def save_strategy_risk_profile(
         self,

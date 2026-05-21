@@ -362,6 +362,73 @@ def test_rebalance_policy_caps_targets_for_position_volatility_tolerance() -> No
     )
 
 
+def test_position_regime_gate_blocks_new_positions_and_size_increases() -> None:
+    policy = _policy_config(
+        rebalancePolicy={"frequency": "every_bar"},
+        regimeSource={"modelName": "default-regime", "modelVersion": 1},
+        positionPolicy={
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+        },
+    )
+    events: list[dict[str, object]] = []
+    snapshot = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-03-03T14:30:00Z")] * 3,
+            "symbol": ["MSFT", "AAPL", "NVDA"],
+            "market_data__close": [100.0, 100.0, 100.0],
+            "market_data__open": [100.0, 100.0, 100.0],
+        }
+    )
+    positions = {
+        "MSFT": PositionState(
+            symbol="MSFT",
+            entry_date=datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc),
+            entry_price=100.0,
+            quantity=200.0,
+        ),
+        "NVDA": PositionState(
+            symbol="NVDA",
+            entry_date=datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc),
+            entry_price=100.0,
+            quantity=400.0,
+        ),
+    }
+
+    targets = _schedule_rebalance_targets(
+        [
+            {"symbol": "MSFT", "selected": True, "target_weight": 0.5},
+            {"symbol": "AAPL", "selected": True, "target_weight": 0.3},
+            {"symbol": "NVDA", "selected": True, "target_weight": 0.1},
+        ],
+        policy=policy.rebalancePolicy,
+        risk_policy=None,
+        position_policy=policy.positionPolicy,
+        position_policy_active=False,
+        state=PolicyRuntimeState(),
+        positions=positions,
+        snapshot=snapshot,
+        previous_close_by_symbol={"MSFT": 100.0, "NVDA": 100.0},
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+        bar_index=0,
+        policy_event_rows=events,
+    )
+
+    assert targets == {"MSFT": 0.2, "NVDA": 0.1}
+    assert any(
+        event["reason_code"] == "position_policy_regime_gate"
+        and event["symbol"] == "AAPL"
+        and event["action"] == "block_new_orders"
+        for event in events
+    )
+    assert any(
+        event["reason_code"] == "position_policy_regime_gate"
+        and event["symbol"] == "MSFT"
+        and event["action"] == "reduce_only"
+        for event in events
+    )
+
+
 def test_rebalance_policy_blocks_new_entries_for_atr_volatility_tolerance() -> None:
     policy = _policy_config(
         rebalancePolicy={"frequency": "every_bar"},

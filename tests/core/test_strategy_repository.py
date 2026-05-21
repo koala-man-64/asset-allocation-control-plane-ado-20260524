@@ -596,6 +596,61 @@ def test_save_strategy_rejects_regime_playbook_without_regime_source(monkeypatch
     assert not any("INSERT INTO core.strategies" in sql for sql, _params in cursor.execute_calls)
 
 
+def test_save_strategy_rejects_position_regime_gate_without_regime_source(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    try:
+        repo.save_strategy(
+            name="momentum",
+            config={
+                "universe": _inline_universe(),
+                "positionPolicy": {
+                    "regimeGate": {"blockedRegimes": ["high_volatility"]},
+                    "maxOpenPositions": 20,
+                },
+            },
+        )
+    except ValueError as exc:
+        assert "position configuration uses regimeGate" in str(exc)
+    else:
+        raise AssertionError("save_strategy should reject positionPolicy.regimeGate without regimeSource")
+
+    assert not any("INSERT INTO core.strategies" in sql for sql, _params in cursor.execute_calls)
+
+
+def test_save_strategy_persists_position_regime_gate_with_regime_source(monkeypatch) -> None:
+    cursor = _FakeCursor()
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    repo.save_strategy(
+        name="momentum",
+        config={
+            "universe": _inline_universe(),
+            "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
+            "positionPolicy": {
+                "regimeGate": {"blockedRegimes": ["high_volatility"]},
+                "maxOpenPositions": 20,
+            },
+        },
+    )
+
+    insert_sql, insert_params = next(
+        (sql, params) for sql, params in cursor.execute_calls if "INSERT INTO core.strategies" in sql
+    )
+    assert insert_params is not None
+    persisted = json.loads(insert_params[1])
+    assert persisted["positionPolicy"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+
+
 def test_save_strategy_rejects_self_referencing_regime_playbook(monkeypatch) -> None:
     cursor = _FakeCursor()
     monkeypatch.setattr(

@@ -23791,6 +23791,16 @@
               }
             ]
           },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requireOrderConfirmation": {
             "default": false,
             "title": "Requireorderconfirmation",
@@ -24850,6 +24860,16 @@
             "title": "Presetclass",
             "type": "string"
           },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updatedAt": {
             "anyOf": [
               {
@@ -24911,6 +24931,16 @@
             ],
             "title": "Presetclass",
             "type": "string"
+          },
+          "regimeGate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "updatedAt": {
             "anyOf": [

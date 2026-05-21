@@ -76,7 +76,7 @@ async def test_save_strategy_persists_universe_reference(monkeypatch: pytest.Mon
     assert captured["name"] == "mom-spy-res"
     assert captured["strategy_type"] == "configured"
     assert captured["description"] == "Structured universe strategy"
-    assert captured["config"] == payload["config"]
+    assert captured["config"] == {**payload["config"], "regimeGates": {}}
 
 
 @pytest.mark.asyncio
@@ -113,6 +113,7 @@ async def test_save_strategy_injects_risk_profile_snapshot(monkeypatch: pytest.M
             "config": {
                 "presetClass": "balanced",
                 "positionPolicy": {
+                    "regimeGate": {"blockedRegimes": ["high_volatility"]},
                     "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                     "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                     "maxOpenPositions": 20,
@@ -139,6 +140,7 @@ async def test_save_strategy_injects_risk_profile_snapshot(monkeypatch: pytest.M
             "holdingPeriod": 21,
             "costModel": "default",
             "riskProfileName": "balanced",
+            "regimeSource": {"modelName": "default-regime", "modelVersion": 1},
             "intrabarConflictPolicy": "stop_first",
             "exits": [],
         },
@@ -152,8 +154,58 @@ async def test_save_strategy_injects_risk_profile_snapshot(monkeypatch: pytest.M
     saved_config = captured["config"]
     assert isinstance(saved_config, dict)
     assert saved_config["riskProfileName"] == "balanced"
+    assert saved_config["positionPolicy"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
     assert saved_config["positionPolicy"]["maxOpenPositions"] == 20
     assert saved_config["positionPolicy"]["positionVolatilityTolerance"]["maxPct"] == 18
+
+
+@pytest.mark.asyncio
+async def test_save_strategy_rejects_position_policy_gate_without_regime_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {"name": name, "config": _sample_universe_payload()},
+    )
+    monkeypatch.setattr(
+        StrategyRiskProfileRepository,
+        "get_strategy_risk_profile",
+        lambda self, name: {
+            "name": name,
+            "description": "System preset",
+            "presetClass": "balanced",
+            "version": 1,
+            "isSystem": True,
+            "config": {
+                "presetClass": "balanced",
+                "positionPolicy": {
+                    "regimeGate": {"blockedRegimes": ["high_volatility"]},
+                    "maxOpenPositions": 20,
+                },
+            },
+            "usageCount": 4,
+        },
+    )
+
+    payload = {
+        "name": "mom-spy-res",
+        "type": "configured",
+        "description": "Structured universe strategy",
+        "config": {
+            "universeConfigName": "large-cap-quality",
+            "rankingSchemaName": "quality",
+            "riskProfileName": "balanced",
+        },
+    }
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/", json=payload)
+
+    assert response.status_code == 400
+    assert "positionPolicy.regimeGate requires regimeSource" in response.text
 
 
 @pytest.mark.asyncio

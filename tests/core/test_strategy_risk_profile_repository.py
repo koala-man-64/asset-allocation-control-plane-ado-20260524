@@ -171,6 +171,48 @@ def test_get_strategy_risk_profile_reads_detail(monkeypatch) -> None:
     }
 
 
+def test_list_strategy_risk_profiles_derives_position_policy_regime_gate(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchall_results=[
+            [
+                (
+                    "balanced",
+                    "System preset",
+                    "balanced",
+                    1,
+                    True,
+                    "2026-04-26T00:00:00Z",
+                    {
+                        "presetClass": "balanced",
+                        "positionPolicy": {
+                            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+                            "maxOpenPositions": 20,
+                        },
+                    },
+                    6,
+                )
+            ]
+        ]
+    )
+    monkeypatch.setattr("core.strategy_risk_profile_repository.connect", lambda _dsn: _FakeConnection(cursor))
+
+    repo = StrategyRiskProfileRepository("postgresql://user:pass@localhost/db")
+    result = repo.list_strategy_risk_profiles()
+
+    assert result == [
+        {
+            "name": "balanced",
+            "description": "System preset",
+            "presetClass": "balanced",
+            "version": 1,
+            "isSystem": True,
+            "updatedAt": "2026-04-26T00:00:00Z",
+            "usageCount": 6,
+            "regimeGate": {"blockedRegimes": ["high_volatility"]},
+        }
+    ]
+
+
 def test_get_strategy_risk_profile_references_reads_strategy_links(monkeypatch) -> None:
     cursor = _FakeCursor(fetchall_results=[[("mom-spy-res",), ("swing-quality",)]])
     monkeypatch.setattr("core.strategy_risk_profile_repository.connect", lambda _dsn: _FakeConnection(cursor))

@@ -34,6 +34,9 @@ def _require_postgres_dsn(request: Request) -> str:
 
 
 def _build_detail_response(profile: dict[str, object]) -> StrategyRiskProfileDetail:
+    config = profile.get("config") or {}
+    position_policy = config.get("positionPolicy") if isinstance(config, dict) else None
+    regime_gate = position_policy.get("regimeGate") if isinstance(position_policy, dict) else None
     return StrategyRiskProfileDetail.model_validate(
         {
             "name": profile.get("name"),
@@ -43,7 +46,8 @@ def _build_detail_response(profile: dict[str, object]) -> StrategyRiskProfileDet
             "isSystem": bool(profile.get("isSystem")),
             "usageCount": int(profile.get("usageCount") or 0),
             "updatedAt": profile.get("updatedAt"),
-            "config": profile.get("config") or {},
+            "regimeGate": regime_gate,
+            "config": config,
         }
     )
 

@@ -16,9 +16,11 @@ def _balanced_profile() -> dict:
         "isSystem": True,
         "updatedAt": "2026-04-26T00:00:00Z",
         "usageCount": 6,
+        "regimeGate": {"blockedRegimes": ["high_volatility"]},
         "config": {
             "presetClass": "balanced",
             "positionPolicy": {
+                "regimeGate": {"blockedRegimes": ["high_volatility"]},
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 20,
@@ -47,6 +49,7 @@ async def test_list_strategy_risk_profiles_returns_repo_rows(monkeypatch: pytest
     assert response.status_code == 200
     assert response.json()[0]["name"] == "balanced"
     assert response.json()[0]["usageCount"] == 6
+    assert response.json()[0]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
 
 
 @pytest.mark.asyncio
@@ -66,6 +69,8 @@ async def test_get_strategy_risk_profile_detail_returns_config(monkeypatch: pyte
     payload = response.json()
     assert payload["config"]["positionPolicy"]["maxOpenPositions"] == 20
     assert payload["config"]["positionPolicy"]["positionVolatilityTolerance"]["metric"] == "realized_vol_20d"
+    assert payload["config"]["positionPolicy"]["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert payload["regimeGate"] == {"blockedRegimes": ["high_volatility"]}
     assert payload["isSystem"] is True
 
 
@@ -91,6 +96,7 @@ async def test_save_strategy_risk_profile_returns_version(monkeypatch: pytest.Mo
         "config": {
             "presetClass": "balanced",
             "positionPolicy": {
+                "regimeGate": {"blockedRegimes": ["high_volatility"]},
                 "targetPositionSize": {"mode": "pct_of_allocatable_capital", "value": 5},
                 "maxPositionSize": {"mode": "pct_of_allocatable_capital", "value": 8},
                 "maxOpenPositions": 18,

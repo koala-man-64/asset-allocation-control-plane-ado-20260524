@@ -454,12 +454,15 @@ class StrategyRepository:
 
                     _validate_regime_gate_strategy_refs(cur, current_strategy_name=name, config=normalized_config)
 
-                    requires_regime_source = bool(
-                        _as_mapping(normalized_config.get("rebalancePolicy")).get("regimeGate")
-                    ) or normalized_config.get("riskRegimeGate") is not None or normalized_config.get("exitRegimeGate") is not None
+                    requires_regime_source = (
+                        bool(_as_mapping(normalized_config.get("rebalancePolicy")).get("regimeGate"))
+                        or normalized_config.get("riskRegimeGate") is not None
+                        or normalized_config.get("exitRegimeGate") is not None
+                        or _as_mapping(normalized_config.get("positionPolicy")).get("regimeGate") is not None
+                    )
                     if requires_regime_source and normalized_config.get("regimeSource") in (None, {}):
                         raise ValueError(
-                            "regimeSource is required when rebalance, risk, or exit configuration uses regimeGate."
+                            "regimeSource is required when rebalance, risk, exit, or position configuration uses regimeGate."
                         )
 
                     risk_profile_name = str(normalized_config.get("riskProfileName") or "").strip() or None

@@ -872,6 +872,49 @@ def _apply_position_volatility_targets(
     return filtered
 
 
+def _apply_position_regime_targets(
+    target_weights: dict[str, float],
+    *,
+    current_weights: dict[str, float],
+    current_ts: datetime,
+    policy_event_rows: list[dict[str, Any]],
+) -> dict[str, float]:
+    filtered: dict[str, float] = {}
+    for symbol, target_weight in target_weights.items():
+        current_weight = float(current_weights.get(symbol, 0.0))
+        if current_weight <= 1e-9:
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope="position",
+                policy_type="position_regime",
+                decision="blocked",
+                reason_code="position_policy_regime_gate",
+                symbol=symbol,
+                observed_value=float(target_weight),
+                threshold_value=0.0,
+                action="block_new_orders",
+            )
+            continue
+        if target_weight > current_weight + 1e-9:
+            filtered[symbol] = current_weight
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope="position",
+                policy_type="position_regime",
+                decision="blocked",
+                reason_code="position_policy_regime_gate",
+                symbol=symbol,
+                observed_value=float(target_weight),
+                threshold_value=current_weight,
+                action="reduce_only",
+            )
+            continue
+        filtered[symbol] = target_weight
+    return filtered
+
+
 def _strategy_risk_active(state: PolicyRuntimeState, *, bar_index: int) -> bool:
     if state.strategy_approval_required:
         return True
@@ -969,6 +1012,7 @@ def _schedule_rebalance_targets(
     policy: Any,
     risk_policy: Any,
     position_policy: Any | None = None,
+    position_policy_active: bool = True,
     state: PolicyRuntimeState,
     positions: dict[str, PositionState],
     snapshot: pd.DataFrame,
@@ -1014,6 +1058,13 @@ def _schedule_rebalance_targets(
         bar_index=bar_index,
         policy_event_rows=policy_event_rows,
     )
+    if position_policy is not None and not position_policy_active:
+        target_weights = _apply_position_regime_targets(
+            target_weights,
+            current_weights=current_weights,
+            current_ts=current_ts,
+            policy_event_rows=policy_event_rows,
+        )
     if position_policy is not None:
         target_weights = _apply_position_volatility_targets(
             target_weights,
@@ -2061,6 +2112,13 @@ def execute_backtest_run(
                 model_name=definition.regime_model_name,
                 model_version=definition.regime_model_version,
             )
+            position_policy = getattr(definition.strategy_config, "positionPolicy", None)
+            position_gate_decision = _gate_decision(
+                getattr(position_policy, "regimeGate", None),
+                regime_row,
+                model_name=definition.regime_model_name,
+                model_version=definition.regime_model_version,
+            )
             active_risk_policy = strategy_risk_policy if _gate_is_active(risk_gate_decision) else None
             regime_trace_rows.append(
                 {
@@ -2089,6 +2147,7 @@ def execute_backtest_run(
                         "rebalance": rebalance_gate_decision,
                         "risk": risk_gate_decision,
                         "exit": exit_gate_decision,
+                        "position": position_gate_decision,
                     },
                 }
             )
@@ -2114,7 +2173,8 @@ def execute_backtest_run(
                             initial_ranking_records,
                             policy=rebalance_policy,
                             risk_policy=active_risk_policy,
-                            position_policy=definition.strategy_config.positionPolicy,
+                            position_policy=position_policy,
+                            position_policy_active=_gate_is_active(position_gate_decision),
                             state=policy_state,
                             positions=positions,
                             snapshot=snapshot,
@@ -2352,7 +2412,8 @@ def execute_backtest_run(
                             ranking_records,
                             policy=rebalance_policy,
                             risk_policy=active_risk_policy,
-                            position_policy=definition.strategy_config.positionPolicy,
+                            position_policy=position_policy,
+                            position_policy_active=_gate_is_active(position_gate_decision),
                             state=policy_state,
                             positions=positions,
                             snapshot=snapshot,
