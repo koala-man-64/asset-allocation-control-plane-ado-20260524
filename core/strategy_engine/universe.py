@@ -24,6 +24,7 @@ _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _FIELD_ID_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
 _AS_OF_COLUMN_CANDIDATES = (
     "as_of_ts",
+    "as_of_date",
     "timestamp",
     "ts",
     "datetime",
@@ -131,6 +132,48 @@ UNIVERSE_FIELD_MAP: dict[str, UniverseFieldSpec] = {
         schema="gold",
         table="market_data",
         column="return_126d",
+    ),
+    "alternative.wall_street_bets_observed_date": UniverseFieldSpec(
+        field_id="alternative.wall_street_bets_observed_date",
+        schema="gold",
+        table="quiver_wall_street_bets_daily",
+        column="as_of_date",
+    ),
+    "alternative.insider_trading_observed_date": UniverseFieldSpec(
+        field_id="alternative.insider_trading_observed_date",
+        schema="gold",
+        table="quiver_insider_trading_daily",
+        column="as_of_date",
+    ),
+    "alternative.congressional_trading_observed_date": UniverseFieldSpec(
+        field_id="alternative.congressional_trading_observed_date",
+        schema="gold",
+        table="quiver_political_trading_daily",
+        column="as_of_date",
+    ),
+    "alternative.government_contract_observed_date": UniverseFieldSpec(
+        field_id="alternative.government_contract_observed_date",
+        schema="gold",
+        table="quiver_government_contracts_daily",
+        column="as_of_date",
+    ),
+    "alternative.institutional_holding_observed_date": UniverseFieldSpec(
+        field_id="alternative.institutional_holding_observed_date",
+        schema="gold",
+        table="quiver_institutional_holding_changes_daily",
+        column="as_of_date",
+    ),
+    "alternative.patent_observed_date": UniverseFieldSpec(
+        field_id="alternative.patent_observed_date",
+        schema="gold",
+        table="quiver_patents_daily",
+        column="as_of_date",
+    ),
+    "alternative.congress_holding_observed_date": UniverseFieldSpec(
+        field_id="alternative.congress_holding_observed_date",
+        schema="gold",
+        table="quiver_congress_holdings_daily",
+        column="as_of_date",
     ),
     "qmom.adr_pct_20d": UniverseFieldSpec(
         field_id="qmom.adr_pct_20d",

@@ -64,6 +64,19 @@ def test_build_table_specs_keeps_only_gold_tables_with_symbol_and_as_of() -> Non
     assert specs["finance_data"].as_of_column == "obs_date"
 
 
+def test_build_table_specs_recognizes_as_of_date_tables() -> None:
+    specs = universe_service._build_table_specs(
+        [
+            ("gold", "quiver_wall_street_bets_daily", "symbol", "text", "text"),
+            ("gold", "quiver_wall_street_bets_daily", "as_of_date", "date", "date"),
+            ("gold", "quiver_wall_street_bets_daily", "mention_count_90d", "integer", "int4"),
+        ]
+    )
+
+    assert "quiver_wall_street_bets_daily" in specs
+    assert specs["quiver_wall_street_bets_daily"].as_of_column == "as_of_date"
+
+
 def test_build_table_specs_marks_timestamp_tables_as_intraday() -> None:
     specs = universe_service._build_table_specs(
         [
@@ -110,6 +123,46 @@ def test_list_gold_universe_catalog_returns_public_fields(monkeypatch) -> None:
     assert catalog["fields"][0]["label"] == "Close Price"
     assert catalog["fields"][4]["valueKind"] == "boolean"
     assert all("label" in field and "valueKind" in field and "operators" in field for field in catalog["fields"])
+
+
+def test_list_gold_universe_catalog_returns_alternative_data_fields(monkeypatch) -> None:
+    specs = {
+        table_name: universe_service.UniverseTableSpec(
+            schema="gold",
+            name=table_name,
+            as_of_column="as_of_date",
+            columns={
+                "as_of_date": universe_service.UniverseColumnSpec(
+                    name="as_of_date",
+                    data_type="date",
+                    value_kind="date",
+                    operators=universe_service._NUMBER_OPERATORS,
+                )
+            },
+        )
+        for table_name in (
+            "quiver_wall_street_bets_daily",
+            "quiver_insider_trading_daily",
+            "quiver_political_trading_daily",
+            "quiver_government_contracts_daily",
+            "quiver_institutional_holding_changes_daily",
+            "quiver_patents_daily",
+            "quiver_congress_holdings_daily",
+        )
+    }
+
+    monkeypatch.setattr(universe_service, "_load_gold_table_specs", lambda _dsn: specs)
+    fields = {field["id"] for field in universe_service.list_gold_universe_catalog("postgresql://test")["fields"]}
+
+    assert {
+        "alternative.wall_street_bets_observed_date",
+        "alternative.insider_trading_observed_date",
+        "alternative.congressional_trading_observed_date",
+        "alternative.government_contract_observed_date",
+        "alternative.institutional_holding_observed_date",
+        "alternative.patent_observed_date",
+        "alternative.congress_holding_observed_date",
+    }.issubset(fields)
 
 
 def test_preview_gold_universe_combines_nested_and_or_groups(monkeypatch) -> None:
