@@ -530,9 +530,22 @@ def collect_jobs_and_executions(
 
         executions_url = f"{job_url}/executions"
         try:
-            exec_payload = arm.get_json(executions_url)
-            values = exec_payload.get("value") if isinstance(exec_payload.get("value"), list) else []
-            executions: List[Dict[str, Any]] = [item for item in values if isinstance(item, dict)]
+            executions: List[Dict[str, Any]] = []
+            page_url = executions_url
+            seen_page_urls: set[str] = set()
+            while page_url:
+                if page_url in seen_page_urls:
+                    logger.warning(
+                        "Job execution listing returned a repeated nextLink: job=%s url=%s",
+                        name,
+                        page_url,
+                    )
+                    break
+                seen_page_urls.add(page_url)
+                exec_payload = arm.get_json(page_url)
+                values = exec_payload.get("value") if isinstance(exec_payload.get("value"), list) else []
+                executions.extend(item for item in values if isinstance(item, dict))
+                page_url = str(exec_payload.get("nextLink") or "").strip()
 
             def _execution_start_ts(execution: Dict[str, Any]) -> float:
                 props = execution.get("properties") if isinstance(execution.get("properties"), dict) else {}

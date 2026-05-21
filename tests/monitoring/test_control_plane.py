@@ -120,6 +120,52 @@ def test_discover_container_app_job_names_lists_all_jobs_and_dedupes() -> None:
     ]
 
 
+def test_collect_jobs_and_executions_follows_execution_next_link_before_sampling() -> None:
+    job_url = "https://example.test/Microsoft.App/jobs/bronze-market-job"
+    arm = FakeArmClient(
+        responses={
+            job_url: {"properties": {"provisioningState": "Succeeded"}},
+            f"{job_url}/executions": {
+                "value": [
+                    {
+                        "name": "bronze-market-job-exec-old",
+                        "properties": {
+                            "status": "Succeeded",
+                            "startTime": "2024-01-01T00:00:00Z",
+                            "endTime": "2024-01-01T00:01:00Z",
+                        },
+                    }
+                ],
+                "nextLink": "https://example.test/Microsoft.App/jobs/bronze-market-job/executions?page=2",
+            },
+            "https://example.test/Microsoft.App/jobs/bronze-market-job/executions?page=2": {
+                "value": [
+                    {
+                        "name": "bronze-market-job-exec-new",
+                        "properties": {
+                            "status": "Succeeded",
+                            "startTime": "2024-01-05T00:00:00Z",
+                            "endTime": "2024-01-05T00:01:00Z",
+                        },
+                    }
+                ]
+            },
+        }
+    )
+
+    _, runs = collect_jobs_and_executions(
+        arm,
+        job_names=["bronze-market-job"],
+        last_checked_iso="2024-01-10T00:00:00+00:00",
+        include_ids=False,
+        max_executions_per_job=1,
+    )
+
+    assert len(runs) == 1
+    assert runs[0]["executionName"] == "bronze-market-job-exec-new"
+    assert runs[0]["startTime"] == "2024-01-05T00:00:00+00:00"
+
+
 def test_collect_jobs_and_executions_preserves_warning_status_codes() -> None:
     arm = FakeArmClient(
         responses={

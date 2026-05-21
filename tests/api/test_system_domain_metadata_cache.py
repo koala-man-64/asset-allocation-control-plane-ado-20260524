@@ -371,6 +371,7 @@ async def test_system_status_view_overlays_live_domain_job_runtime(
 ) -> None:
     monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
     monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.setenv("SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB", "2")
     monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
     monkeypatch.setattr(system, "_utc_timestamp", lambda: "2026-03-17T12:00:00+00:00")
     monkeypatch.setattr(
@@ -437,8 +438,15 @@ async def test_system_status_view_overlays_live_domain_job_runtime(
     monkeypatch.setattr(system, "AzureArmClient", _FakeArmClient)
     monkeypatch.setattr(
         system,
-        "collect_jobs_and_executions",
-        lambda arm, **kwargs: (
+        "resolve_container_app_job_names",
+        lambda arm, *, configured_job_names: ["aca-job-market"],
+    )
+    captured: dict[str, object] = {}
+
+    def _collect_jobs_and_executions(arm, **kwargs):
+        captured["job_names"] = kwargs["job_names"]
+        captured["max_executions_per_job"] = kwargs["max_executions_per_job"]
+        return (
             [
                 ResourceHealthItem(
                     name="aca-job-market",
@@ -461,8 +469,126 @@ async def test_system_status_view_overlays_live_domain_job_runtime(
                     "startTime": "2026-03-17T11:58:00+00:00",
                     "endTime": None,
                     "triggeredBy": "azure",
+                },
+                {
+                    "jobName": "aca-job-market",
+                    "jobType": "data-ingest",
+                    "status": "success",
+                    "statusCode": "Succeeded",
+                    "executionName": "aca-job-market-exec-live-previous",
+                    "executionId": "/jobs/aca-job-market/executions/aca-job-market-exec-live-previous",
+                    "startTime": "2026-03-17T11:52:00+00:00",
+                    "endTime": "2026-03-17T11:53:00+00:00",
+                    "duration": 60,
+                    "triggeredBy": "azure",
                 }
             ],
+        )
+
+    monkeypatch.setattr(system, "collect_jobs_and_executions", _collect_jobs_and_executions)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/system/status-view")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert captured["max_executions_per_job"] == 2
+    assert "aca-job-market" in captured["job_names"]
+    job_resource = next(
+        resource
+        for resource in payload["systemHealth"]["resources"]
+        if resource["name"] == "aca-job-market"
+    )
+    assert job_resource["runningState"] == "Running"
+    assert job_resource["lastModifiedAt"] == "2026-03-17T11:59:59+00:00"
+    assert payload["systemHealth"]["recentJobs"][0]["executionName"] == "aca-job-market-exec-live"
+    assert payload["systemHealth"]["recentJobs"][0]["status"] == "running"
+    assert payload["systemHealth"]["recentJobs"][1]["executionName"] == "aca-job-market-exec-live-previous"
+    assert payload["systemHealth"]["recentJobs"][2]["executionName"] == "aca-job-market-exec-old"
+
+
+@pytest.mark.asyncio
+async def test_system_status_view_overlay_preserves_existing_job_resource_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
+    monkeypatch.setattr(system, "_utc_timestamp", lambda: "2026-03-17T12:00:00+00:00")
+    monkeypatch.setattr(
+        system,
+        "_resolve_system_health_payload",
+        lambda request, refresh=False: (
+            {
+                "overall": "healthy",
+                "dataLayers": [],
+                "recentJobs": [],
+                "alerts": [],
+                "resources": [
+                    {
+                        "name": "aca-job-market",
+                        "resourceType": "Microsoft.App/jobs",
+                        "status": "warning",
+                        "lastChecked": "2026-03-17T11:45:00+00:00",
+                        "details": "provisioningState=Succeeded, signals[UsageNanoCores=warning]",
+                        "runningState": "Stopped",
+                        "lastModifiedAt": "2026-03-17T11:45:10+00:00",
+                        "signals": [
+                            {
+                                "name": "UsageNanoCores",
+                                "value": 900000000.0,
+                                "unit": "Count",
+                                "status": "warning",
+                            }
+                        ],
+                        "tags": {"aa_repo": "asset-allocation-jobs", "environment": "prod"},
+                    }
+                ],
+            },
+            True,
+            False,
+        ),
+    )
+    monkeypatch.setattr(
+        system,
+        "_build_domain_metadata_snapshot_payload",
+        lambda **kwargs: {"version": 1, "updatedAt": None, "entries": {}, "warnings": []},
+    )
+
+    class _FakeArmClient:
+        def __init__(self, _cfg) -> None:
+            return None
+
+        def __enter__(self) -> "_FakeArmClient":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:
+            return None
+
+    monkeypatch.setattr(system, "AzureArmClient", _FakeArmClient)
+    monkeypatch.setattr(
+        system,
+        "resolve_container_app_job_names",
+        lambda arm, *, configured_job_names: ["aca-job-market"],
+    )
+    monkeypatch.setattr(
+        system,
+        "collect_jobs_and_executions",
+        lambda arm, **kwargs: (
+            [
+                ResourceHealthItem(
+                    name="aca-job-market",
+                    resource_type="Microsoft.App/jobs",
+                    status="healthy",
+                    last_checked="2026-03-17T12:00:00+00:00",
+                    details="provisioningState=Succeeded, runningState=Running",
+                    running_state="Running",
+                    last_modified_at="2026-03-17T11:59:59+00:00",
+                    tags=(("aa_source_sha", "abc123"),),
+                )
+            ],
+            [],
         ),
     )
 
@@ -477,11 +603,15 @@ async def test_system_status_view_overlays_live_domain_job_runtime(
         for resource in payload["systemHealth"]["resources"]
         if resource["name"] == "aca-job-market"
     )
+    assert job_resource["status"] == "healthy"
     assert job_resource["runningState"] == "Running"
     assert job_resource["lastModifiedAt"] == "2026-03-17T11:59:59+00:00"
-    assert payload["systemHealth"]["recentJobs"][0]["executionName"] == "aca-job-market-exec-live"
-    assert payload["systemHealth"]["recentJobs"][0]["status"] == "running"
-    assert payload["systemHealth"]["recentJobs"][1]["executionName"] == "aca-job-market-exec-old"
+    assert job_resource["signals"][0]["name"] == "UsageNanoCores"
+    assert job_resource["tags"] == {
+        "aa_repo": "asset-allocation-jobs",
+        "environment": "prod",
+        "aa_source_sha": "abc123",
+    }
 
 
 @pytest.mark.asyncio
@@ -490,6 +620,7 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
 ) -> None:
     monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
     monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.setenv("SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB", "4")
     monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
     monkeypatch.setattr(system, "_utc_timestamp", lambda: "2026-05-12T05:00:00+00:00")
     monkeypatch.setattr(
@@ -535,9 +666,12 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
 
     captured: dict[str, object] = {}
     catalog_job_names = list(CATALOG_BACKED_STATUS_VIEW_JOB_NAMES)
+    discovered_job_names = ["intraday-monitor-job", "results-reconcile-job"]
 
     def _collect_jobs_and_executions(arm, **kwargs):
-        captured["job_names"] = kwargs["job_names"]
+        job_names = list(kwargs["job_names"])
+        captured["job_names"] = job_names
+        captured["max_executions_per_job"] = kwargs["max_executions_per_job"]
         return (
             [
                 ResourceHealthItem(
@@ -549,7 +683,7 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
                     running_state="Ready",
                     last_modified_at="2026-05-12T04:59:00+00:00",
                 )
-                for job_name in catalog_job_names
+                for job_name in job_names
             ],
             [
                 {
@@ -562,11 +696,16 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
                     "duration": 72,
                     "triggeredBy": "azure",
                 }
-                for job_name in catalog_job_names
+                for job_name in job_names
             ],
         )
 
     monkeypatch.setattr(system, "AzureArmClient", _FakeArmClient)
+    monkeypatch.setattr(
+        system,
+        "resolve_container_app_job_names",
+        lambda arm, *, configured_job_names: discovered_job_names,
+    )
     monkeypatch.setattr(system, "collect_jobs_and_executions", _collect_jobs_and_executions)
 
     app = create_app()
@@ -575,10 +714,17 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
 
     assert response.status_code == 200
     payload = response.json()
+    assert captured["max_executions_per_job"] == 4
     assert set(catalog_job_names).issubset(set(captured["job_names"]))
-    assert {resource["name"] for resource in payload["systemHealth"]["resources"]} >= set(catalog_job_names)
+    assert set(discovered_job_names).issubset(set(captured["job_names"]))
+    assert "backtests-job" in captured["job_names"]
+    assert {resource["name"] for resource in payload["systemHealth"]["resources"]} >= (
+        set(catalog_job_names) | set(discovered_job_names) | {"backtests-job"}
+    )
     run_statuses = {run["jobName"]: run["status"] for run in payload["systemHealth"]["recentJobs"]}
     assert set(catalog_job_names).issubset(set(run_statuses))
+    assert set(discovered_job_names).issubset(set(run_statuses))
+    assert run_statuses["backtests-job"] == "success"
     assert run_statuses["silver-economic-catalyst-job"] == "success"
     assert run_statuses["gold-economic-catalyst-job"] == "success"
     assert run_statuses["silver-quiver-data-job"] == "success"

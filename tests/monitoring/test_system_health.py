@@ -550,6 +550,8 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
     monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
     monkeypatch.delenv("SYSTEM_HEALTH_ARM_CONTAINERAPPS", raising=False)
     monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
+    monkeypatch.setenv("BACKTEST_ACA_JOB_NAME", "backtests-job")
+    monkeypatch.setenv("REGIME_ACA_JOB_NAME", "gold-regime-job")
 
     monkeypatch.setattr(system_health, "_default_layer_specs", lambda: [])
     monkeypatch.setattr(system_health, "collect_backtest_operational_summary", lambda _dsn: None)
@@ -557,8 +559,10 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
     now = datetime(2026, 5, 12, 5, 0, tzinfo=timezone.utc)
     jobs_url = "https://management.azure.com/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs"
     catalog_job_names = list(system_health.CATALOG_BACKED_STATUS_VIEW_JOB_NAMES)
+    operational_job_names = ["backtests-job", "gold-regime-job"]
+    fallback_job_names = list(dict.fromkeys([*catalog_job_names, *operational_job_names]))
     responses: Dict[str, Dict[str, Any]] = {}
-    for job_name in catalog_job_names:
+    for job_name in fallback_job_names:
         job_id = f"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/{job_name}"
         job_url = f"https://management.azure.com{job_id}"
         status = "Failed" if job_name == "bronze-quiver-job" else "Succeeded"
@@ -618,7 +622,8 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
 
     job_names = {run["jobName"] for run in payload["recentJobs"]}
     assert set(catalog_job_names).issubset(job_names)
-    assert {resource["name"] for resource in payload["resources"]} >= set(catalog_job_names)
+    assert set(operational_job_names).issubset(job_names)
+    assert {resource["name"] for resource in payload["resources"]} >= set(fallback_job_names)
     assert any(
         "Azure Container App Job discovery failed" in record.message
         and "status=400" in record.message
@@ -1224,6 +1229,73 @@ def test_system_health_defaults_blank_arm_timeout_and_job_execution_limit(
     assert len(payload["recentJobs"]) == system_health.DEFAULT_SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB
     assert payload["recentJobs"][0]["status"] == "success"
     assert not any(alert["title"] == "Azure monitoring unavailable" for alert in payload["alerts"])
+
+
+def test_system_health_uses_configured_job_execution_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SYSTEM_HEALTH_RUN_IN_TEST", "true")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.delenv("SYSTEM_HEALTH_ARM_CONTAINERAPPS", raising=False)
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_JOBS", "myjob")
+    monkeypatch.setenv("SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB", "5")
+
+    monkeypatch.setattr(system_health, "_default_layer_specs", lambda: [])
+    monkeypatch.setattr(system_health, "collect_backtest_operational_summary", lambda _dsn: None)
+
+    captured: Dict[str, Any] = {}
+
+    class FakeAzureArmClient:
+        def __init__(self, cfg: Any) -> None:
+            self._cfg = cfg
+
+        def __enter__(self) -> "FakeAzureArmClient":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:  # type: ignore[override]
+            return None
+
+    def _collect_jobs_and_executions(arm, **kwargs):
+        captured["max_executions_per_job"] = kwargs["max_executions_per_job"]
+        return (
+            [
+                system_health.ResourceHealthItem(
+                    name="myjob",
+                    resource_type="Microsoft.App/jobs",
+                    status="healthy",
+                    last_checked="2024-01-05T00:00:00+00:00",
+                    details="provisioningState=Succeeded",
+                )
+            ],
+            [
+                {
+                    "jobName": "myjob",
+                    "jobType": "other",
+                    "status": "success",
+                    "statusCode": "Succeeded",
+                    "executionName": f"myjob-exec-{index}",
+                    "startTime": f"2024-01-05T00:0{index}:00+00:00",
+                    "duration": 60,
+                    "triggeredBy": "azure",
+                }
+                for index in range(5)
+            ],
+        )
+
+    monkeypatch.setattr(system_health, "AzureArmClient", FakeAzureArmClient)
+    monkeypatch.setattr(system_health, "collect_jobs_and_executions", _collect_jobs_and_executions)
+
+    payload = system_health.collect_system_health_snapshot(
+        now=datetime(2024, 1, 5, tzinfo=timezone.utc),
+        include_resource_ids=False,
+    )
+
+    assert captured["max_executions_per_job"] == 5
+    assert len(payload["recentJobs"]) == 5
+    assert {run["executionName"] for run in payload["recentJobs"]} == {
+        f"myjob-exec-{index}" for index in range(5)
+    }
 
 
 def test_system_health_defaults_missing_monitor_metrics_settings(

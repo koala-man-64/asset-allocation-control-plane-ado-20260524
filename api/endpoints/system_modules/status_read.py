@@ -22,10 +22,12 @@ from monitoring.control_plane import (
     collect_jobs_and_executions,
     describe_arm_exception,
     merge_container_app_job_names,
+    resolve_container_app_job_names,
 )
 from monitoring.deployment_provenance import collect_deployment_provenance
 from monitoring.pull_request_sync import collect_pull_request_sync
-from monitoring.system_health import collect_system_health_snapshot
+from monitoring.system_health import DEFAULT_SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB, collect_system_health_snapshot
+from monitoring.system_health_modules.env_config import _env_int_or_default
 from monitoring.ttl_cache import TtlCache
 
 from .domain_metadata import DomainMetadataSnapshotResponse, _build_domain_metadata_snapshot_payload
@@ -266,6 +268,13 @@ def _merge_live_job_resources(
     existing_resources: Sequence[Dict[str, Any]],
     live_resources: Sequence[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
+    existing_by_key = {
+        _normalize_job_name_key(resource.get("name")): resource
+        for resource in existing_resources
+        if isinstance(resource, dict)
+        and str(resource.get("resourceType") or "").strip() == "Microsoft.App/jobs"
+        and _normalize_job_name_key(resource.get("name"))
+    }
     target_keys = {
         _normalize_job_name_key(resource.get("name"))
         for resource in live_resources
@@ -284,7 +293,22 @@ def _merge_live_job_resources(
             continue
         merged.append(dict(resource))
 
-    merged.extend(dict(resource) for resource in live_resources if isinstance(resource, dict))
+    for live_resource in live_resources:
+        if not isinstance(live_resource, dict):
+            continue
+        resource_key = _normalize_job_name_key(live_resource.get("name"))
+        merged_resource = dict(live_resource)
+        existing_resource = existing_by_key.get(resource_key)
+        if existing_resource:
+            if existing_resource.get("signals") and not merged_resource.get("signals"):
+                merged_resource["signals"] = existing_resource["signals"]
+            if isinstance(existing_resource.get("tags"), dict):
+                live_tags = merged_resource.get("tags")
+                if isinstance(live_tags, dict):
+                    merged_resource["tags"] = {**existing_resource["tags"], **live_tags}
+                elif not live_tags:
+                    merged_resource["tags"] = existing_resource["tags"]
+        merged.append(merged_resource)
     return merged
 
 
@@ -324,6 +348,7 @@ def _merge_live_job_runs(
         filtered.insert(0, dict(live_run))
         merged = filtered
 
+    merged.sort(key=lambda run: str(run.get("startTime") or ""), reverse=True)
     return merged
 
 
@@ -594,20 +619,28 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     arm_config_cls = _system_attr("ArmConfig", ArmConfig)
     azure_arm_client = _system_attr("AzureArmClient", AzureArmClient)
     collect_jobs_and_executions_fn = _system_attr("collect_jobs_and_executions", collect_jobs_and_executions)
+    resolve_job_names_fn = _system_attr("resolve_container_app_job_names", resolve_container_app_job_names)
     catalog_job_names = _system_attr(
         "CATALOG_BACKED_STATUS_VIEW_JOB_NAMES",
         CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
     )
     merge_job_names = _system_attr("merge_container_app_job_names", merge_container_app_job_names)
+    env_int_or_default = _system_attr("_env_int_or_default", _env_int_or_default)
+    default_job_executions_per_job = _system_attr(
+        "DEFAULT_SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB",
+        DEFAULT_SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB,
+    )
     describe_arm_exception_fn = _system_attr("describe_arm_exception", describe_arm_exception)
     module_logger = _system_attr("logger", logger)
 
-    job_names = _status_view_domain_job_names(
-        system_health_payload,
-        additional_job_names=catalog_job_names,
+    operational_job_names = merge_job_names(
+        [os.environ.get("BACKTEST_ACA_JOB_NAME") or "backtests-job"],
+        [os.environ.get("REGIME_ACA_JOB_NAME") or ""],
     )
-    if not job_names:
-        return system_health_payload
+    fallback_job_names = _status_view_domain_job_names(
+        system_health_payload,
+        additional_job_names=merge_job_names(catalog_job_names, operational_job_names),
+    )
 
     subscription_id_raw = os.environ.get("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID")
     subscription_id = subscription_id_raw.strip() if subscription_id_raw else ""
@@ -618,13 +651,9 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     if not (subscription_id and resource_group):
         return system_health_payload
 
+    requested_job_names = fallback_job_names
     if allowlist and "*" not in allowlist:
-        requested_job_names = merge_job_names(allowlist, job_names)
-    else:
-        requested_job_names = merge_job_names(job_names)
-
-    if not requested_job_names:
-        return system_health_payload
+        requested_job_names = merge_job_names(allowlist, fallback_job_names)
 
     api_version_env = os.environ.get("SYSTEM_HEALTH_ARM_API_VERSION")
     api_version = api_version_env.strip() if api_version_env else ""
@@ -645,14 +674,34 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     )
 
     checked_at = utc_timestamp()
+    max_executions_per_job = env_int_or_default(
+        "SYSTEM_HEALTH_JOB_EXECUTIONS_PER_JOB",
+        default_job_executions_per_job,
+        min_value=1,
+        max_value=25,
+    )
     try:
         with azure_arm_client(cfg) as arm:
+            if not (allowlist and "*" not in allowlist):
+                try:
+                    discovered_job_names = resolve_job_names_fn(arm, configured_job_names=[])
+                    requested_job_names = merge_job_names(discovered_job_names, fallback_job_names)
+                except Exception as exc:
+                    requested_job_names = merge_job_names(fallback_job_names)
+                    module_logger.warning(
+                        "Status-view live job discovery failed; using fallback jobs count=%s error=%s",
+                        len(requested_job_names),
+                        describe_arm_exception_fn(exc),
+                        exc_info=True,
+                    )
+            if not requested_job_names:
+                return system_health_payload
             live_resources_raw, live_runs = collect_jobs_and_executions_fn(
                 arm,
                 job_names=requested_job_names,
                 last_checked_iso=checked_at,
                 include_ids=False,
-                max_executions_per_job=1,
+                max_executions_per_job=max_executions_per_job,
                 resource_health_enabled=False,
             )
     except Exception as exc:

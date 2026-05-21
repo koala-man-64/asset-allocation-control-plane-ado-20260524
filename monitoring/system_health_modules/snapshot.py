@@ -490,7 +490,11 @@ def collect_system_health_snapshot(
     job_names = _runtime_attr(runtime, "_split_csv")(os.environ.get("SYSTEM_HEALTH_ARM_JOBS", ""))
     catalog_job_names = _runtime_attr(runtime, "CATALOG_BACKED_STATUS_VIEW_JOB_NAMES")
     merge_job_names = _runtime_attr(runtime, "merge_container_app_job_names")
-    fallback_job_names = merge_job_names(layer_job_names, catalog_job_names)
+    operational_job_names = merge_job_names(
+        [os.environ.get("BACKTEST_ACA_JOB_NAME") or "backtests-job"],
+        [os.environ.get("REGIME_ACA_JOB_NAME") or ""],
+    )
+    fallback_job_names = merge_job_names(layer_job_names, catalog_job_names, operational_job_names)
     logger_runtime.info(
         "System health ARM probe config: subscription_set=%s resource_group_set=%s apps=%s jobs_configured=%s "
         "arm_api_version_set=%s arm_timeout_set=%s resource_health_api_version_set=%s monitor_metrics_api_version_set=%s "
