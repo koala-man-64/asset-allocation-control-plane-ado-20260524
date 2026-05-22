@@ -228,7 +228,7 @@ def _map_job_execution_status(raw: str, *, end_time: Optional[str] = None) -> st
     if status in _ACTIVE_EXECUTION_STATUS_TOKENS:
         return "running"
     if status in {"stopped", "canceled", "cancelled", "canceling", "cancellationrequested"}:
-        return "failed"
+        return "stopped"
     return "pending"
 
 
