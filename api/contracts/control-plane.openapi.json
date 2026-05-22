@@ -6319,7 +6319,7 @@
         "title": "CreateRegimeModelRequest",
         "type": "object"
       },
-      "CryptoIntradayBar": {
+      "CurrencyIntradayBar": {
         "additionalProperties": false,
         "properties": {
           "close": {
@@ -6391,12 +6391,18 @@
           "close",
           "volume"
         ],
-        "title": "CryptoIntradayBar",
+        "title": "CurrencyIntradayBar",
         "type": "object"
       },
-      "CryptoIntradayBarsResponse": {
+      "CurrencyIntradayBarsResponse": {
         "additionalProperties": false,
         "properties": {
+          "baseCurrency": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Basecurrency",
+            "type": "string"
+          },
           "from": {
             "format": "date-time",
             "title": "From",
@@ -6429,7 +6435,7 @@
           },
           "rows": {
             "items": {
-              "$ref": "#/components/schemas/CryptoIntradayBar"
+              "$ref": "#/components/schemas/CurrencyIntradayBar"
             },
             "title": "Rows",
             "type": "array"
@@ -6448,13 +6454,14 @@
         },
         "required": [
           "symbol",
+          "baseCurrency",
           "providerSymbol",
           "interval",
           "from",
           "to",
           "rowCount"
         ],
-        "title": "CryptoIntradayBarsResponse",
+        "title": "CurrencyIntradayBarsResponse",
         "type": "object"
       },
       "DataDiscoveryCatalogResponse": {
@@ -47924,18 +47931,18 @@
         ]
       }
     },
-    "/api/providers/massive/time-series/crypto-bars": {
+    "/api/providers/massive/time-series/currency-bars": {
       "get": {
-        "operationId": "get_crypto_intraday_bars_api_providers_massive_time_series_crypto_bars_get",
+        "operationId": "get_currency_intraday_bars_api_providers_massive_time_series_currency_bars_get",
         "parameters": [
           {
-            "description": "Crypto base or USD pair (e.g. BTC, BTCUSD, X:BTCUSD).",
+            "description": "Currency base or pair (e.g. BTC, BTCUSD, X:BTCUSD).",
             "in": "query",
             "name": "symbol",
             "required": false,
             "schema": {
               "default": "BTC",
-              "description": "Crypto base or USD pair (e.g. BTC, BTCUSD, X:BTCUSD).",
+              "description": "Currency base or pair (e.g. BTC, BTCUSD, X:BTCUSD).",
               "title": "Symbol",
               "type": "string"
             }
@@ -48035,7 +48042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CryptoIntradayBarsResponse"
+                  "$ref": "#/components/schemas/CurrencyIntradayBarsResponse"
                 }
               }
             },
@@ -48052,7 +48059,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Crypto Intraday Bars",
+        "summary": "Get Currency Intraday Bars",
         "tags": [
           "Massive"
         ]

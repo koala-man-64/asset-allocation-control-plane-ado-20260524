@@ -14,9 +14,9 @@ from datetime import date, datetime, timezone
 from typing import Any, Iterator, Literal, Optional
 
 from asset_allocation_contracts.intraday import (
-    CryptoIntradayBar,
-    CryptoIntradayBarInterval,
-    CryptoIntradayBarsResponse,
+    CurrencyIntradayBar,
+    CurrencyIntradayBarInterval,
+    CurrencyIntradayBarsResponse,
 )
 from asset_allocation_contracts.market_history import (
     MARKET_HISTORY_START_DATE,
@@ -43,7 +43,9 @@ _CANONICAL_TO_PROVIDER_SYMBOL = {
 _PROVIDER_TO_CANONICAL_SYMBOL = {
     provider: canonical for canonical, provider in _CANONICAL_TO_PROVIDER_SYMBOL.items()
 }
-_CRYPTO_BAR_INTERVAL_TO_MULTIPLIER: dict[str, int] = {"1m": 1, "5m": 5, "15m": 15}
+_CURRENCY_BAR_INTERVAL_TO_MULTIPLIER: dict[str, int] = {"1m": 1, "5m": 5, "15m": 15}
+_COMMON_QUOTE_CURRENCIES = ("USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD")
+_FIAT_CURRENCY_CODES = set(_COMMON_QUOTE_CURRENCIES)
 
 FinanceReport = Literal["balance_sheet", "cash_flow", "income_statement", "valuation"]
 _FINANCE_TRACE_ENABLED = (os.environ.get("MASSIVE_FINANCE_TRACE_ENABLED") or "").strip().lower() in {
@@ -115,27 +117,43 @@ def _to_canonical_symbol(symbol: object) -> str:
     return _PROVIDER_TO_CANONICAL_SYMBOL.get(provider, provider)
 
 
-def _normalize_crypto_symbol(symbol: object) -> tuple[str, str, str]:
+def _normalize_currency_symbol(symbol: object) -> tuple[str, str, str, str]:
     raw = str(symbol or "").strip().upper()
     if not raw:
         raise ValueError("symbol is required.")
 
-    if raw.startswith("X:") and not raw.endswith("USD"):
-        raise ValueError("symbol must resolve to a USD crypto pair.")
-    pair = raw[2:] if raw.startswith("X:") else raw
+    provider_prefix = ""
+    if len(raw) > 2 and raw[1] == ":":
+        provider_prefix = raw[:2]
+        pair = raw[2:]
+    else:
+        pair = raw
+    pair = pair.replace("/", "").replace("-", "").replace("_", "")
     if not pair:
         raise ValueError("symbol is required.")
-    if pair.endswith("USD") and len(pair) > 3:
-        base = pair[:-3]
-    else:
-        base = pair
+
+    base = pair
+    quote = "USD"
+    for candidate_quote in _COMMON_QUOTE_CURRENCIES:
+        if pair.endswith(candidate_quote) and len(pair) > len(candidate_quote):
+            base = pair[: -len(candidate_quote)]
+            quote = candidate_quote
+            break
+
     base = str(base or "").strip().upper()
-    if not base or ":" in base:
-        raise ValueError("symbol must resolve to a USD crypto pair.")
-    return base, f"X:{base}USD", "USD"
+    if not base or ":" in base or not base.isalnum():
+        raise ValueError("symbol must resolve to a currency pair.")
+
+    canonical_pair = f"{base}{quote}"
+    if provider_prefix == "C:" or {base, quote}.issubset(_FIAT_CURRENCY_CODES):
+        raise ValueError("Massive forex currency bars are not implemented yet.")
+    if provider_prefix not in {"", "X:"}:
+        raise ValueError(f"Unsupported Massive currency provider prefix: {provider_prefix}")
+
+    return canonical_pair, base, f"X:{canonical_pair}", quote
 
 
-def _normalize_crypto_window_value(value: object, *, field_name: str) -> tuple[str, datetime]:
+def _normalize_currency_window_value(value: object, *, field_name: str) -> tuple[str, datetime]:
     raw = str(value or "").strip()
     if not raw:
         raise ValueError(f"{field_name} is required.")
@@ -494,8 +512,8 @@ class MassiveGateway:
         rows.sort(key=lambda row: str(row["Date"]))
         return rows
 
-    def _normalize_crypto_intraday_rows(self, bars: list[dict[str, Any]]) -> list[CryptoIntradayBar]:
-        rows: list[CryptoIntradayBar] = []
+    def _normalize_currency_intraday_rows(self, bars: list[dict[str, Any]]) -> list[CurrencyIntradayBar]:
+        rows: list[CurrencyIntradayBar] = []
         for bar in bars:
             if not isinstance(bar, dict):
                 continue
@@ -523,7 +541,7 @@ class MassiveGateway:
                 transaction_count = None
 
             rows.append(
-                CryptoIntradayBar(
+                CurrencyIntradayBar(
                     timestamp=timestamp,
                     open=float(open_),
                     high=float(high),
@@ -810,25 +828,25 @@ class MassiveGateway:
             status=MARKET_HISTORY_STATUS_OK,
         )
 
-    def get_crypto_intraday_bars(
+    def get_currency_intraday_bars(
         self,
         *,
         symbol: str,
-        interval: CryptoIntradayBarInterval,
+        interval: CurrencyIntradayBarInterval,
         from_timestamp: str,
         to_timestamp: str,
         adjusted: bool = True,
         sort: str = "asc",
         limit: int = 50000,
         pagination: bool = True,
-    ) -> CryptoIntradayBarsResponse:
-        canonical_symbol, provider_symbol, quote_currency = _normalize_crypto_symbol(symbol)
+    ) -> CurrencyIntradayBarsResponse:
+        canonical_symbol, base_currency, provider_symbol, quote_currency = _normalize_currency_symbol(symbol)
         normalized_interval = str(interval or "").strip()
-        multiplier = _CRYPTO_BAR_INTERVAL_TO_MULTIPLIER.get(normalized_interval)
+        multiplier = _CURRENCY_BAR_INTERVAL_TO_MULTIPLIER.get(normalized_interval)
         if multiplier is None:
             raise ValueError("interval must be one of: 1m, 5m, 15m.")
-        provider_from, from_dt = _normalize_crypto_window_value(from_timestamp, field_name="from")
-        provider_to, to_dt = _normalize_crypto_window_value(to_timestamp, field_name="to")
+        provider_from, from_dt = _normalize_currency_window_value(from_timestamp, field_name="from")
+        provider_to, to_dt = _normalize_currency_window_value(to_timestamp, field_name="to")
         if from_dt > to_dt:
             raise ValueError("'from' must be <= 'to'.")
         normalized_sort = str(sort or "asc").strip().lower()
@@ -849,9 +867,10 @@ class MassiveGateway:
             limit=normalized_limit,
             pagination=bool(pagination),
         )
-        rows = self._normalize_crypto_intraday_rows([b for b in bars if isinstance(b, dict)])
-        return CryptoIntradayBarsResponse(
+        rows = self._normalize_currency_intraday_rows([b for b in bars if isinstance(b, dict)])
+        return CurrencyIntradayBarsResponse(
             symbol=canonical_symbol,
+            baseCurrency=base_currency,
             providerSymbol=provider_symbol,
             quoteCurrency=quote_currency,
             interval=normalized_interval,

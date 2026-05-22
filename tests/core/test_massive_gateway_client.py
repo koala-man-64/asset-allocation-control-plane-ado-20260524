@@ -148,16 +148,17 @@ def test_market_history_uses_aggregated_route() -> None:
     assert seen[0][1].get("to") == "2025-01-10"
 
 
-def test_crypto_intraday_bars_uses_gateway_route_and_validates_response() -> None:
+def test_currency_intraday_bars_uses_gateway_route_and_validates_response() -> None:
     seen: list[tuple[str, dict[str, str]]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, dict(request.url.params)))
-        if request.url.path == "/api/providers/massive/time-series/crypto-bars":
+        if request.url.path == "/api/providers/massive/time-series/currency-bars":
             return httpx.Response(
                 200,
                 json={
-                    "symbol": "BTC",
+                    "symbol": "BTCUSD",
+                    "baseCurrency": "BTC",
                     "providerSymbol": "X:BTCUSD",
                     "quoteCurrency": "USD",
                     "interval": "5m",
@@ -194,7 +195,7 @@ def test_crypto_intraday_bars_uses_gateway_route_and_validates_response() -> Non
         access_token_provider=lambda: "oidc-token",
     )
     try:
-        payload = client.get_crypto_intraday_bars(
+        payload = client.get_currency_intraday_bars(
             symbol="BTC",
             interval="5m",
             from_timestamp="2026-05-20T00:00:00Z",
@@ -206,10 +207,11 @@ def test_crypto_intraday_bars_uses_gateway_route_and_validates_response() -> Non
     finally:
         http_client.close()
 
-    assert payload.symbol == "BTC"
+    assert payload.symbol == "BTCUSD"
+    assert payload.baseCurrency == "BTC"
     assert payload.providerSymbol == "X:BTCUSD"
     assert payload.rows[0].transactions == 42
-    assert seen[0][0] == "/api/providers/massive/time-series/crypto-bars"
+    assert seen[0][0] == "/api/providers/massive/time-series/currency-bars"
     assert seen[0][1].get("symbol") == "BTC"
     assert seen[0][1].get("interval") == "5m"
     assert seen[0][1].get("from") == "2026-05-20T00:00:00Z"

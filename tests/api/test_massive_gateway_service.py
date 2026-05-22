@@ -285,7 +285,7 @@ def test_daily_time_series_maps_regime_index_symbols_to_provider_aliases() -> No
     assert captured["adjusted"] is True
 
 
-def test_crypto_intraday_bars_normalize_aliases_interval_and_rows() -> None:
+def test_currency_intraday_bars_normalize_aliases_interval_and_rows() -> None:
     calls: list[dict[str, object]] = []
 
     class _FakeClient:
@@ -316,7 +316,7 @@ def test_crypto_intraday_bars_normalize_aliases_interval_and_rows() -> None:
     gateway.get_client = lambda: _FakeClient()  # type: ignore[method-assign]
 
     for alias in ("BTC", "BTCUSD", "X:BTCUSD"):
-        response = gateway.get_crypto_intraday_bars(
+        response = gateway.get_currency_intraday_bars(
             symbol=alias,
             interval="5m",
             from_timestamp="2026-05-20T00:00:00Z",
@@ -327,7 +327,8 @@ def test_crypto_intraday_bars_normalize_aliases_interval_and_rows() -> None:
             pagination=False,
         )
 
-        assert response.symbol == "BTC"
+        assert response.symbol == "BTCUSD"
+        assert response.baseCurrency == "BTC"
         assert response.providerSymbol == "X:BTCUSD"
         assert response.quoteCurrency == "USD"
         assert response.interval == "5m"
@@ -350,7 +351,7 @@ def test_crypto_intraday_bars_normalize_aliases_interval_and_rows() -> None:
     assert all(call["pagination"] is False for call in calls)
 
 
-def test_crypto_intraday_bars_support_expected_minute_intervals() -> None:
+def test_currency_intraday_bars_support_expected_minute_intervals() -> None:
     calls: list[dict[str, object]] = []
 
     class _FakeClient:
@@ -362,7 +363,7 @@ def test_crypto_intraday_bars_support_expected_minute_intervals() -> None:
     gateway.get_client = lambda: _FakeClient()  # type: ignore[method-assign]
 
     for interval in ("1m", "5m", "15m"):
-        gateway.get_crypto_intraday_bars(
+        gateway.get_currency_intraday_bars(
             symbol="ETHUSD",
             interval=interval,
             from_timestamp="2026-05-20T00:00:00Z",
@@ -373,7 +374,7 @@ def test_crypto_intraday_bars_support_expected_minute_intervals() -> None:
     assert [call["multiplier"] for call in calls] == [1, 5, 15]
 
 
-def test_crypto_intraday_bars_reject_invalid_interval_and_window() -> None:
+def test_currency_intraday_bars_reject_invalid_interval_window_and_unimplemented_forex() -> None:
     class _FakeClient:
         def list_ohlcv(self, **kwargs):
             raise AssertionError("provider should not be called for invalid requests")
@@ -387,10 +388,23 @@ def test_crypto_intraday_bars_reject_invalid_interval_and_window() -> None:
     )
     for payload in invalid_payloads:
         try:
-            gateway.get_crypto_intraday_bars(symbol="BTC", **payload)  # type: ignore[arg-type]
+            gateway.get_currency_intraday_bars(symbol="BTC", **payload)  # type: ignore[arg-type]
         except ValueError:
             continue
-        raise AssertionError(f"Expected invalid crypto bars request to fail: {payload!r}")
+        raise AssertionError(f"Expected invalid currency bars request to fail: {payload!r}")
+
+    for forex_symbol in ("EURUSD", "USDJPY", "C:EURUSD"):
+        try:
+            gateway.get_currency_intraday_bars(
+                symbol=forex_symbol,
+                interval="1m",
+                from_timestamp="2026-05-20T00:00:00Z",
+                to_timestamp="2026-05-20T00:01:00Z",
+            )
+        except ValueError as exc:
+            assert "forex currency bars are not implemented yet" in str(exc)
+        else:
+            raise AssertionError("Expected unimplemented Massive forex routing to fail fast.")
 
 
 def test_gateway_unified_snapshot_rewrites_provider_aliases_to_canonical_symbols() -> None:

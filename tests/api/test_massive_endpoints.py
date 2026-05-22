@@ -59,8 +59,8 @@ async def test_massive_market_history_returns_json(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_massive_crypto_intraday_bars_returns_normalized_json(monkeypatch):
-    def fake_crypto(
+async def test_massive_currency_intraday_bars_returns_normalized_json(monkeypatch):
+    def fake_currency(
         self,
         *,
         symbol,
@@ -81,7 +81,8 @@ async def test_massive_crypto_intraday_bars_returns_normalized_json(monkeypatch)
         assert limit == 100
         assert pagination is False
         return {
-            "symbol": "BTC",
+            "symbol": "BTCUSD",
+            "baseCurrency": "BTC",
             "providerSymbol": "X:BTCUSD",
             "quoteCurrency": "USD",
             "interval": "1m",
@@ -103,19 +104,20 @@ async def test_massive_crypto_intraday_bars_returns_normalized_json(monkeypatch)
             ],
         }
 
-    monkeypatch.setattr(MassiveGateway, "get_crypto_intraday_bars", fake_crypto)
+    monkeypatch.setattr(MassiveGateway, "get_currency_intraday_bars", fake_currency)
 
     app = create_app()
     async with get_test_client(app) as client:
         resp = await client.get(
-            "/api/providers/massive/time-series/crypto-bars"
+            "/api/providers/massive/time-series/currency-bars"
             "?interval=1m&from=2026-05-20T00:00:00Z&to=2026-05-20T00:01:00Z"
             "&adjusted=false&sort=desc&limit=100&pagination=false"
         )
 
     assert resp.status_code == 200
     payload = resp.json()
-    assert payload["symbol"] == "BTC"
+    assert payload["symbol"] == "BTCUSD"
+    assert payload["baseCurrency"] == "BTC"
     assert payload["providerSymbol"] == "X:BTCUSD"
     assert payload["quoteCurrency"] == "USD"
     assert payload["interval"] == "1m"
@@ -126,30 +128,30 @@ async def test_massive_crypto_intraday_bars_returns_normalized_json(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_massive_crypto_intraday_bars_validates_required_query(monkeypatch):
-    def fake_crypto(self, **kwargs):
+async def test_massive_currency_intraday_bars_validates_required_query(monkeypatch):
+    def fake_currency(self, **kwargs):
         raise AssertionError("gateway should not be called when required params are missing")
 
-    monkeypatch.setattr(MassiveGateway, "get_crypto_intraday_bars", fake_crypto)
+    monkeypatch.setattr(MassiveGateway, "get_currency_intraday_bars", fake_currency)
 
     app = create_app()
     async with get_test_client(app) as client:
-        resp = await client.get("/api/providers/massive/time-series/crypto-bars?symbol=BTC")
+        resp = await client.get("/api/providers/massive/time-series/currency-bars?symbol=BTC")
 
     assert resp.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_massive_crypto_intraday_bars_maps_validation_errors_to_400(monkeypatch):
-    def fake_crypto(self, **kwargs):
+async def test_massive_currency_intraday_bars_maps_validation_errors_to_400(monkeypatch):
+    def fake_currency(self, **kwargs):
         raise ValueError("'from' must be <= 'to'.")
 
-    monkeypatch.setattr(MassiveGateway, "get_crypto_intraday_bars", fake_crypto)
+    monkeypatch.setattr(MassiveGateway, "get_currency_intraday_bars", fake_currency)
 
     app = create_app()
     async with get_test_client(app) as client:
         resp = await client.get(
-            "/api/providers/massive/time-series/crypto-bars?symbol=BTC&interval=1m&from=2026-05-20&to=2026-05-19"
+            "/api/providers/massive/time-series/currency-bars?symbol=BTC&interval=1m&from=2026-05-20&to=2026-05-19"
         )
 
     assert resp.status_code == 400
