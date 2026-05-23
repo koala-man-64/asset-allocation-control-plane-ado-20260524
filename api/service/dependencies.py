@@ -17,7 +17,12 @@ logger = logging.getLogger("asset-allocation.api.auth")
 _SYMBOL_ENRICHMENT_CALLER_JOB = "symbol-cleanup-job"
 _RESULTS_RECONCILE_CALLER_JOB = "results-reconcile-job"
 _INTRADAY_CALLER_JOBS = frozenset(
-    {"intraday-monitor-job", "intraday-market-refresh-job", "intraday-on-demand-refresh-job"}
+    {
+        "intraday-monitor-job",
+        "intraday-market-refresh-job",
+        "intraday-currency-refresh-job",
+        "intraday-on-demand-refresh-job",
+    }
 )
 
 

@@ -426,6 +426,7 @@ async def complete_intraday_monitor_run_route(
             claim_token=payload.claimToken,
             symbol_statuses=payload.symbolStatuses,
             events=payload.events,
+            refresh_requests=payload.refreshRequests,
             refresh_symbols=payload.refreshSymbols,
         )
     except LookupError as exc:
@@ -473,6 +474,7 @@ async def claim_intraday_refresh_batch_route(
     claimed = claim_next_intraday_refresh_batch(
         _require_postgres_dsn(request),
         execution_name=payload.executionName,
+        domain=payload.domain,
     )
     if claimed is None:
         return IntradayRefreshClaimResponse(batch=None, claimToken=None)

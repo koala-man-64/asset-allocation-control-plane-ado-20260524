@@ -156,6 +156,19 @@ def test_intraday_on_demand_refresh_migration_adds_config_table_and_trigger_kind
     assert "On-demand intraday refresh" in text
 
 
+def test_intraday_refresh_domains_migration_scopes_watchlists_status_and_claims() -> None:
+    repo_root = _repo_root()
+    migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0062_intraday_refresh_domains.sql"
+    text = migration.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN IF NOT EXISTS refresh_domains jsonb" in text
+    assert "chk_core_intraday_watchlists_refresh_domains" in text
+    assert "ADD COLUMN IF NOT EXISTS domain text NOT NULL DEFAULT 'market'" in text
+    assert "last_successful_refresh_at" in text
+    assert "PRIMARY KEY (watchlist_id, domain, symbol)" in text
+    assert "idx_core_intraday_refresh_batches_status_domain_created" in text
+
+
 def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_renames() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0019_gold_postgres_sync.sql"

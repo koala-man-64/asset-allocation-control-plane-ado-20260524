@@ -189,3 +189,67 @@ def test_enqueue_intraday_on_demand_refresh_queues_only_unblocked_symbols(monkey
         (repo._ON_DEMAND_WATCHLIST_ID, "AAPL", run_insert[1][0]),
         (repo._ON_DEMAND_WATCHLIST_ID, "MSFT", run_insert[1][0]),
     ]
+
+
+def test_enqueue_refresh_batches_groups_symbols_by_domain() -> None:
+    cursor = _FakeCursor()
+    connection = _FakeConnection(cursor)
+
+    batch_count, symbol_count = repo._enqueue_refresh_batches(
+        connection,
+        run_id="run-1",
+        watchlist_id="watch-1",
+        refresh_requests=[
+            repo.IntradayRefreshRequest(domain="market", symbols=["aapl", "AMZN"]),
+            repo.IntradayRefreshRequest(domain="currency", symbols=["eurusd"]),
+        ],
+    )
+
+    assert batch_count == 2
+    assert symbol_count == 3
+    batch_insert = cursor.executemany_calls[0]
+    assert repo._REFRESH_BATCHES_TABLE in batch_insert[0]
+    assert [(row[3], row[4], row[5]) for row in batch_insert[1]] == [
+        ("currency", "E", '["EURUSD"]'),
+        ("market", "A", '["AAPL","AMZN"]'),
+    ]
+    status_insert = cursor.executemany_calls[1]
+    assert repo._SYMBOL_STATUS_TABLE in status_insert[0]
+    assert status_insert[1] == [
+        ("watch-1", "market", "AAPL", "run-1"),
+        ("watch-1", "market", "AMZN", "run-1"),
+        ("watch-1", "currency", "EURUSD", "run-1"),
+    ]
+
+
+def test_claim_next_intraday_refresh_batch_filters_by_domain(monkeypatch) -> None:
+    cursor = _FakeCursor(fetchone_results=[("batch-currency",)])
+    connection = _FakeConnection(cursor)
+    expected_batch = repo.IntradayRefreshBatchSummary(
+        batchId="batch-currency",
+        runId="run-1",
+        watchlistId="watch-1",
+        domain="currency",
+        bucketLetter="E",
+        status="claimed",
+        symbols=["EURUSD"],
+        symbolCount=1,
+    )
+
+    monkeypatch.setattr(repo, "connect", lambda _dsn: connection)
+    monkeypatch.setattr(repo, "get_intraday_refresh_batch", lambda dsn, batch_id: expected_batch)
+
+    result = repo.claim_next_intraday_refresh_batch(
+        "postgresql://user:pass@localhost/db",
+        execution_name="intraday-currency-refresh-job-abc",
+        domain="currency",
+    )
+
+    assert result is not None
+    batch, claim_token = result
+    assert batch.domain == "currency"
+    claim_execute = cursor.execute_calls[0]
+    assert "domain = %s" in claim_execute[0]
+    assert claim_execute[1][0:2] == ("currency", "currency")
+    assert claim_execute[1][2] == claim_token
+    assert claim_execute[1][3] == "intraday-currency-refresh-job-abc"

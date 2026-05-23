@@ -577,7 +577,7 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     )
 
     monitor_claim_calls: list[str | None] = []
-    refresh_claim_calls: list[str | None] = []
+    refresh_claim_calls: list[tuple[str | None, str | None]] = []
     on_demand_enqueue_calls: list[str | None] = []
     realtime_events: list[tuple[str, str, dict[str, object] | None]] = []
 
@@ -604,7 +604,7 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     monkeypatch.setattr(
         internal_routes,
         "complete_intraday_monitor_run",
-        lambda dsn, *, run_id, claim_token, symbol_statuses, events, refresh_symbols: run,
+        lambda dsn, *, run_id, claim_token, symbol_statuses, events, refresh_requests, refresh_symbols: run,
     )
     monkeypatch.setattr(
         internal_routes,
@@ -614,7 +614,8 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     monkeypatch.setattr(
         internal_routes,
         "claim_next_intraday_refresh_batch",
-        lambda dsn, execution_name=None: refresh_claim_calls.append(execution_name) or (batch, "refresh-claim-1"),
+        lambda dsn, execution_name=None, domain=None: refresh_claim_calls.append((execution_name, domain))
+        or (batch, "refresh-claim-1"),
     )
     monkeypatch.setattr(
         internal_routes,
@@ -673,6 +674,10 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
                         "details": {"source": "massive"},
                     }
                 ],
+                "refreshRequests": [
+                    {"domain": "market", "symbols": ["AAPL"]},
+                    {"domain": "currency", "symbols": ["EURUSD"]},
+                ],
                 "refreshSymbols": ["AAPL"],
             },
             headers=monitor_headers,
@@ -684,7 +689,7 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
         )
         refresh_claim_response = await client.post(
             "/api/internal/intraday-refresh/claim",
-            json={"executionName": "refresh-exec-1"},
+            json={"executionName": "refresh-exec-1", "domain": "market"},
             headers=refresh_headers,
         )
         refresh_complete_response = await client.post(
@@ -712,7 +717,7 @@ async def test_internal_intraday_routes_delegate_to_repository(monkeypatch: pyte
     assert refresh_fail_response.status_code == 200
     assert monitor_claim_calls == ["monitor-exec-1"]
     assert on_demand_enqueue_calls == ["on-demand-exec-1"]
-    assert refresh_claim_calls == ["refresh-exec-1"]
+    assert refresh_claim_calls == [("refresh-exec-1", "market")]
     assert realtime_events == [
         (
             "intraday-refresh",

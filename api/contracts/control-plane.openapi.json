@@ -10262,6 +10262,13 @@
             "title": "Events",
             "type": "array"
           },
+          "refreshRequests": {
+            "items": {
+              "$ref": "#/components/schemas/IntradayRefreshRequest"
+            },
+            "title": "Refreshrequests",
+            "type": "array"
+          },
           "refreshSymbols": {
             "items": {
               "type": "string"
@@ -10821,8 +10828,10 @@
           },
           "domain": {
             "default": "market",
-            "maxLength": 64,
-            "minLength": 1,
+            "enum": [
+              "market",
+              "currency"
+            ],
             "title": "Domain",
             "type": "string"
           },
@@ -10923,6 +10932,21 @@
       "IntradayRefreshClaimRequest": {
         "additionalProperties": false,
         "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "enum": [
+                  "market",
+                  "currency"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "executionName": {
             "anyOf": [
               {
@@ -11006,6 +11030,33 @@
           "error"
         ],
         "title": "IntradayRefreshFailRequest",
+        "type": "object"
+      },
+      "IntradayRefreshRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "default": "market",
+            "enum": [
+              "market",
+              "currency"
+            ],
+            "title": "Domain",
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "title": "IntradayRefreshRequest",
         "type": "object"
       },
       "IntradayStatusCounts": {
@@ -11100,6 +11151,15 @@
       "IntradaySymbolStatus": {
         "additionalProperties": false,
         "properties": {
+          "domain": {
+            "default": "market",
+            "enum": [
+              "market",
+              "currency"
+            ],
+            "title": "Domain",
+            "type": "string"
+          },
           "lastError": {
             "anyOf": [
               {
@@ -11159,6 +11219,18 @@
               }
             ],
             "title": "Lastsuccessfulmarketrefreshat"
+          },
+          "lastSuccessfulRefreshAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsuccessfulrefreshat"
           },
           "monitorStatus": {
             "default": "idle",
@@ -11297,6 +11369,17 @@
             "title": "Refreshcooldownminutes",
             "type": "integer"
           },
+          "refreshDomains": {
+            "items": {
+              "enum": [
+                "market",
+                "currency"
+              ],
+              "type": "string"
+            },
+            "title": "Refreshdomains",
+            "type": "array"
+          },
           "symbolCount": {
             "default": 0,
             "minimum": 0.0,
@@ -11410,6 +11493,17 @@
             "minimum": 1.0,
             "title": "Refreshcooldownminutes",
             "type": "integer"
+          },
+          "refreshDomains": {
+            "items": {
+              "enum": [
+                "market",
+                "currency"
+              ],
+              "type": "string"
+            },
+            "title": "Refreshdomains",
+            "type": "array"
           },
           "symbolCount": {
             "default": 0,
@@ -11582,6 +11676,17 @@
             "minimum": 1.0,
             "title": "Refreshcooldownminutes",
             "type": "integer"
+          },
+          "refreshDomains": {
+            "items": {
+              "enum": [
+                "market",
+                "currency"
+              ],
+              "type": "string"
+            },
+            "title": "Refreshdomains",
+            "type": "array"
           },
           "symbols": {
             "items": {

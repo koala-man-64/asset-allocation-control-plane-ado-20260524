@@ -15,7 +15,9 @@ from api.service.intraday_contracts_compat import (
     IntradayOnDemandEnqueueSummary,
     IntradayOnDemandSymbolConfig,
     IntradayOnDemandSymbolUpsertRequest,
+    IntradayRefreshDomain,
     IntradayRefreshBatchSummary,
+    IntradayRefreshRequest,
     IntradaySymbolStatus,
     IntradayWatchlistDetail,
     IntradayWatchlistSymbolAppendRequest,
@@ -63,6 +65,43 @@ def _normalize_symbols(values: Iterable[str]) -> list[str]:
         seen.add(symbol)
         normalized.append(symbol)
     return normalized
+
+
+def _normalize_refresh_domain(value: object) -> IntradayRefreshDomain:
+    domain = str(value or "market").strip().lower()
+    if domain == "market":
+        return "market"
+    if domain == "currency":
+        return "currency"
+    raise ValueError("Intraday refresh domain must be market or currency.")
+
+
+def _normalize_refresh_domains(values: Iterable[object] | None) -> list[IntradayRefreshDomain]:
+    if values is None:
+        return ["market"]
+
+    normalized: list[IntradayRefreshDomain] = []
+    seen: set[IntradayRefreshDomain] = set()
+    for raw in values:
+        domain = _normalize_refresh_domain(raw)
+        if domain in seen:
+            continue
+        seen.add(domain)
+        normalized.append(domain)
+    if not normalized:
+        raise ValueError("At least one refresh domain is required.")
+    return normalized
+
+
+def _json_array(value: object) -> list[object]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        loaded = json.loads(value)
+        if not isinstance(loaded, list):
+            raise ValueError("Expected a JSON array.")
+        return loaded
+    return list(value)  # type: ignore[arg-type]
 
 
 def _utc_now() -> datetime:
@@ -128,6 +167,7 @@ def _row_to_watchlist_summary(row: Sequence[Any]) -> IntradayWatchlistSummary:
         "pollIntervalMinutes",
         "refreshCooldownMinutes",
         "autoRefreshEnabled",
+        "refreshDomains",
         "marketSession",
         "nextDueAt",
         "lastRunAt",
@@ -146,6 +186,7 @@ def _row_to_watchlist_detail(row: Sequence[Any]) -> IntradayWatchlistDetail:
         "pollIntervalMinutes",
         "refreshCooldownMinutes",
         "autoRefreshEnabled",
+        "refreshDomains",
         "marketSession",
         "nextDueAt",
         "lastRunAt",
@@ -154,7 +195,8 @@ def _row_to_watchlist_detail(row: Sequence[Any]) -> IntradayWatchlistDetail:
         "createdAt",
     ]
     payload = dict(zip(columns, row))
-    payload["symbols"] = list(payload.get("symbols") or [])
+    payload["refreshDomains"] = _json_array(payload.get("refreshDomains")) or ["market"]
+    payload["symbols"] = _json_array(payload.get("symbols"))
     return IntradayWatchlistDetail.model_validate(payload)
 
 
@@ -200,10 +242,12 @@ def _row_to_monitor_event(row: Sequence[Any]) -> IntradayMonitorEvent:
 def _row_to_symbol_status(row: Sequence[Any]) -> IntradaySymbolStatus:
     columns = [
         "watchlistId",
+        "domain",
         "symbol",
         "monitorStatus",
         "lastSnapshotAt",
         "lastObservedPrice",
+        "lastSuccessfulRefreshAt",
         "lastSuccessfulMarketRefreshAt",
         "lastRunId",
         "lastError",
@@ -248,7 +292,7 @@ def _row_to_refresh_batch_summary(row: Sequence[Any]) -> IntradayRefreshBatchSum
         "lastError",
     ]
     payload = dict(zip(columns, row))
-    payload["symbols"] = list(payload.get("symbols") or [])
+    payload["symbols"] = _json_array(payload.get("symbols"))
     return IntradayRefreshBatchSummary.model_validate(payload)
 
 
@@ -290,6 +334,7 @@ def _ensure_on_demand_watchlist(conn) -> None:
                 poll_interval_minutes,
                 refresh_cooldown_minutes,
                 auto_refresh_enabled,
+                refresh_domains,
                 market_session,
                 next_due_at,
                 created_at,
@@ -303,6 +348,7 @@ def _ensure_on_demand_watchlist(conn) -> None:
                 1,
                 1,
                 TRUE,
+                %s::jsonb,
                 'us_equities_regular',
                 NULL,
                 now(),
@@ -315,11 +361,12 @@ def _ensure_on_demand_watchlist(conn) -> None:
                 poll_interval_minutes = EXCLUDED.poll_interval_minutes,
                 refresh_cooldown_minutes = EXCLUDED.refresh_cooldown_minutes,
                 auto_refresh_enabled = EXCLUDED.auto_refresh_enabled,
+                refresh_domains = EXCLUDED.refresh_domains,
                 market_session = EXCLUDED.market_session,
                 next_due_at = NULL,
                 updated_at = now()
             """,
-            (_ON_DEMAND_WATCHLIST_ID,),
+            (_ON_DEMAND_WATCHLIST_ID, _json_dumps(["market"])),
         )
 
 
@@ -337,6 +384,7 @@ def get_intraday_watchlist(dsn: str, watchlist_id: str) -> IntradayWatchlistDeta
                     w.poll_interval_minutes,
                     w.refresh_cooldown_minutes,
                     w.auto_refresh_enabled,
+                    COALESCE(w.refresh_domains, '["market"]'::jsonb),
                     w.market_session,
                     w.next_due_at,
                     w.last_run_at,
@@ -371,6 +419,7 @@ def list_intraday_watchlists(dsn: str, *, limit: int = 100, offset: int = 0) -> 
                     w.poll_interval_minutes,
                     w.refresh_cooldown_minutes,
                     w.auto_refresh_enabled,
+                    COALESCE(w.refresh_domains, '["market"]'::jsonb),
                     w.market_session,
                     w.next_due_at,
                     w.last_run_at,
@@ -396,6 +445,7 @@ def upsert_intraday_watchlist(
     payload: IntradayWatchlistUpsertRequest,
 ) -> IntradayWatchlistDetail:
     symbols = _normalize_symbols(payload.symbols)
+    refresh_domains = _normalize_refresh_domains(payload.refreshDomains)
     if not symbols:
         raise ValueError("At least one symbol is required.")
 
@@ -415,6 +465,7 @@ def upsert_intraday_watchlist(
                         poll_interval_minutes,
                         refresh_cooldown_minutes,
                         auto_refresh_enabled,
+                        refresh_domains,
                         market_session,
                         next_due_at,
                         created_at,
@@ -428,6 +479,7 @@ def upsert_intraday_watchlist(
                         %s,
                         %s,
                         %s,
+                        %s::jsonb,
                         %s,
                         CASE WHEN %s THEN now() ELSE NULL END,
                         now(),
@@ -442,6 +494,7 @@ def upsert_intraday_watchlist(
                         payload.pollIntervalMinutes,
                         payload.refreshCooldownMinutes,
                         payload.autoRefreshEnabled,
+                        _json_dumps(refresh_domains),
                         payload.marketSession,
                         payload.enabled,
                     ),
@@ -457,6 +510,7 @@ def upsert_intraday_watchlist(
                         poll_interval_minutes = %s,
                         refresh_cooldown_minutes = %s,
                         auto_refresh_enabled = %s,
+                        refresh_domains = %s::jsonb,
                         market_session = %s,
                         next_due_at = CASE
                             WHEN %s = FALSE THEN NULL
@@ -473,6 +527,7 @@ def upsert_intraday_watchlist(
                         payload.pollIntervalMinutes,
                         payload.refreshCooldownMinutes,
                         payload.autoRefreshEnabled,
+                        _json_dumps(refresh_domains),
                         payload.marketSession,
                         payload.enabled,
                         resolved_watchlist_id,
@@ -496,9 +551,12 @@ def upsert_intraday_watchlist(
                 f"""
                 DELETE FROM {_SYMBOL_STATUS_TABLE}
                 WHERE watchlist_id = %s
-                  AND NOT (symbol = ANY(%s))
+                  AND (
+                      NOT (symbol = ANY(%s))
+                      OR NOT (domain = ANY(%s))
+                  )
                 """,
-                (resolved_watchlist_id, symbols),
+                (resolved_watchlist_id, symbols, refresh_domains),
             )
 
     detail = get_intraday_watchlist(dsn, resolved_watchlist_id)
@@ -773,13 +831,14 @@ def enqueue_intraday_on_demand_refresh(
                 f"""
                 INSERT INTO {_SYMBOL_STATUS_TABLE} (
                     watchlist_id,
+                    domain,
                     symbol,
                     monitor_status,
                     last_run_id,
                     updated_at
                 )
-                VALUES (%s, %s, 'refresh_queued', %s, now())
-                ON CONFLICT (watchlist_id, symbol) DO UPDATE
+                VALUES (%s, 'market', %s, 'refresh_queued', %s, now())
+                ON CONFLICT (watchlist_id, domain, symbol) DO UPDATE
                 SET
                     monitor_status = 'refresh_queued',
                     last_run_id = EXCLUDED.last_run_id,
@@ -1218,6 +1277,10 @@ def list_intraday_symbol_status(
                 FROM {_WATCHLIST_SYMBOLS_TABLE} AS ws
                 JOIN {_WATCHLISTS_TABLE} AS watchlists
                     ON watchlists.watchlist_id = ws.watchlist_id
+                JOIN LATERAL jsonb_array_elements_text(
+                    COALESCE(watchlists.refresh_domains, '["market"]'::jsonb)
+                ) AS domains(domain)
+                    ON TRUE
                 WHERE (%s IS NULL OR ws.watchlist_id = %s)
                   AND (%s IS NOT NULL OR ws.watchlist_id <> %s)
                   AND (%s IS NULL OR ws.symbol LIKE %s OR upper(watchlists.name) LIKE %s)
@@ -1237,10 +1300,12 @@ def list_intraday_symbol_status(
                 f"""
                 SELECT
                     ws.watchlist_id,
+                    domains.domain,
                     ws.symbol,
                     status.monitor_status,
                     status.last_snapshot_at,
                     status.last_observed_price,
+                    status.last_successful_refresh_at,
                     status.last_successful_market_refresh_at,
                     status.last_run_id,
                     status.last_error,
@@ -1248,8 +1313,13 @@ def list_intraday_symbol_status(
                 FROM {_WATCHLIST_SYMBOLS_TABLE} AS ws
                 JOIN {_WATCHLISTS_TABLE} AS watchlists
                     ON watchlists.watchlist_id = ws.watchlist_id
+                JOIN LATERAL jsonb_array_elements_text(
+                    COALESCE(watchlists.refresh_domains, '["market"]'::jsonb)
+                ) AS domains(domain)
+                    ON TRUE
                 LEFT JOIN {_SYMBOL_STATUS_TABLE} AS status
                     ON status.watchlist_id = ws.watchlist_id
+                   AND status.domain = domains.domain
                    AND status.symbol = ws.symbol
                 WHERE (%s IS NULL OR ws.watchlist_id = %s)
                   AND (%s IS NOT NULL OR ws.watchlist_id <> %s)
@@ -1327,14 +1397,21 @@ def _upsert_symbol_statuses(
 
     rows = []
     for item in symbol_statuses:
+        domain = _normalize_refresh_domain(item.domain)
+        last_successful_refresh_at = item.lastSuccessfulRefreshAt or item.lastSuccessfulMarketRefreshAt
+        last_successful_market_refresh_at = (
+            item.lastSuccessfulMarketRefreshAt if domain == "market" else None
+        )
         rows.append(
             (
                 watchlist_id,
+                domain,
                 _normalize_symbol(item.symbol),
                 item.monitorStatus,
                 item.lastSnapshotAt,
                 item.lastObservedPrice,
-                item.lastSuccessfulMarketRefreshAt,
+                last_successful_refresh_at,
+                last_successful_market_refresh_at,
                 run_id,
                 item.lastError,
             )
@@ -1345,21 +1422,27 @@ def _upsert_symbol_statuses(
             f"""
             INSERT INTO {_SYMBOL_STATUS_TABLE} (
                 watchlist_id,
+                domain,
                 symbol,
                 monitor_status,
                 last_snapshot_at,
                 last_observed_price,
+                last_successful_refresh_at,
                 last_successful_market_refresh_at,
                 last_run_id,
                 last_error,
                 updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
-            ON CONFLICT (watchlist_id, symbol) DO UPDATE
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+            ON CONFLICT (watchlist_id, domain, symbol) DO UPDATE
             SET
                 monitor_status = EXCLUDED.monitor_status,
                 last_snapshot_at = EXCLUDED.last_snapshot_at,
                 last_observed_price = EXCLUDED.last_observed_price,
+                last_successful_refresh_at = COALESCE(
+                    EXCLUDED.last_successful_refresh_at,
+                    {_SYMBOL_STATUS_TABLE}.last_successful_refresh_at
+                ),
                 last_successful_market_refresh_at = COALESCE(
                     EXCLUDED.last_successful_market_refresh_at,
                     {_SYMBOL_STATUS_TABLE}.last_successful_market_refresh_at
@@ -1412,14 +1495,48 @@ def _insert_monitor_events(conn, *, run_id: str, watchlist_id: str, events: Sequ
         )
 
 
-def _enqueue_refresh_batches(conn, *, run_id: str, watchlist_id: str, refresh_symbols: Sequence[str]) -> int:
-    normalized = _normalize_symbols(refresh_symbols)
-    if not normalized:
-        return 0
+def _normalize_refresh_requests(
+    refresh_requests: Sequence[IntradayRefreshRequest] = (),
+    refresh_symbols: Sequence[str] = (),
+) -> list[IntradayRefreshRequest]:
+    requests = list(refresh_requests)
+    if refresh_symbols:
+        requests.append(IntradayRefreshRequest(domain="market", symbols=list(refresh_symbols)))
 
-    bucketed: dict[str, list[str]] = {}
-    for symbol in normalized:
-        bucketed.setdefault(bucket_letter(symbol), []).append(symbol)
+    domain_symbols: dict[IntradayRefreshDomain, list[str]] = {}
+    seen: dict[IntradayRefreshDomain, set[str]] = {}
+    for request in requests:
+        domain = _normalize_refresh_domain(request.domain)
+        bucket = domain_symbols.setdefault(domain, [])
+        domain_seen = seen.setdefault(domain, set())
+        for symbol in _normalize_symbols(request.symbols):
+            if symbol in domain_seen:
+                continue
+            domain_seen.add(symbol)
+            bucket.append(symbol)
+
+    return [
+        IntradayRefreshRequest(domain=domain, symbols=symbols)
+        for domain, symbols in domain_symbols.items()
+        if symbols
+    ]
+
+
+def _enqueue_refresh_batches(
+    conn,
+    *,
+    run_id: str,
+    watchlist_id: str,
+    refresh_requests: Sequence[IntradayRefreshRequest],
+) -> tuple[int, int]:
+    normalized = _normalize_refresh_requests(refresh_requests, [])
+    if not normalized:
+        return 0, 0
+
+    bucketed: dict[tuple[IntradayRefreshDomain, str], list[str]] = {}
+    for request in normalized:
+        for symbol in request.symbols:
+            bucketed.setdefault((request.domain, bucket_letter(symbol)), []).append(symbol)
 
     with conn.cursor() as cur:
         cur.executemany(
@@ -1436,39 +1553,46 @@ def _enqueue_refresh_batches(conn, *, run_id: str, watchlist_id: str, refresh_sy
                 created_at,
                 updated_at
             )
-            VALUES (%s, %s, %s, 'market', %s, 'queued', %s::jsonb, %s, now(), now())
+            VALUES (%s, %s, %s, %s, %s, 'queued', %s::jsonb, %s, now(), now())
             """,
             [
                 (
                     uuid.uuid4().hex,
                     run_id,
                     watchlist_id,
+                    domain,
                     bucket,
                     _json_dumps(symbols),
                     len(symbols),
                 )
-                for bucket, symbols in sorted(bucketed.items())
+                for (domain, bucket), symbols in sorted(bucketed.items())
             ],
         )
         cur.executemany(
             f"""
             INSERT INTO {_SYMBOL_STATUS_TABLE} (
                 watchlist_id,
+                domain,
                 symbol,
                 monitor_status,
                 last_run_id,
                 updated_at
             )
-            VALUES (%s, %s, 'refresh_queued', %s, now())
-            ON CONFLICT (watchlist_id, symbol) DO UPDATE
+            VALUES (%s, %s, %s, 'refresh_queued', %s, now())
+            ON CONFLICT (watchlist_id, domain, symbol) DO UPDATE
             SET
                 monitor_status = 'refresh_queued',
                 last_run_id = EXCLUDED.last_run_id,
                 updated_at = now()
             """,
-            [(watchlist_id, symbol, run_id) for symbol in normalized],
+            [
+                (watchlist_id, request.domain, symbol, run_id)
+                for request in normalized
+                for symbol in request.symbols
+            ],
         )
-    return len(bucketed)
+    symbol_count = sum(len(request.symbols) for request in normalized)
+    return len(bucketed), symbol_count
 
 
 def complete_intraday_monitor_run(
@@ -1478,8 +1602,10 @@ def complete_intraday_monitor_run(
     claim_token: str,
     symbol_statuses: Sequence[IntradaySymbolStatus],
     events: Sequence[IntradayMonitorEvent],
-    refresh_symbols: Sequence[str],
+    refresh_requests: Sequence[IntradayRefreshRequest],
+    refresh_symbols: Sequence[str] = (),
 ) -> IntradayMonitorRunSummary:
+    normalized_refresh_requests = _normalize_refresh_requests(refresh_requests, refresh_symbols)
     with connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -1505,7 +1631,7 @@ def complete_intraday_monitor_run(
             conn,
             run_id=run_id,
             watchlist_id=watchlist_id,
-            refresh_symbols=refresh_symbols,
+            refresh_requests=normalized_refresh_requests,
         )
 
         with conn.cursor() as cur:
@@ -1522,7 +1648,12 @@ def complete_intraday_monitor_run(
                     updated_at = now()
                 WHERE run_id = %s
                 """,
-                (len(symbol_statuses), len(_normalize_symbols(refresh_symbols)), refresh_batch_count, run_id),
+                (
+                    len(symbol_statuses),
+                    refresh_batch_count[1],
+                    refresh_batch_count[0],
+                    run_id,
+                ),
             )
             if trigger_kind == "scheduled":
                 cur.execute(
@@ -1650,7 +1781,9 @@ def claim_next_intraday_refresh_batch(
     dsn: str,
     *,
     execution_name: str | None = None,
+    domain: IntradayRefreshDomain | str | None = None,
 ) -> tuple[IntradayRefreshBatchSummary, str] | None:
+    requested_domain = _normalize_refresh_domain(domain) if domain is not None else None
     with connect(dsn) as conn:
         claim_token = uuid.uuid4().hex
         with conn.cursor() as cur:
@@ -1660,6 +1793,7 @@ def claim_next_intraday_refresh_batch(
                     SELECT batch_id
                     FROM {_REFRESH_BATCHES_TABLE}
                     WHERE status = 'queued'
+                      AND (%s IS NULL OR domain = %s)
                     ORDER BY created_at, batch_id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1
@@ -1675,7 +1809,7 @@ def claim_next_intraday_refresh_batch(
                 WHERE batches.batch_id = next_batch.batch_id
                 RETURNING batches.batch_id
                 """,
-                (claim_token, execution_name),
+                (requested_domain, requested_domain, claim_token, execution_name),
             )
             row = cur.fetchone()
             if row is None:
@@ -1732,7 +1866,7 @@ def complete_intraday_refresh_batch(
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT batches.watchlist_id, batches.symbols, batches.status, runs.trigger_kind
+                SELECT batches.watchlist_id, batches.domain, batches.symbols, batches.status, runs.trigger_kind
                 FROM {_REFRESH_BATCHES_TABLE} AS batches
                 JOIN {_MONITOR_RUNS_TABLE} AS runs
                   ON runs.run_id = batches.run_id
@@ -1746,9 +1880,10 @@ def complete_intraday_refresh_batch(
             if row is None:
                 raise LookupError("Intraday refresh batch claim token is invalid.")
             watchlist_id = str(row[0])
-            symbols = [_normalize_symbol(symbol) for symbol in list(row[1] or [])]
-            status = str(row[2])
-            trigger_kind = str(row[3])
+            domain = _normalize_refresh_domain(row[1])
+            symbols = [_normalize_symbol(symbol) for symbol in list(row[2] or [])]
+            status = str(row[3])
+            trigger_kind = str(row[4])
             if status != "claimed":
                 raise LookupError(f"Intraday refresh batch '{batch_id}' is not currently claimed.")
 
@@ -1768,21 +1903,27 @@ def complete_intraday_refresh_batch(
                 f"""
                 INSERT INTO {_SYMBOL_STATUS_TABLE} (
                     watchlist_id,
+                    domain,
                     symbol,
                     monitor_status,
+                    last_successful_refresh_at,
                     last_successful_market_refresh_at,
                     updated_at,
                     last_error
                 )
-                VALUES (%s, %s, 'refreshed', now(), now(), NULL)
-                ON CONFLICT (watchlist_id, symbol) DO UPDATE
+                VALUES (%s, %s, %s, 'refreshed', now(), CASE WHEN %s = 'market' THEN now() ELSE NULL END, now(), NULL)
+                ON CONFLICT (watchlist_id, domain, symbol) DO UPDATE
                 SET
                     monitor_status = 'refreshed',
-                    last_successful_market_refresh_at = now(),
+                    last_successful_refresh_at = now(),
+                    last_successful_market_refresh_at = CASE
+                        WHEN EXCLUDED.domain = 'market' THEN now()
+                        ELSE {_SYMBOL_STATUS_TABLE}.last_successful_market_refresh_at
+                    END,
                     last_error = NULL,
                     updated_at = now()
                 """,
-                [(watchlist_id, symbol) for symbol in symbols],
+                [(watchlist_id, domain, symbol, domain) for symbol in symbols],
             )
             if trigger_kind == "on_demand" and symbols:
                 cur.execute(
@@ -1814,7 +1955,7 @@ def fail_intraday_refresh_batch(
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT batches.watchlist_id, batches.symbols, batches.status, runs.trigger_kind
+                SELECT batches.watchlist_id, batches.domain, batches.symbols, batches.status, runs.trigger_kind
                 FROM {_REFRESH_BATCHES_TABLE} AS batches
                 JOIN {_MONITOR_RUNS_TABLE} AS runs
                   ON runs.run_id = batches.run_id
@@ -1828,9 +1969,10 @@ def fail_intraday_refresh_batch(
             if row is None:
                 raise LookupError("Intraday refresh batch claim token is invalid.")
             watchlist_id = str(row[0])
-            symbols = [_normalize_symbol(symbol) for symbol in list(row[1] or [])]
-            status = str(row[2])
-            trigger_kind = str(row[3])
+            domain = _normalize_refresh_domain(row[1])
+            symbols = [_normalize_symbol(symbol) for symbol in list(row[2] or [])]
+            status = str(row[3])
+            trigger_kind = str(row[4])
             if status != "claimed":
                 raise LookupError(f"Intraday refresh batch '{batch_id}' is not currently claimed.")
 
@@ -1850,19 +1992,20 @@ def fail_intraday_refresh_batch(
                 f"""
                 INSERT INTO {_SYMBOL_STATUS_TABLE} (
                     watchlist_id,
+                    domain,
                     symbol,
                     monitor_status,
                     last_error,
                     updated_at
                 )
-                VALUES (%s, %s, 'failed', %s, now())
-                ON CONFLICT (watchlist_id, symbol) DO UPDATE
+                VALUES (%s, %s, %s, 'failed', %s, now())
+                ON CONFLICT (watchlist_id, domain, symbol) DO UPDATE
                 SET
                     monitor_status = 'failed',
                     last_error = %s,
                     updated_at = now()
                 """,
-                [(watchlist_id, symbol, error, error) for symbol in symbols],
+                [(watchlist_id, domain, symbol, error, error) for symbol in symbols],
             )
             if trigger_kind == "on_demand" and symbols:
                 cur.execute(
@@ -1921,6 +2064,7 @@ def get_intraday_health_summary(dsn: str) -> dict[str, Any]:
                   ON symbols.watchlist_id = watchlists.watchlist_id
                 LEFT JOIN {_SYMBOL_STATUS_TABLE} AS status
                   ON status.watchlist_id = symbols.watchlist_id
+                 AND status.domain = 'market'
                  AND status.symbol = symbols.symbol
                 WHERE watchlists.auto_refresh_enabled = TRUE
                   AND (
