@@ -7,7 +7,7 @@ import pandas as pd
 from core.ranking_engine.naming import build_scoped_identifier, slugify_strategy_output_table
 from core.ranking_engine.service import (
     _apply_transforms,
-    compute_schema_rankings_for_screener,
+    compute_strategy_rankings_for_screener,
     _compute_rankings_dataframe,
     _evaluate_universe_mask,
     _load_table_frames,
@@ -92,7 +92,7 @@ def test_evaluate_universe_mask_handles_nested_groups() -> None:
     assert mask.tolist() == [False, False, True]
 
 
-def test_compute_rankings_dataframe_filters_by_strategy_universe_only(monkeypatch) -> None:
+def test_compute_rankings_dataframe_uses_strategy_universe_only(monkeypatch) -> None:
     strategy_universe = universe_service._normalize_universe_definition(
         {
             "source": "postgres_gold",
@@ -378,7 +378,7 @@ def test_load_table_frames_aliases_required_key_columns(monkeypatch) -> None:
     assert frame.loc[0, "market_data__symbol"] == "aapl"
 
 
-def test_compute_schema_rankings_for_screener_handles_default_universe_key_columns(monkeypatch) -> None:
+def test_compute_strategy_rankings_for_screener_handles_default_universe_key_columns(monkeypatch) -> None:
     cursor = _ResultCursor(
         rows=[(date(2026, 3, 7), "AAPL", date(2026, 3, 7), 25_000_000.0)],
         columns=["date", "symbol", "__ranking_value_0", "__ranking_value_1"],
@@ -408,7 +408,7 @@ def test_compute_schema_rankings_for_screener_handles_default_universe_key_colum
             ),
         },
     )
-    universe = universe_service._normalize_universe_definition(
+    strategy_universe = universe_service._normalize_universe_definition(
         {
             "source": "postgres_gold",
             "root": {
@@ -423,6 +423,7 @@ def test_compute_schema_rankings_for_screener_handles_default_universe_key_colum
     )
     ranking_schema = RankingSchemaConfig.model_validate(
         {
+            "universeConfigName": "diagnostic-consensus-confidence",
             "groups": [
                 {
                     "name": "liquidity",
@@ -450,11 +451,30 @@ def test_compute_schema_rankings_for_screener_handles_default_universe_key_colum
         "core.ranking_engine.service.universe_service._load_gold_table_specs",
         lambda _dsn: {"market_data": table_spec},
     )
+    monkeypatch.setattr(
+        "core.ranking_engine.service._load_strategy",
+        lambda _dsn, _strategy_name: {
+            "config": StrategyConfig.model_validate(
+                {
+                    "universeConfigName": "large-cap-quality",
+                    "rebalance": "monthly",
+                    "longOnly": True,
+                    "topN": 20,
+                    "lookbackWindow": 63,
+                    "holdingPeriod": 21,
+                    "costModel": "default",
+                    "intrabarConflictPolicy": "stop_first",
+                    "exits": [],
+                }
+            )
+        },
+    )
+    monkeypatch.setattr("core.ranking_engine.service._resolve_strategy_universe", lambda _dsn, _config: strategy_universe)
 
-    ranked = compute_schema_rankings_for_screener(
+    ranked = compute_strategy_rankings_for_screener(
         "postgresql://test:test@localhost:5432/asset_allocation",
+        strategy_name="quality-trend",
         ranking_schema=ranking_schema,
-        universe=universe,
         as_of_date=date(2026, 3, 7),
     )
 

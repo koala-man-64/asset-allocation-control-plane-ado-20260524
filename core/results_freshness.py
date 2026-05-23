@@ -22,7 +22,6 @@ from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_repository import RankingRepository
 from core.strategy_engine import StrategyConfig
 from core.strategy_repository import StrategyRepository
-from core.universe_repository import UniverseRepository
 
 logger = logging.getLogger(__name__)
 
@@ -145,12 +144,24 @@ def _load_domain_inputs() -> dict[str, DomainFreshnessInput]:
     return {domain: _load_domain_input(domain) for domain in _TRACKED_GOLD_DOMAINS}
 
 
-def _domain_names_for_required_columns(required_columns: dict[str, set[str]]) -> list[str]:
-    names = {
-        domain
-        for table_name, domain in _TABLE_TO_DOMAIN.items()
-        if required_columns.get(table_name)
-    }
+def _domain_names_for_required_columns(
+    required_columns: dict[str, set[str]],
+    *,
+    strict: bool = False,
+) -> list[str]:
+    names: set[str] = set()
+    unmapped_tables: list[str] = []
+    for table_name, columns in required_columns.items():
+        if not columns:
+            continue
+        domain = _TABLE_TO_DOMAIN.get(table_name)
+        if domain is None:
+            unmapped_tables.append(table_name)
+            continue
+        names.add(domain)
+    if strict and unmapped_tables:
+        joined = ", ".join(sorted(unmapped_tables))
+        raise ValueError(f"Ranking refresh depends on unmapped table(s): {joined}.")
     return sorted(names)
 
 
@@ -690,24 +701,9 @@ def _ranking_structural_state(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "strategy": payload.get("strategy"),
         "ranking": payload.get("ranking"),
-        "universe": payload.get("universe"),
+        "refreshColumns": payload.get("refreshColumns"),
         "domains": sorted((payload.get("domains") or {}).keys()),
     }
-
-
-def _get_ranking_last_ranked_date(dsn: str, strategy_name: str) -> date | None:
-    with connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT last_ranked_date
-                FROM core.ranking_watermarks
-                WHERE strategy_name = %s
-                """,
-                (strategy_name,),
-            )
-            row = cur.fetchone()
-    return _normalize_date(row[0]) if row else None
 
 
 def _build_ranking_dependency_state(
@@ -718,7 +714,6 @@ def _build_ranking_dependency_state(
 ) -> dict[str, Any] | None:
     strategy_repo = StrategyRepository(dsn)
     ranking_repo = RankingRepository(dsn)
-    universe_repo = UniverseRepository(dsn)
 
     strategy_record = strategy_repo.get_strategy(strategy_name)
     if not strategy_record:
@@ -746,19 +741,14 @@ def _build_ranking_dependency_state(
         )
     )
     strategy_universe = ranking_service._resolve_strategy_universe(dsn, strategy_config)
-    required_columns = ranking_service._collect_required_columns(strategy_universe, ranking_schema)
-    required_domains = _domain_names_for_required_columns(required_columns)
-    universe_name = (
-        _normalize_text(strategy_revision.get("universe_name"))
-        or _normalize_text(strategy_config.universeConfigName)
-    )
-    universe_version = int(strategy_revision.get("universe_version") or 0)
-    universe_revision = (
-        universe_repo.get_universe_config_revision(universe_name, version=universe_version)
-        if universe_name and universe_version > 0
-        else None
-    )
+    required_columns = ranking_service._collect_ranking_execution_required_columns(strategy_universe, ranking_schema)
+    required_domains = _domain_names_for_required_columns(required_columns, strict=True)
     domain_state = {domain: domain_inputs[domain].to_payload() for domain in required_domains if domain in domain_inputs}
+    refresh_columns = {
+        table_name: sorted(columns)
+        for table_name, columns in sorted(required_columns.items())
+        if columns
+    }
     return {
         "strategy": {
             "name": strategy_name,
@@ -770,11 +760,7 @@ def _build_ranking_dependency_state(
             "version": ranking_schema_version,
             "configHash": _normalize_text(ranking_revision.get("config_hash")),
         },
-        "universe": {
-            "name": universe_name,
-            "version": universe_version if universe_version > 0 else None,
-            "configHash": _normalize_text((universe_revision or {}).get("config_hash")),
-        },
+        "refreshColumns": refresh_columns,
         "domains": domain_state,
     }
 
@@ -821,18 +807,6 @@ def _ranking_full_window(state: dict[str, Any]) -> tuple[date | None, date | Non
             _normalize_date(payload.get("affectedAsOfEnd")),
         )
     return dirty_start, dirty_end
-
-
-def _is_full_ranking_window(
-    state: dict[str, Any],
-    *,
-    start_date: date | None,
-    end_date: date | None,
-) -> bool:
-    full_start, full_end = _ranking_full_window(state)
-    if full_start is None or full_end is None or start_date is None or end_date is None:
-        return False
-    return start_date <= full_start and end_date >= full_end
 
 
 def _build_canonical_target_state(
@@ -980,29 +954,9 @@ def _reconcile_results_freshness_locked(
             merged_start = existing.get("dirty_start_date") if existing else None
             merged_end = existing.get("dirty_end_date") if existing else None
             merged_start, merged_end = _merge_date_window(merged_start, merged_end, dirty_start, dirty_end)
-            previous_watermark = _get_ranking_last_ranked_date(dsn, strategy_name)
-            guarded_reason = None
             if merged_start and merged_end:
                 ranking_dirty_count += 1
-                if previous_watermark is not None and _is_full_ranking_window(
-                    current_state,
-                    start_date=merged_start,
-                    end_date=merged_end,
-                ):
-                    status = "guarded"
-                    guarded_reason = (
-                        "Ranking refresh expanded to the full available history while an existing watermark is present. "
-                        "Submit an explicit manual full reprocess request to proceed."
-                    )
-                else:
-                    status = (
-                        "claimed"
-                        if existing
-                        and existing.get("status") == "claimed"
-                        and existing.get("claim_expires_at")
-                        and existing["claim_expires_at"] > _utc_now()
-                        else "dirty"
-                    )
+                status = "claimed" if existing and existing.get("status") == "claimed" and existing.get("claim_expires_at") and existing["claim_expires_at"] > _utc_now() else "dirty"
             else:
                 ranking_noop_count += 1
                 status = "idle"
@@ -1022,7 +976,7 @@ def _reconcile_results_freshness_locked(
                 last_materialized_state=existing.get("last_materialized_state") if existing else None,
                 last_materialized_at=existing.get("last_materialized_at") if existing else None,
                 last_run_id=existing.get("last_run_id") if existing else None,
-                last_error=guarded_reason if status == "guarded" else (None if status in {"idle", "dirty"} else existing.get("last_error")),
+                last_error=None if status in {"idle", "dirty"} else existing.get("last_error"),
             )
         except Exception as exc:
             logger.exception("Ranking freshness reconcile failed for strategy '%s'.", strategy_name)

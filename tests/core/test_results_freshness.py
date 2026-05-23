@@ -10,7 +10,7 @@ def test_ranking_dirty_window_returns_none_for_identical_state() -> None:
     state = {
         "strategy": {"name": "alpha", "version": 1},
         "ranking": {"name": "quality", "version": 2},
-        "universe": {"name": "default", "version": 3},
+        "refreshColumns": {"market_data": ["close", "return_20d"]},
         "domains": {
             "market": {
                 "fingerprint": "fp-1",
@@ -27,7 +27,7 @@ def test_ranking_dirty_window_uses_changed_domain_window_for_lineage_delta() -> 
     previous_state = {
         "strategy": {"name": "alpha", "version": 1},
         "ranking": {"name": "quality", "version": 2},
-        "universe": {"name": "default", "version": 3},
+        "refreshColumns": {"market_data": ["close", "return_20d"], "finance_data": ["piotroski_f_score"]},
         "domains": {
             "market": {
                 "fingerprint": "fp-1",
@@ -63,7 +63,7 @@ def test_ranking_dirty_window_forces_full_window_when_structural_inputs_change()
     previous_state = {
         "strategy": {"name": "alpha", "version": 1},
         "ranking": {"name": "quality", "version": 2},
-        "universe": {"name": "default", "version": 3},
+        "refreshColumns": {"market_data": ["close", "return_20d"], "finance_data": ["piotroski_f_score"]},
         "domains": {
             "market": {
                 "fingerprint": "fp-1",
@@ -86,6 +86,14 @@ def test_ranking_dirty_window_forces_full_window_when_structural_inputs_change()
 
     assert dirty_start.isoformat() == "2026-03-01"
     assert dirty_end.isoformat() == "2026-03-07"
+
+
+def test_required_domains_raise_for_unmapped_ranking_tables() -> None:
+    with pytest.raises(ValueError, match="unmapped table"):
+        results_freshness._domain_names_for_required_columns(
+            {"market_data": {"return_20d"}, "symbols": {"country"}},
+            strict=True,
+        )
 
 
 class _EmptyStrategyRepository:

@@ -8,11 +8,6 @@ from asset_allocation_contracts.strategy import (
     RankingSchemaDraftGenerationRequest,
     RankingSchemaDraftGenerationResponse,
 )
-from asset_allocation_runtime_common.ranking_engine.service import (
-    FullHistoryRankingClaimGuardError,
-    materialize_strategy_rankings,
-    preview_strategy_rankings,
-)
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
@@ -23,10 +18,10 @@ from api.service.ranking_draft_generation import (
     RankingDraftGenerationValidationError,
     generate_ranking_schema_draft,
 )
-from core.results_freshness import acknowledge_manual_full_ranking_refresh
 from core.ranking_engine.catalog import list_gold_ranking_catalog
 from core.ranking_engine.compat import legacy_ranking_regime_gate_payload, normalize_ranking_schema_config_payload
 from core.ranking_engine.contracts import RankingMaterializationSummary, RankingSchemaConfig
+from core.ranking_engine.service import materialize_strategy_rankings, preview_strategy_rankings
 from core.ranking_repository import RankingRepository
 from core.universe_repository import UniverseRepository
 
@@ -136,17 +131,6 @@ class RankingMaterializeRequest(BaseModel):
     strategyName: str = Field(..., min_length=1, max_length=128)
     startDate: date | None = None
     endDate: date | None = None
-    allowFullReprocess: bool = False
-    fullReprocessReason: str | None = Field(default=None, min_length=1, max_length=2048)
-
-    @model_validator(mode="after")
-    def validate_full_reprocess_controls(self) -> "RankingMaterializeRequest":
-        if self.allowFullReprocess:
-            if self.startDate is None or self.endDate is None:
-                raise ValueError("allowFullReprocess requires explicit startDate and endDate.")
-            if not str(self.fullReprocessReason or "").strip():
-                raise ValueError("allowFullReprocess requires fullReprocessReason.")
-        return self
 
 
 def _require_postgres_dsn(request: Request) -> str:
@@ -248,11 +232,6 @@ async def generate_ranking_draft(
         catalog = list_gold_ranking_catalog(dsn)
         universe_repo = UniverseRepository(dsn)
         universes = universe_repo.list_universe_configs()
-        if payload.universeConfigNameHint and not _universe_exists(universes, payload.universeConfigNameHint):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Universe config '{payload.universeConfigNameHint}' not found.",
-            )
         response = await generate_ranking_schema_draft(
             gateway=gateway,
             auth_context=auth_context,
@@ -286,11 +265,6 @@ async def generate_ranking_draft(
     except Exception as exc:
         logger.exception("Ranking draft generation failed.")
         raise HTTPException(status_code=500, detail="Failed to generate ranking draft.") from exc
-
-
-def _universe_exists(universes: list[dict[str, Any]], name: str) -> bool:
-    normalized = str(name or "").strip()
-    return any(str(item.get("name") or "").strip() == normalized for item in universes)
 
 
 @router.get("/{name}/detail", response_model=RankingSchemaDetailResponse)
@@ -393,18 +367,8 @@ async def materialize_rankings(payload: RankingMaterializeRequest, request: Requ
             start_date=payload.startDate,
             end_date=payload.endDate,
             triggered_by="api",
-            allow_full_reprocess=payload.allowFullReprocess,
-            full_reprocess_reason=payload.fullReprocessReason,
         )
-        if payload.allowFullReprocess:
-            acknowledge_manual_full_ranking_refresh(
-                dsn,
-                strategy_name=payload.strategyName,
-                run_id=str(result.get("runId") or "").strip() or None,
-            )
         return RankingMaterializationSummary.model_validate(result)
-    except FullHistoryRankingClaimGuardError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

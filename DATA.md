@@ -76,7 +76,7 @@ Each row stores one named ranking schema plus a versioned `config` payload. Revi
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `universeConfigName` | string | Required name of the saved universe configuration applied to the ranking schema itself. Ranking previews and materialization intersect this universe with the selected strategy universe. |
+| `universeConfigName` | string | Optional legacy ranking-universe reference kept for backward compatibility. Ranking previews, materialization, and refresh use the selected strategy universe instead. |
 | `groups` | array of `RankingGroup` | Required array of weighted groups. |
 | `overallTransforms` | array of `RankingTransform` | Ordered transforms applied after weighted group aggregation. |
 
@@ -160,7 +160,7 @@ Unexpected keys are rejected. The backend model uses `extra="forbid"` for both `
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `universeConfigName` | string | Required name of the saved universe configuration attached to the strategy. Strategy materialization resolves this config independently from the ranking schema universe. |
+| `universeConfigName` | string | Required name of the saved universe configuration attached to the strategy. Strategy-owned universe selection drives ranking preview, materialization, and refresh eligibility. |
 | `rebalance` | string | Rebalance cadence label. Default is `monthly`; the current UI offers `daily`, `weekly`, `monthly`, and `quarterly`. |
 | `longOnly` | boolean | Long-only flag for the strategy. Default is `true`. |
 | `topN` | integer | Target number of selected holdings or symbols. Must be `>= 1`. Default is `20`. |
@@ -174,7 +174,7 @@ Unexpected keys are rejected. The backend model uses `extra="forbid"` for both `
 
 Path: `Postgres table core.universe_configs`
 
-Universe configurations are first-class saved objects reused by both strategies and ranking schemas. Revisions are appended to `core.universe_config_revisions`.
+Universe configurations are first-class saved objects reused by strategies and preserved for legacy ranking-schema metadata. Revisions are appended to `core.universe_config_revisions`.
 
 | Column | Type | Description |
 | --- | --- | --- |
