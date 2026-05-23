@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import io
+import json
 import os
 import re
+import zipfile
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import httpx
 
@@ -19,10 +23,38 @@ PRODUCTION_REPO_PIPELINES: dict[str, dict[str, int]] = {
     "asset-allocation-ui": {"release": 17, "deploy": 18},
 }
 
+PACKAGE_RELEASE_PIPELINES: dict[str, dict[str, Any]] = {
+    "asset-allocation-contracts": {
+        "release": 2,
+        "artifact": "contracts-release",
+        "packageName": "asset-allocation-contracts",
+    },
+    "asset-allocation-runtime-common": {
+        "release": 5,
+        "artifact": "runtime-common-release",
+        "packageName": "asset-allocation-runtime-common",
+    },
+}
+
+RELEASE_ARTIFACTS: dict[str, str] = {
+    "asset-allocation-contracts": "contracts-release",
+    "asset-allocation-runtime-common": "runtime-common-release",
+    "asset-allocation-control-plane": "control-plane-release",
+    "asset-allocation-jobs": "jobs-release",
+    "asset-allocation-ui": "ui-release",
+}
+
 PROVENANCE_TAG_ALIASES: dict[str, tuple[str, ...]] = {
     "repo": ("aa_repo", "repo", "asset-allocation/repo"),
     "sourceSha": ("aa_source_sha", "sourceSha", "build.sourceSha"),
     "artifactDigest": ("aa_image_digest", "aa_artifact_digest", "artifactDigest", "imageDigest"),
+    "packageVersion": ("aa_package_version", "packageVersion", "package_version"),
+    "contractsVersion": ("aa_contracts_version", "contractsVersion", "contracts_version"),
+    "runtimeCommonVersion": (
+        "aa_runtime_common_version",
+        "runtimeCommonVersion",
+        "runtime_common_version",
+    ),
     "releasePipeline": ("aa_release_pipeline", "releasePipeline"),
     "releaseRunId": ("aa_release_run_id", "releaseRunId"),
     "releaseRunNumber": ("aa_release_run_number", "releaseRunNumber"),
@@ -82,6 +114,35 @@ class AzureDevOpsPipelineClient:
         values = payload.get("value") if isinstance(payload, dict) else None
         return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
 
+    def get_release_manifest(self, *, run_id: int, artifact_name: str) -> dict[str, Any] | None:
+        if run_id <= 0 or not artifact_name.strip():
+            return None
+        url = f"{self._config.org_url.rstrip('/')}/{self._config.project}/_apis/build/builds/{run_id}/artifacts"
+        params = {
+            "artifactName": artifact_name,
+            "api-version": self._config.api_version,
+        }
+        client = self._client or httpx.Client(
+            timeout=httpx.Timeout(self._config.timeout_seconds),
+            trust_env=False,
+            auth=httpx.BasicAuth("", self._config.pat),
+        )
+        close_client = self._client is None
+        try:
+            response = client.get(url, params=params)
+            response.raise_for_status()
+            payload = response.json()
+            resource = payload.get("resource") if isinstance(payload, dict) else None
+            download_url = str(resource.get("downloadUrl") or "").strip() if isinstance(resource, dict) else ""
+            if not download_url:
+                return None
+            artifact_response = client.get(download_url)
+            artifact_response.raise_for_status()
+            return _release_manifest_from_artifact_bytes(artifact_response.content)
+        finally:
+            if close_client:
+                client.close()
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -93,6 +154,27 @@ def _env_value(env: Mapping[str, str], *names: str) -> str:
         if value:
             return value
     return ""
+
+
+def _release_manifest_from_artifact_bytes(content: bytes) -> dict[str, Any] | None:
+    if not content:
+        return None
+    stripped = content.strip()
+    if stripped.startswith(b"{"):
+        payload = json.loads(stripped.decode("utf-8"))
+        return payload if isinstance(payload, dict) else None
+
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        candidates = [
+            name
+            for name in archive.namelist()
+            if name.replace("\\", "/").endswith("release-manifest.json")
+        ]
+        if not candidates:
+            return None
+        with archive.open(sorted(candidates)[0]) as manifest_file:
+            payload = json.loads(manifest_file.read().decode("utf-8"))
+            return payload if isinstance(payload, dict) else None
 
 
 def azure_devops_config_from_env(env: Mapping[str, str] = os.environ) -> AzureDevOpsPipelineConfig | None:
@@ -227,6 +309,75 @@ def _tag_value(tags: Mapping[str, str], logical_name: str) -> str:
         if value:
             return value
     return ""
+
+
+def _manifest_version_matrix(manifest: Mapping[str, Any] | None) -> dict[str, str | None]:
+    raw = manifest.get("version_matrix") if isinstance(manifest, Mapping) else None
+    matrix = raw if isinstance(raw, Mapping) else {}
+    return {
+        "contracts": _matrix_value(matrix, "contracts"),
+        "runtimeCommon": _matrix_value(matrix, "runtime_common", "runtimeCommon"),
+        "controlPlane": _matrix_value(matrix, "control_plane", "controlPlane"),
+        "jobs": _matrix_value(matrix, "jobs"),
+        "ui": _matrix_value(matrix, "ui"),
+    }
+
+
+def _matrix_value(matrix: Mapping[str, Any], *keys: str) -> str | None:
+    for key in keys:
+        value = str(matrix.get(key) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def _manifest_package_version(manifest: Mapping[str, Any] | None) -> str | None:
+    if not isinstance(manifest, Mapping):
+        return None
+    value = str(manifest.get("package_version") or manifest.get("packageVersion") or "").strip()
+    return value or None
+
+
+def _version_matrix_from_tags(*, repo: str, tags: Mapping[str, str]) -> dict[str, str | None]:
+    package_version = _tag_value(tags, "packageVersion") or None
+    matrix: dict[str, str | None] = {
+        "contracts": _tag_value(tags, "contractsVersion") or None,
+        "runtimeCommon": _tag_value(tags, "runtimeCommonVersion") or None,
+        "controlPlane": None,
+        "jobs": None,
+        "ui": None,
+    }
+    if package_version:
+        repo_field = {
+            "asset-allocation-control-plane": "controlPlane",
+            "asset-allocation-jobs": "jobs",
+            "asset-allocation-ui": "ui",
+        }.get(repo)
+        if repo_field:
+            matrix[repo_field] = package_version
+    return matrix
+
+
+def _merge_version_matrix(
+    primary: Mapping[str, str | None],
+    fallback: Mapping[str, str | None],
+) -> dict[str, str | None]:
+    return {
+        "contracts": primary.get("contracts") or fallback.get("contracts"),
+        "runtimeCommon": primary.get("runtimeCommon") or fallback.get("runtimeCommon"),
+        "controlPlane": primary.get("controlPlane") or fallback.get("controlPlane"),
+        "jobs": primary.get("jobs") or fallback.get("jobs"),
+        "ui": primary.get("ui") or fallback.get("ui"),
+    }
+
+
+def _manifest_links(manifest: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    if not isinstance(manifest, Mapping):
+        return []
+    artifact_uri = str(manifest.get("artifact_uri") or "").strip()
+    if not artifact_uri:
+        return []
+    return [{"label": "Release artifact", "href": artifact_uri}]
 
 
 def _infer_repo(resource_name: str, tags: Mapping[str, str]) -> str:
@@ -378,6 +529,77 @@ def _aggregate_result(summary: Mapping[str, int]) -> str:
     return "consistent"
 
 
+def _release_manifest_for_repo(
+    *,
+    ado_client: Any | None,
+    repo: str,
+    run_id: int | None,
+    cache: dict[tuple[str, int], dict[str, Any] | None],
+) -> dict[str, Any] | None:
+    artifact_name = RELEASE_ARTIFACTS.get(repo)
+    if ado_client is None or not artifact_name or not run_id:
+        return None
+    cache_key = (artifact_name, run_id)
+    if cache_key not in cache:
+        getter = getattr(ado_client, "get_release_manifest", None)
+        if callable(getter):
+            try:
+                cache[cache_key] = getter(run_id=run_id, artifact_name=artifact_name)
+            except Exception:
+                cache[cache_key] = None
+        else:
+            cache[cache_key] = None
+    return cache[cache_key]
+
+
+def _latest_package_versions(
+    *,
+    latest_successful: Mapping[int, Mapping[str, Any]],
+    ado_client: Any | None,
+    checked_at: str,
+    manifest_cache: dict[tuple[str, int], dict[str, Any] | None],
+) -> list[dict[str, Any]]:
+    packages: list[dict[str, Any]] = []
+    for repo, config in PACKAGE_RELEASE_PIPELINES.items():
+        release_pipeline_id = int(config["release"])
+        latest_run = latest_successful.get(release_pipeline_id)
+        run_id = _to_int_or_none(latest_run.get("runId")) if latest_run else None
+        manifest = _release_manifest_for_repo(
+            ado_client=ado_client,
+            repo=repo,
+            run_id=run_id,
+            cache=manifest_cache,
+        )
+        warnings: list[str] = []
+        if not latest_run:
+            warnings.append(f"No latest successful {repo} release run was available.")
+        elif manifest is None:
+            warnings.append(
+                f"release-manifest.json was unavailable for {repo} release run {run_id}."
+            )
+
+        version = _manifest_package_version(manifest)
+        version_matrix = _manifest_version_matrix(manifest)
+        if repo == "asset-allocation-contracts" and version and not version_matrix.get("contracts"):
+            version_matrix["contracts"] = version
+        if repo == "asset-allocation-runtime-common" and version and not version_matrix.get("runtimeCommon"):
+            version_matrix["runtimeCommon"] = version
+
+        packages.append(
+            {
+                "repo": repo,
+                "packageName": str(config["packageName"]),
+                "version": version,
+                "versionMatrix": version_matrix,
+                "releaseRun": latest_run,
+                "checkedAt": checked_at,
+                "links": _manifest_links(manifest),
+                "warnings": warnings,
+            }
+        )
+    return packages
+
+
 def collect_deployment_provenance(
     *,
     resources: Sequence[Mapping[str, Any]],
@@ -417,6 +639,13 @@ def collect_deployment_provenance(
 
     latest_successful = _latest_successful_runs(builds)
     active_pipeline_ids = _active_pipeline_ids(builds)
+    manifest_cache: dict[tuple[str, int], dict[str, Any] | None] = {}
+    latest_packages = _latest_package_versions(
+        latest_successful=latest_successful,
+        ado_client=ado_client,
+        checked_at=checked_at_value,
+        manifest_cache=manifest_cache,
+    )
     rows: list[dict[str, Any]] = []
 
     for resource in monitored_resources:
@@ -430,6 +659,24 @@ def collect_deployment_provenance(
         latest_run = latest_successful.get(release_pipeline_id or 0) or latest_successful.get(
             deploy_pipeline_id or 0
         )
+        package_version = _tag_value(tags, "packageVersion") or None
+        version_matrix = _version_matrix_from_tags(repo=repo, tags=tags)
+        tagged_release_run_id = _to_int_or_none(_tag_value(tags, "releaseRunId"))
+        manifest_run_id = tagged_release_run_id
+        if manifest_run_id is None and latest_run and latest_run.get("sourceSha") == (live_source_sha or None):
+            manifest_run_id = _to_int_or_none(latest_run.get("runId"))
+        release_manifest = _release_manifest_for_repo(
+            ado_client=ado_client,
+            repo=repo,
+            run_id=manifest_run_id,
+            cache=manifest_cache,
+        )
+        if release_manifest is not None:
+            package_version = package_version or _manifest_package_version(release_manifest)
+            version_matrix = _merge_version_matrix(
+                version_matrix,
+                _manifest_version_matrix(release_manifest),
+            )
         has_active_pipeline = any(
             pipeline_id in active_pipeline_ids
             for pipeline_id in (release_pipeline_id, deploy_pipeline_id)
@@ -443,6 +690,16 @@ def collect_deployment_provenance(
             tags=tags,
             ado_unavailable=ado_unavailable,
         )
+        if (
+            manifest_run_id
+            and release_manifest is None
+            and not package_version
+            and not any(value for value in version_matrix.values())
+        ):
+            row_warnings = [
+                *row_warnings,
+                f"release-manifest.json was unavailable for {repo} release run {manifest_run_id}.",
+            ]
         release_run = _run_summary_from_tags(
             tags=tags,
             kind="release",
@@ -461,6 +718,8 @@ def collect_deployment_provenance(
                 "resourceType": str(resource.get("resourceType") or "unknown"),
                 "environment": _tag_value(tags, "environment") or "prod",
                 "repo": repo,
+                "packageVersion": package_version,
+                "versionMatrix": version_matrix,
                 "artifactDigest": _tag_value(tags, "artifactDigest") or None,
                 "sourceSha": live_source_sha or None,
                 "releaseRun": release_run,
@@ -494,6 +753,7 @@ def collect_deployment_provenance(
         "status": status,
         "result": result,
         "summary": summary,
+        "latestPackages": latest_packages,
         "resources": rows,
         "links": [],
         "warnings": warnings,

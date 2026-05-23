@@ -225,9 +225,15 @@ def test_azure_deploy_stamps_container_app_release_provenance_tags() -> None:
     assert '"aa_repo=asset-allocation-control-plane"' in deploy
     assert '"aa_source_sha=${RELEASE_SOURCE_SHA}"' in deploy
     assert '"aa_image_digest=${IMAGE_DIGEST}"' in deploy
+    assert '"aa_contracts_version=${CONTRACTS_VERSION}"' in deploy
+    assert '"aa_runtime_common_version=${RUNTIME_COMMON_VERSION}"' in deploy
+    assert '"aa_package_version=${PACKAGE_VERSION}"' in deploy
     assert "az tag update \\" in deploy
     assert "--operation Merge \\" in deploy
     assert 'apply_containerapp_provenance_tags "${API_APP_NAME}"' in deploy
+    assert '"contracts_version": os.environ["CONTRACTS_VERSION"]' in deploy
+    assert '"runtime_common_version": os.environ["RUNTIME_COMMON_VERSION"]' in deploy
+    assert '"package_version": os.environ["PACKAGE_VERSION"]' in deploy
     assert '"release_run_id": os.environ["DEPLOY_RELEASE_RUN_ID"]' in deploy
     assert '"deploy_run_id": os.environ["DEPLOY_DEPLOY_RUN_ID"]' in deploy
 

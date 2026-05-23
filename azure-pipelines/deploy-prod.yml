@@ -113,8 +113,21 @@ stages:
                     digest = str(manifest.get("image_digest") or "")
                     if "@sha256:" not in digest:
                         raise SystemExit(f"release-manifest.json image_digest is not immutable: {digest!r}")
+                    version_matrix = manifest.get("version_matrix") or {}
+                    contracts_version = str(version_matrix.get("contracts") or "")
+                    runtime_common_version = str(version_matrix.get("runtime_common") or "")
+                    package_version = str(manifest.get("package_version") or version_matrix.get("control_plane") or "")
+                    if not contracts_version:
+                        raise SystemExit("release-manifest.json is missing version_matrix.contracts.")
+                    if not runtime_common_version:
+                        raise SystemExit("release-manifest.json is missing version_matrix.runtime_common.")
+                    if not package_version:
+                        raise SystemExit("release-manifest.json is missing package_version.")
                     print(f"##vso[task.setvariable variable=IMAGE_DIGEST]{digest}")
                     print(f"##vso[task.setvariable variable=RELEASE_SOURCE_SHA]{manifest['source_sha']}")
+                    print(f"##vso[task.setvariable variable=CONTRACTS_VERSION]{contracts_version}")
+                    print(f"##vso[task.setvariable variable=RUNTIME_COMMON_VERSION]{runtime_common_version}")
+                    print(f"##vso[task.setvariable variable=PACKAGE_VERSION]{package_version}")
                     PY
                   displayName: Read release manifest
 
@@ -262,6 +275,9 @@ stages:
                         "aa_source_sha=${RELEASE_SOURCE_SHA}"
                         "aa_release_source_sha=${RELEASE_SOURCE_SHA}"
                         "aa_image_digest=${IMAGE_DIGEST}"
+                        "aa_contracts_version=${CONTRACTS_VERSION}"
+                        "aa_runtime_common_version=${RUNTIME_COMMON_VERSION}"
+                        "aa_package_version=${PACKAGE_VERSION}"
                         "aa_release_pipeline=${release_pipeline_name}"
                         "aa_deploy_pipeline=${deploy_pipeline_name}"
                       )
@@ -367,6 +383,9 @@ stages:
                       payload = {
                           "image_digest": os.environ["IMAGE_DIGEST"],
                           "release_source_sha": os.environ["RELEASE_SOURCE_SHA"],
+                          "contracts_version": os.environ["CONTRACTS_VERSION"],
+                          "runtime_common_version": os.environ["RUNTIME_COMMON_VERSION"],
+                          "package_version": os.environ["PACKAGE_VERSION"],
                           "repo": "asset-allocation-control-plane",
                           "environment": "prod",
                           "release_pipeline": os.environ["DEPLOY_RELEASE_PIPELINE"],
