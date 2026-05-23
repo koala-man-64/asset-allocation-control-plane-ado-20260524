@@ -559,7 +559,7 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
     now = datetime(2026, 5, 12, 5, 0, tzinfo=timezone.utc)
     jobs_url = "https://management.azure.com/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs"
     catalog_job_names = list(system_health.CATALOG_BACKED_STATUS_VIEW_JOB_NAMES)
-    operational_job_names = ["backtests-job", "gold-regime-job"]
+    operational_job_names = list(system_health.STATUS_VIEW_OPERATIONAL_JOB_NAMES)
     fallback_job_names = list(dict.fromkeys([*catalog_job_names, *operational_job_names]))
     responses: Dict[str, Dict[str, Any]] = {}
     for job_name in fallback_job_names:
@@ -623,6 +623,8 @@ def test_system_health_falls_back_to_catalog_jobs_when_arm_discovery_fails(
     job_names = {run["jobName"] for run in payload["recentJobs"]}
     assert set(catalog_job_names).issubset(job_names)
     assert set(operational_job_names).issubset(job_names)
+    assert "symbol-cleanup-job" in job_names
+    assert "intraday-currency-refresh-job" in job_names
     assert {resource["name"] for resource in payload["resources"]} >= set(fallback_job_names)
     assert any(
         "Azure Container App Job discovery failed" in record.message

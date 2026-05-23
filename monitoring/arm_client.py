@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from urllib.parse import urlsplit
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 from azure.identity import DefaultAzureCredential
@@ -58,15 +58,27 @@ class AzureArmClient:
     def _headers(self) -> Dict[str, str]:
         return {"Authorization": f"Bearer {self._get_bearer()}"}
 
-    def _query_params(self, url: str, params: Optional[Dict[str, str]] = None) -> Dict[str, str]:
-        query = dict(params or {})
+    def _query_params(self, url: str, params: Optional[Dict[str, str]] = None) -> Optional[List[Tuple[str, str]]]:
         parsed = urlsplit(url)
-        if "api-version=" not in parsed.query.lower():
-            query.setdefault("api-version", self._cfg.api_version)
-        return {k: str(v) for k, v in query.items() if v is not None}
+        url_query = parse_qsl(parsed.query, keep_blank_values=True)
+        explicit_params = [(key, str(value)) for key, value in (params or {}).items() if value is not None]
+        has_api_version = any(key.lower() == "api-version" for key, _ in [*url_query, *explicit_params])
+        if parsed.query and not explicit_params and has_api_version:
+            return None
+
+        overridden_keys = {key.lower() for key, _ in explicit_params}
+        query = [(key, value) for key, value in url_query if key.lower() not in overridden_keys]
+        query.extend(explicit_params)
+        if not has_api_version:
+            query.append(("api-version", self._cfg.api_version))
+        return query or None
 
     def get_json(self, url: str, *, params: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-        resp = self._http.get(url, headers=self._headers(), params=self._query_params(url, params))
+        query_params = self._query_params(url, params)
+        kwargs: Dict[str, Any] = {"headers": self._headers()}
+        if query_params is not None:
+            kwargs["params"] = query_params
+        resp = self._http.get(url, **kwargs)
         resp.raise_for_status()
         payload = resp.json()
         if not isinstance(payload, dict):
@@ -80,7 +92,11 @@ class AzureArmClient:
         params: Optional[Dict[str, str]] = None,
         json_body: Any = None,
     ) -> Any:
-        resp = self._http.post(url, headers=self._headers(), params=self._query_params(url, params), json=json_body)
+        query_params = self._query_params(url, params)
+        kwargs: Dict[str, Any] = {"headers": self._headers(), "json": json_body}
+        if query_params is not None:
+            kwargs["params"] = query_params
+        resp = self._http.post(url, **kwargs)
         resp.raise_for_status()
         if not resp.content:
             return {}
@@ -96,7 +112,11 @@ class AzureArmClient:
         params: Optional[Dict[str, str]] = None,
         json_body: Any = None,
     ) -> Any:
-        resp = self._http.patch(url, headers=self._headers(), params=self._query_params(url, params), json=json_body)
+        query_params = self._query_params(url, params)
+        kwargs: Dict[str, Any] = {"headers": self._headers(), "json": json_body}
+        if query_params is not None:
+            kwargs["params"] = query_params
+        resp = self._http.patch(url, **kwargs)
         resp.raise_for_status()
         if not resp.content:
             return {}

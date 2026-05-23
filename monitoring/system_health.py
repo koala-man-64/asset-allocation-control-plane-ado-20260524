@@ -17,6 +17,7 @@ from monitoring.backtest_health import (
 from monitoring.control_plane import (
     CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
     ResourceHealthItem,
+    STATUS_VIEW_OPERATIONAL_JOB_NAMES,
     collect_container_apps,
     collect_jobs_and_executions,
     describe_arm_exception,
@@ -145,6 +146,7 @@ _LEGACY_EXPORTS = (
     collect_backtest_operational_summary,
     build_backtest_operational_alerts,
     CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
+    STATUS_VIEW_OPERATIONAL_JOB_NAMES,
     ResourceHealthItem,
     collect_container_apps,
     collect_jobs_and_executions,

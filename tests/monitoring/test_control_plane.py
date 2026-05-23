@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+import httpx
+
+from monitoring.arm_client import ArmConfig, AzureArmClient
 from monitoring.control_plane import collect_jobs_and_executions, discover_container_app_job_names
 
 
@@ -17,6 +20,49 @@ class FakeArmClient:
 
     def get_json(self, url: str, *, params: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         return self._responses[url]
+
+
+class _FakeCredential:
+    def get_token(self, _scope: str) -> object:
+        return type("_Token", (), {"token": "fake-token", "expires_on": 4_102_444_800})()
+
+
+class _FakeResponse:
+    content = b"{}"
+    text = "{}"
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> Dict[str, Any]:
+        return {}
+
+
+class _RecordingHttpClient:
+    def __init__(self) -> None:
+        self.get_requests: list[dict[str, Any]] = []
+
+    def get(self, url: str, **kwargs: Any) -> _FakeResponse:
+        params = kwargs.get("params")
+        request = httpx.Request("GET", url, params=params)
+        self.get_requests.append({"url": str(request.url), "params": params})
+        return _FakeResponse()
+
+
+def test_azure_arm_client_preserves_next_link_query_params() -> None:
+    http_client = _RecordingHttpClient()
+    client = AzureArmClient(
+        ArmConfig(subscription_id="sub", resource_group="rg", api_version="2023-05-01"),
+        credential=_FakeCredential(),
+        http_client=http_client,  # type: ignore[arg-type]
+    )
+
+    next_link = "https://example.test/Microsoft.App/jobs?api-version=2023-05-01&%24skiptoken=abc123"
+    client.get_json(next_link)
+    client.get_json("https://example.test/Microsoft.App/jobs")
+
+    assert http_client.get_requests[0] == {"url": next_link, "params": None}
+    assert http_client.get_requests[1]["url"] == "https://example.test/Microsoft.App/jobs?api-version=2023-05-01"
 
 
 def test_collect_jobs_and_executions_maps_status_sorts_and_limits() -> None:

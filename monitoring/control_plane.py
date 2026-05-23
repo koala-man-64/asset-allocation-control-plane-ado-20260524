@@ -19,6 +19,19 @@ CATALOG_BACKED_STATUS_VIEW_JOB_NAMES = (
     "silver-quiver-data-job",
     "gold-quiver-data-job",
 )
+STATUS_VIEW_OPERATIONAL_JOB_NAMES = (
+    "backtests-job",
+    "backtests-reconcile-job",
+    "failed-job-recovery-job",
+    "gold-regime-job",
+    "intraday-currency-refresh-job",
+    "intraday-market-refresh-job",
+    "intraday-monitor-job",
+    "intraday-on-demand-refresh-job",
+    "platinum-rankings-job",
+    "results-reconcile-job",
+    "symbol-cleanup-job",
+)
 
 _ACTIVE_EXECUTION_STATUS_TOKENS = frozenset(
     {"running", "processing", "inprogress", "starting", "queued", "waiting", "scheduling"}

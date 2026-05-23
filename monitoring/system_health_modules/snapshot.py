@@ -489,8 +489,10 @@ def collect_system_health_snapshot(
     app_names = _runtime_attr(runtime, "_split_csv")(os.environ.get("SYSTEM_HEALTH_ARM_CONTAINERAPPS", ""))
     job_names = _runtime_attr(runtime, "_split_csv")(os.environ.get("SYSTEM_HEALTH_ARM_JOBS", ""))
     catalog_job_names = _runtime_attr(runtime, "CATALOG_BACKED_STATUS_VIEW_JOB_NAMES")
+    status_view_operational_job_names = _runtime_attr(runtime, "STATUS_VIEW_OPERATIONAL_JOB_NAMES")
     merge_job_names = _runtime_attr(runtime, "merge_container_app_job_names")
     operational_job_names = merge_job_names(
+        status_view_operational_job_names,
         [os.environ.get("BACKTEST_ACA_JOB_NAME") or "backtests-job"],
         [os.environ.get("REGIME_ACA_JOB_NAME") or ""],
     )

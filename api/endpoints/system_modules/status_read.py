@@ -19,6 +19,7 @@ from api.service.dependencies import get_settings, get_system_health_cache
 from monitoring.arm_client import ArmConfig, AzureArmClient
 from monitoring.control_plane import (
     CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
+    STATUS_VIEW_OPERATIONAL_JOB_NAMES,
     collect_jobs_and_executions,
     describe_arm_exception,
     merge_container_app_job_names,
@@ -668,6 +669,10 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
         "CATALOG_BACKED_STATUS_VIEW_JOB_NAMES",
         CATALOG_BACKED_STATUS_VIEW_JOB_NAMES,
     )
+    status_view_operational_job_names = _system_attr(
+        "STATUS_VIEW_OPERATIONAL_JOB_NAMES",
+        STATUS_VIEW_OPERATIONAL_JOB_NAMES,
+    )
     merge_job_names = _system_attr("merge_container_app_job_names", merge_container_app_job_names)
     env_int_or_default = _system_attr("_env_int_or_default", _env_int_or_default)
     default_job_executions_per_job = _system_attr(
@@ -678,6 +683,7 @@ def _overlay_live_domain_job_runtime(system_health_payload: Dict[str, Any]) -> D
     module_logger = _system_attr("logger", logger)
 
     operational_job_names = merge_job_names(
+        status_view_operational_job_names,
         [os.environ.get("BACKTEST_ACA_JOB_NAME") or "backtests-job"],
         [os.environ.get("REGIME_ACA_JOB_NAME") or ""],
     )

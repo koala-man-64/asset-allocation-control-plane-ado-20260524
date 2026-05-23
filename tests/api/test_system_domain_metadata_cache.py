@@ -4,7 +4,7 @@ import pytest
 
 from api.endpoints import system
 from api.service.app import create_app
-from monitoring.control_plane import CATALOG_BACKED_STATUS_VIEW_JOB_NAMES, ResourceHealthItem
+from monitoring.control_plane import CATALOG_BACKED_STATUS_VIEW_JOB_NAMES, STATUS_VIEW_OPERATIONAL_JOB_NAMES, ResourceHealthItem
 from tests.api._client import get_test_client
 
 
@@ -686,6 +686,7 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
 
     captured: dict[str, object] = {}
     catalog_job_names = list(CATALOG_BACKED_STATUS_VIEW_JOB_NAMES)
+    operational_job_names = list(STATUS_VIEW_OPERATIONAL_JOB_NAMES)
     discovered_job_names = ["intraday-monitor-job", "results-reconcile-job"]
 
     def _collect_jobs_and_executions(arm, **kwargs):
@@ -736,21 +737,115 @@ async def test_system_status_view_overlays_catalog_backed_domain_job_runtime(
     payload = response.json()
     assert captured["max_executions_per_job"] == 4
     assert set(catalog_job_names).issubset(set(captured["job_names"]))
+    assert set(operational_job_names).issubset(set(captured["job_names"]))
     assert set(discovered_job_names).issubset(set(captured["job_names"]))
-    assert "backtests-job" in captured["job_names"]
     assert {resource["name"] for resource in payload["systemHealth"]["resources"]} >= (
-        set(catalog_job_names) | set(discovered_job_names) | {"backtests-job"}
+        set(catalog_job_names) | set(operational_job_names) | set(discovered_job_names)
     )
     run_statuses = {run["jobName"]: run["status"] for run in payload["systemHealth"]["recentJobs"]}
     assert set(catalog_job_names).issubset(set(run_statuses))
+    assert set(operational_job_names).issubset(set(run_statuses))
     assert set(discovered_job_names).issubset(set(run_statuses))
     assert run_statuses["backtests-job"] == "success"
+    assert run_statuses["symbol-cleanup-job"] == "success"
+    assert run_statuses["intraday-currency-refresh-job"] == "success"
     assert run_statuses["silver-economic-catalyst-job"] == "success"
     assert run_statuses["gold-economic-catalyst-job"] == "success"
     assert run_statuses["silver-quiver-data-job"] == "success"
     assert run_statuses["gold-quiver-data-job"] == "success"
     assert run_statuses["bronze-economic-catalyst-job"] == "success"
     assert run_statuses["bronze-quiver-job"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_system_status_view_fallback_includes_operational_job_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_SUBSCRIPTION_ID", "sub")
+    monkeypatch.setenv("SYSTEM_HEALTH_ARM_RESOURCE_GROUP", "rg")
+    monkeypatch.delenv("SYSTEM_HEALTH_ARM_JOBS", raising=False)
+    monkeypatch.setattr(system, "_utc_timestamp", lambda: "2026-05-23T14:00:00+00:00")
+    monkeypatch.setattr(
+        system,
+        "_resolve_system_health_payload",
+        lambda request, refresh=False: (
+            {"overall": "warning", "dataLayers": [], "recentJobs": [], "alerts": [], "resources": []},
+            True,
+            False,
+        ),
+    )
+    monkeypatch.setattr(
+        system,
+        "_build_domain_metadata_snapshot_payload",
+        lambda **kwargs: {"version": 1, "updatedAt": None, "entries": {}, "warnings": []},
+    )
+
+    class _FakeArmClient:
+        def __init__(self, _cfg) -> None:
+            return None
+
+        def __enter__(self) -> "_FakeArmClient":
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> None:
+            return None
+
+    captured: dict[str, object] = {}
+
+    def _collect_jobs_and_executions(arm, **kwargs):
+        job_names = list(kwargs["job_names"])
+        captured["job_names"] = job_names
+        return (
+            [
+                ResourceHealthItem(
+                    name=job_name,
+                    resource_type="Microsoft.App/jobs",
+                    status="healthy",
+                    last_checked="2026-05-23T14:00:00+00:00",
+                    details="provisioningState=Succeeded, runningState=Ready",
+                    running_state="Ready",
+                )
+                for job_name in job_names
+            ],
+            [
+                {
+                    "jobName": job_name,
+                    "jobType": "data-ingest",
+                    "status": "success",
+                    "statusCode": "Succeeded",
+                    "executionName": f"{job_name}-exec",
+                    "startTime": "2026-05-23T13:51:19+00:00",
+                    "duration": 28,
+                    "triggeredBy": "azure",
+                }
+                for job_name in job_names
+            ],
+        )
+
+    monkeypatch.setattr(system, "AzureArmClient", _FakeArmClient)
+
+    def _raise_discovery_error(arm, *, configured_job_names):
+        raise RuntimeError("MissingApiVersionParameter")
+
+    monkeypatch.setattr(
+        system,
+        "resolve_container_app_job_names",
+        _raise_discovery_error,
+    )
+    monkeypatch.setattr(system, "collect_jobs_and_executions", _collect_jobs_and_executions)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/system/status-view")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert set(STATUS_VIEW_OPERATIONAL_JOB_NAMES).issubset(set(captured["job_names"]))
+    run_statuses = {run["jobName"]: run["status"] for run in payload["systemHealth"]["recentJobs"]}
+    assert run_statuses["symbol-cleanup-job"] == "success"
+    assert run_statuses["failed-job-recovery-job"] == "success"
+    assert run_statuses["intraday-on-demand-refresh-job"] == "success"
+    assert run_statuses["intraday-currency-refresh-job"] == "success"
 
 
 @pytest.mark.asyncio
