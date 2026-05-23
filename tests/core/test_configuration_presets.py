@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from core.configuration_presets import (
+    EXIT_RULE_SET_PRESETS,
     RANKING_SCHEMA_PRESETS,
     REBALANCE_POLICY_PRESETS,
     RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS,
@@ -17,6 +18,7 @@ from core.configuration_presets import (
 from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_engine.service import _evaluate_universe_mask, _score_rankings_dataframe
 from core.strategy_engine.contracts import (
+    ExitRuleSetConfig,
     RebalancePolicy,
     RiskPolicyConfig,
     StrategyConfig,
@@ -49,6 +51,8 @@ EXPECTED_UNIVERSE_PRESET_NAMES = [
     "u19_sector_deconcentration",
     "u20_cyclical_participation",
     "u21_runner_pre_breakout_candidates",
+    "u22_quiver_alt_data_research",
+    "u23_quiver_high_liquidity_event_research",
 ]
 
 EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
@@ -91,6 +95,12 @@ EXPECTED_RISK_POLICY_PRESET_NAMES = [
     "stress_de_risk_mode",
 ]
 
+EXPECTED_EXIT_RULE_SET_PRESET_NAMES = [
+    "exit_research_rebalance_only",
+    "exit_research_rank_decay_40",
+    "exit_research_rank_decay_60",
+]
+
 EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
     "benchmark_spy_identity_rank",
     "research_quality_momentum_compounder",
@@ -130,6 +140,13 @@ EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
     "overlay_cross_domain_capacity_liquid_stability",
     "research_cross_domain_contract_momentum_quality",
     "research_cross_domain_policy_spend_inflection",
+    "research_quiver_alt_data_confirmation",
+    "research_quiver_contract_quality",
+    "research_quiver_insider_accumulation",
+    "research_quiver_political_contract_convergence",
+    "research_quiver_quiet_sponsorship",
+    "diagnostic_quiver_crowding_risk",
+    "research_quiver_innovation_sponsorship",
     "research_cross_domain_earnings_drift_macro_clearance",
     "research_cross_domain_vol_compression_before_catalyst",
     "research_cross_domain_target_dislocation_stability",
@@ -151,6 +168,13 @@ EXPECTED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES = [
 
 EXPECTED_STRATEGY_PRESET_NAMES = [
     "benchmark_spy_buy_hold",
+    "research_quiver_alt_data_confirmation_strategy",
+    "research_quiver_contract_quality_strategy",
+    "research_quiver_insider_accumulation_strategy",
+    "research_quiver_political_contract_convergence_strategy",
+    "research_quiver_quiet_sponsorship_strategy",
+    "diagnostic_quiver_crowding_risk_strategy",
+    "research_quiver_innovation_sponsorship_strategy",
 ]
 
 
@@ -200,11 +224,24 @@ def _ranking_factor(config: dict[str, Any], factor_name: str) -> dict[str, Any]:
     raise AssertionError(f"Missing ranking factor {factor_name}")
 
 
+def _neutral_ranking_frame(config: dict[str, Any], symbols: list[str]) -> pd.DataFrame:
+    frame = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-05-14").date()] * len(symbols),
+            "symbol": symbols,
+        }
+    )
+    for group in config["groups"]:
+        for factor in group["factors"]:
+            frame[f"{factor['table']}__{factor['column']}"] = 1.0
+    return frame
+
+
 def test_universe_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in UNIVERSE_PRESETS]
 
     assert names == EXPECTED_UNIVERSE_PRESET_NAMES
-    assert len(names) == 22
+    assert len(names) == 24
     assert len(set(names)) == len(names)
 
 
@@ -224,11 +261,19 @@ def test_risk_policy_presets_have_expected_unique_names() -> None:
     assert len(set(names)) == len(names)
 
 
+def test_exit_rule_set_presets_have_expected_unique_names() -> None:
+    names = [preset.name for preset in EXIT_RULE_SET_PRESETS]
+
+    assert names == EXPECTED_EXIT_RULE_SET_PRESET_NAMES
+    assert len(names) == 3
+    assert len(set(names)) == len(names)
+
+
 def test_ranking_schema_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RANKING_SCHEMA_PRESETS]
 
     assert names == EXPECTED_RANKING_SCHEMA_PRESET_NAMES
-    assert len(names) == 42
+    assert len(names) == 49
     assert len(set(names)) == len(names)
 
 
@@ -245,7 +290,7 @@ def test_strategy_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in STRATEGY_PRESETS]
 
     assert names == EXPECTED_STRATEGY_PRESET_NAMES
-    assert len(names) == 1
+    assert len(names) == 8
     assert len(set(names)) == len(names)
 
 
@@ -295,6 +340,18 @@ def test_risk_policy_presets_validate_against_strategy_risk_policy() -> None:
             assert validated_config.regimeGate.blockedRegimes
 
 
+def test_exit_rule_set_presets_validate_against_exit_rule_set_config() -> None:
+    for preset in EXIT_RULE_SET_PRESETS:
+        assert preset.family == "exitRuleSet"
+        validated = ExitRuleSetConfig.model_validate(preset.config)
+        assert validated.intrabarConflictPolicy in {"stop_first", "priority_order"}
+        for rule in validated.exits:
+            assert rule.type == "rank_decay"
+            assert rule.action == "exit_full"
+            assert rule.rankThreshold in {40, 60}
+            assert rule.priority is not None
+
+
 def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None:
     known_universes = {preset.name for preset in UNIVERSE_PRESETS}
 
@@ -309,12 +366,17 @@ def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None
 def test_strategy_presets_validate_against_strategy_config() -> None:
     known_universes = {preset.name for preset in UNIVERSE_PRESETS}
     known_rankings = {preset.name for preset in RANKING_SCHEMA_PRESETS}
+    known_exit_rule_sets = {preset.name for preset in EXIT_RULE_SET_PRESETS}
 
     for preset in STRATEGY_PRESETS:
         assert preset.family == "strategy"
         validated = StrategyConfig.model_validate(preset.config)
         assert validated.universeConfigName in known_universes
         assert validated.rankingSchemaName in known_rankings
+        if validated.exitRuleSetName is not None:
+            assert validated.exitRuleSetName in known_exit_rule_sets
+        assert validated.longOnly is True
+        assert validated.costModel == "default"
 
 
 def test_universe_presets_only_use_supported_fields_and_literal_values() -> None:
@@ -476,6 +538,48 @@ def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
         ("government_signal_issuer_daily", "contract_protest_count_90d"),
         ("government_signal_issuer_daily", "contract_termination_count_90d"),
         ("government_signal_issuer_daily", "contract_unique_awarding_agencies_90d"),
+        ("quiver_congress_holdings_daily", "active_days_30d"),
+        ("quiver_congress_holdings_daily", "active_days_90d"),
+        ("quiver_congress_holdings_daily", "holding_count_30d"),
+        ("quiver_congress_holdings_daily", "holding_count_90d"),
+        ("quiver_government_contracts_daily", "award_amount_30d"),
+        ("quiver_government_contracts_daily", "award_amount_90d"),
+        ("quiver_government_contracts_daily", "award_count_30d"),
+        ("quiver_government_contracts_daily", "award_count_90d"),
+        ("quiver_government_contracts_daily", "large_award_flag_30d"),
+        ("quiver_government_contracts_daily", "large_award_flag_90d"),
+        ("quiver_insider_trading_daily", "buy_count_30d"),
+        ("quiver_insider_trading_daily", "buy_count_90d"),
+        ("quiver_insider_trading_daily", "notional_proxy_30d"),
+        ("quiver_insider_trading_daily", "notional_proxy_90d"),
+        ("quiver_insider_trading_daily", "sell_count_30d"),
+        ("quiver_insider_trading_daily", "sell_count_90d"),
+        ("quiver_institutional_holding_changes_daily", "abs_change_pct_30d"),
+        ("quiver_institutional_holding_changes_daily", "abs_change_pct_90d"),
+        ("quiver_institutional_holding_changes_daily", "breadth_30d"),
+        ("quiver_institutional_holding_changes_daily", "breadth_90d"),
+        ("quiver_institutional_holding_changes_daily", "held_normalized_30d"),
+        ("quiver_institutional_holding_changes_daily", "held_normalized_90d"),
+        ("quiver_institutional_holding_changes_daily", "net_change_pct_30d"),
+        ("quiver_institutional_holding_changes_daily", "net_change_pct_90d"),
+        ("quiver_patents_daily", "active_days_30d"),
+        ("quiver_patents_daily", "active_days_90d"),
+        ("quiver_patents_daily", "patent_count_30d"),
+        ("quiver_patents_daily", "patent_count_90d"),
+        ("quiver_political_trading_daily", "house_count_30d"),
+        ("quiver_political_trading_daily", "house_count_90d"),
+        ("quiver_political_trading_daily", "net_amount_proxy_30d"),
+        ("quiver_political_trading_daily", "net_amount_proxy_90d"),
+        ("quiver_political_trading_daily", "purchase_count_30d"),
+        ("quiver_political_trading_daily", "purchase_count_90d"),
+        ("quiver_political_trading_daily", "sale_count_30d"),
+        ("quiver_political_trading_daily", "sale_count_90d"),
+        ("quiver_political_trading_daily", "senate_count_30d"),
+        ("quiver_political_trading_daily", "senate_count_90d"),
+        ("quiver_wall_street_bets_daily", "active_days_30d"),
+        ("quiver_wall_street_bets_daily", "active_days_90d"),
+        ("quiver_wall_street_bets_daily", "mentions_30d"),
+        ("quiver_wall_street_bets_daily", "mentions_90d"),
         ("market_data", "above_donchian_high_20d"),
         ("market_data", "above_sma_50"),
         ("market_data", "amihud_20d"),
@@ -635,6 +739,63 @@ def test_ranking_schema_presets_avoid_ascending_log_clip_and_abs_transform_traps
                     offenders.append(f"{preset.name}.{factor['name']}:{','.join(blocked)}")
 
     assert offenders == []
+
+
+def test_quiver_quiet_sponsorship_ranks_low_wsb_attention_higher() -> None:
+    config = _ranking_preset_config("research_quiver_quiet_sponsorship")
+    schema = RankingSchemaConfig.model_validate(config)
+    frame = _neutral_ranking_frame(config, ["QUIET", "LOUD"])
+    frame.loc[frame["symbol"] == "QUIET", "quiver_wall_street_bets_daily__mentions_30d"] = 1
+    frame.loc[frame["symbol"] == "QUIET", "quiver_wall_street_bets_daily__mentions_90d"] = 3
+    frame.loc[frame["symbol"] == "QUIET", "quiver_wall_street_bets_daily__active_days_90d"] = 1
+    frame.loc[frame["symbol"] == "LOUD", "quiver_wall_street_bets_daily__mentions_30d"] = 1200
+    frame.loc[frame["symbol"] == "LOUD", "quiver_wall_street_bets_daily__mentions_90d"] = 5000
+    frame.loc[frame["symbol"] == "LOUD", "quiver_wall_street_bets_daily__active_days_90d"] = 60
+
+    ranked = _score_rankings_dataframe(frame, schema)
+
+    assert ranked.iloc[0]["symbol"] == "QUIET"
+    assert ranked.iloc[0]["rank"] == 1
+
+
+def test_quiver_crowding_risk_ranks_high_wsb_and_liquidity_stress_higher() -> None:
+    config = _ranking_preset_config("diagnostic_quiver_crowding_risk")
+    schema = RankingSchemaConfig.model_validate(config)
+    frame = _neutral_ranking_frame(config, ["RISK", "CALM"])
+    frame.loc[frame["symbol"] == "RISK", "quiver_wall_street_bets_daily__mentions_30d"] = 2500
+    frame.loc[frame["symbol"] == "RISK", "quiver_wall_street_bets_daily__mentions_90d"] = 9000
+    frame.loc[frame["symbol"] == "RISK", "quiver_wall_street_bets_daily__active_days_30d"] = 25
+    frame.loc[frame["symbol"] == "RISK", "market_data__liquidity_stress_score"] = 0.95
+    frame.loc[frame["symbol"] == "RISK", "market_data__amihud_z_252d"] = 3.0
+    frame.loc[frame["symbol"] == "RISK", "market_data__dollar_volume_20d"] = 15_000_000
+    frame.loc[frame["symbol"] == "CALM", "quiver_wall_street_bets_daily__mentions_30d"] = 4
+    frame.loc[frame["symbol"] == "CALM", "quiver_wall_street_bets_daily__mentions_90d"] = 10
+    frame.loc[frame["symbol"] == "CALM", "quiver_wall_street_bets_daily__active_days_30d"] = 2
+    frame.loc[frame["symbol"] == "CALM", "market_data__liquidity_stress_score"] = 0.05
+    frame.loc[frame["symbol"] == "CALM", "market_data__amihud_z_252d"] = -0.5
+    frame.loc[frame["symbol"] == "CALM", "market_data__dollar_volume_20d"] = 300_000_000
+
+    ranked = _score_rankings_dataframe(frame, schema)
+
+    assert ranked.iloc[0]["symbol"] == "RISK"
+    assert ranked.iloc[0]["rank"] == 1
+
+
+def test_quiver_political_convergence_drops_rows_without_political_fields() -> None:
+    config = _ranking_preset_config("research_quiver_political_contract_convergence")
+    schema = RankingSchemaConfig.model_validate(config)
+    frame = _neutral_ranking_frame(config, ["HASCONTRACT", "HASLIQUIDITY"])
+    political_columns = [
+        f"{factor['table']}__{factor['column']}"
+        for group in config["groups"]
+        for factor in group["factors"]
+        if factor["table"] == "quiver_political_trading_daily"
+    ]
+    frame[political_columns] = pd.NA
+
+    ranked = _score_rankings_dataframe(frame, schema)
+
+    assert ranked.empty
 
 
 def test_pullback_support_distance_scores_nearer_support_higher() -> None:
@@ -799,14 +960,16 @@ def test_iter_presets_defaults_to_all_registered_families_and_rejects_unknown_fa
     assert iter_presets() == (
         *UNIVERSE_PRESETS,
         *RANKING_SCHEMA_PRESETS,
-        *STRATEGY_PRESETS,
         *REBALANCE_POLICY_PRESETS,
         *RISK_POLICY_PRESETS,
+        *EXIT_RULE_SET_PRESETS,
+        *STRATEGY_PRESETS,
     )
     assert iter_presets(["rankingSchema"]) == RANKING_SCHEMA_PRESETS
     assert iter_presets(["strategy"]) == STRATEGY_PRESETS
     assert iter_presets(["rebalancePolicy"]) == REBALANCE_POLICY_PRESETS
     assert iter_presets(["riskPolicy"]) == RISK_POLICY_PRESETS
+    assert iter_presets(["exitRuleSet"]) == EXIT_RULE_SET_PRESETS
     assert not any(
         preset.name.startswith("research_strategy_")
         for preset in iter_presets(["rankingSchema"])

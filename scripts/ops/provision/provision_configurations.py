@@ -38,6 +38,21 @@ FAMILY_SCHEMA_REQUIREMENTS = {
             ("core", "rebalance_policy_config_revisions", "published_at"),
         ),
     },
+    "exitRuleSet": {
+        "objects": ("core.exit_rule_sets", "core.exit_rule_set_revisions"),
+        "columns": (
+            ("core", "exit_rule_sets", "status"),
+            ("core", "exit_rule_sets", "intended_use"),
+            ("core", "exit_rule_sets", "thesis"),
+            ("core", "exit_rule_sets", "what_to_monitor"),
+            ("core", "exit_rule_set_revisions", "status"),
+            ("core", "exit_rule_set_revisions", "intended_use"),
+            ("core", "exit_rule_set_revisions", "thesis"),
+            ("core", "exit_rule_set_revisions", "what_to_monitor"),
+            ("core", "exit_rule_set_revisions", "config_hash"),
+            ("core", "exit_rule_set_revisions", "published_at"),
+        ),
+    },
     "rankingSchema": {
         "objects": ("core.ranking_schemas", "core.ranking_schema_revisions"),
         "columns": (
@@ -202,6 +217,7 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
     from core.ranking_engine.contracts import RankingSchemaConfig
     from core.ranking_repository import RankingRepository
     from core.strategy_engine.contracts import (
+        ExitRuleSetConfig,
         RebalancePolicy,
         RiskPolicyConfig,
         StrategyConfig,
@@ -279,6 +295,22 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
             )
             saved = config_library_repo.create_config_if_missing(
                 "riskPolicy",
+                name=preset.name,
+                description=preset.description,
+                config=normalized_config,
+                status=preset.status,
+                intended_use=preset.intended_use,
+                thesis=preset.thesis,
+                what_to_monitor=list(preset.what_to_monitor),
+            )
+        elif preset.family == "exitRuleSet":
+            normalized_config = ExitRuleSetConfig.model_validate(preset.config).model_dump(
+                mode="json",
+                exclude_none=True,
+                exclude_unset=True,
+            )
+            saved = config_library_repo.create_config_if_missing(
+                "exitRuleSet",
                 name=preset.name,
                 description=preset.description,
                 config=normalized_config,

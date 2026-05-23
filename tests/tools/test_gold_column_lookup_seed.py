@@ -128,3 +128,32 @@ def test_gold_column_lookup_seed_includes_curated_runner_discovery_rows() -> Non
         row = market_rows[column_name]
         assert str(row.get("status") or "").strip().lower() == "reviewed"
         assert "runner-discovery" in str(row.get("description") or "").strip().lower()
+
+
+def test_gold_column_lookup_seed_includes_curated_quiver_rows() -> None:
+    entries = _load_seed_entries()
+    quiver_rows = {
+        (str(entry.get("table_name") or "").strip(), str(entry.get("column_name") or "").strip()): entry
+        for entry in entries
+        if str(entry.get("table_name") or "").strip().startswith("quiver_")
+    }
+
+    expected_tables = {
+        "quiver_political_trading_daily",
+        "quiver_government_contracts_daily",
+        "quiver_insider_trading_daily",
+        "quiver_institutional_holding_changes_daily",
+        "quiver_wall_street_bets_daily",
+        "quiver_patents_daily",
+        "quiver_congress_holdings_daily",
+    }
+    observed_tables = {table_name for table_name, _column_name in quiver_rows}
+    assert expected_tables <= observed_tables
+
+    for key, row in quiver_rows.items():
+        table_name, column_name = key
+        assert str(row.get("status") or "").strip().lower() == "reviewed", f"{table_name}.{column_name}"
+        assert row.get("source_job") == "tasks.quiver_data.gold_quiver_data"
+        assert not str(row.get("description") or "").strip().lower().startswith("todo: describe")
+        if column_name not in {"as_of_date", "symbol"}:
+            assert "quiver" in str(row.get("calculation_notes") or "").strip().lower()

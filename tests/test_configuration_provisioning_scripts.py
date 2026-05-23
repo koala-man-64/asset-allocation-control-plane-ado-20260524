@@ -39,6 +39,8 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "core.rebalance_policy_config_revisions" in text
     assert "core.risk_policy_configs" in text
     assert "core.risk_policy_config_revisions" in text
+    assert "core.exit_rule_sets" in text
+    assert "core.exit_rule_set_revisions" in text
     assert "information_schema.columns" in text
     assert "config_hash" in text
     assert "published_at" in text
@@ -52,6 +54,7 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "strategy" in text
     assert "rebalancePolicy" in text
     assert "riskPolicy" in text
+    assert "exitRuleSet" in text
 
 
 def test_configuration_provisioner_normalizes_family_order_for_dependencies() -> None:
@@ -64,6 +67,12 @@ def test_configuration_provisioner_normalizes_family_order_for_dependencies() ->
     assert provisioner._normalize_requested_families(["strategy", "rankingSchema", "universe"]) == [
         "universe",
         "rankingSchema",
+        "strategy",
+    ]
+    assert provisioner._normalize_requested_families(["strategy", "exitRuleSet", "rankingSchema", "universe"]) == [
+        "universe",
+        "rankingSchema",
+        "exitRuleSet",
         "strategy",
     ]
 
@@ -114,16 +123,25 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
 
     summary = provisioner.provision_preset_configurations("postgresql://user:pass@localhost/db")
 
-    assert schema_checks == [["universe", "rankingSchema", "strategy", "rebalancePolicy", "riskPolicy"]]
-    assert summary["families"] == ["universe", "rankingSchema", "strategy", "rebalancePolicy", "riskPolicy"]
+    assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]]
+    assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 99
-    assert len(ranking_names) == 42
+    assert summary["skipped"] == 118
+    assert len(ranking_names) == 49
     assert ranking_names[0] == "benchmark_spy_identity_rank"
     assert "research_qullamaggie_qmom_breakout" in ranking_names
     assert "research_runner_pre_breakout_coil" in ranking_names
     assert "research_runner_day0_ignition" in ranking_names
     assert "research_runner_day1_survivor" in ranking_names
     assert ranking_names[-1] == "overlay_cross_domain_defensive_balance_sheet_risk_off"
-    assert strategy_names == ["benchmark_spy_buy_hold"]
-    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 12
+    assert strategy_names == [
+        "benchmark_spy_buy_hold",
+        "research_quiver_alt_data_confirmation_strategy",
+        "research_quiver_contract_quality_strategy",
+        "research_quiver_insider_accumulation_strategy",
+        "research_quiver_political_contract_convergence_strategy",
+        "research_quiver_quiet_sponsorship_strategy",
+        "diagnostic_quiver_crowding_risk_strategy",
+        "research_quiver_innovation_sponsorship_strategy",
+    ]
+    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 12 + ["exitRuleSet"] * 3

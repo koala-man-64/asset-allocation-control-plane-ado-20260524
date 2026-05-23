@@ -50,6 +50,41 @@
       "schema_name": "gold",
       "source_job": "tasks.regime_data.gold_regime_data",
       "status": "reviewed"
+    },
+    "quiver_political_trading_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    "quiver_government_contracts_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    "quiver_insider_trading_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    "quiver_institutional_holding_changes_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    "quiver_wall_street_bets_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    "quiver_patents_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    "quiver_congress_holdings_daily": {
+      "schema_name": "gold",
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
     }
   },
   "entries": [
@@ -3063,7 +3098,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3074,7 +3113,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3085,7 +3128,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3096,7 +3143,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3107,7 +3158,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3118,7 +3173,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3129,7 +3188,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3140,7 +3203,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at", "transaction_type", "issuer_ticker"],
+      "calculation_dependencies": [
+        "traded_at",
+        "transaction_type",
+        "issuer_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3151,7 +3218,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from congressional dollar-band proxies during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["amount_lower_usd", "amount_upper_usd", "transaction_type"],
+      "calculation_dependencies": [
+        "amount_lower_usd",
+        "amount_upper_usd",
+        "transaction_type"
+      ],
       "status": "reviewed"
     },
     {
@@ -3162,7 +3233,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from congressional dollar-band proxies during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["amount_lower_usd", "amount_upper_usd", "transaction_type"],
+      "calculation_dependencies": [
+        "amount_lower_usd",
+        "amount_upper_usd",
+        "transaction_type"
+      ],
       "status": "reviewed"
     },
     {
@@ -3173,7 +3248,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from amendment flags on canonical congress trade events.",
       "calculation_expression": null,
-      "calculation_dependencies": ["amendment_flag"],
+      "calculation_dependencies": [
+        "amendment_flag"
+      ],
       "status": "reviewed"
     },
     {
@@ -3184,7 +3261,10 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from late-filing markers on canonical congress trade events.",
       "calculation_expression": null,
-      "calculation_dependencies": ["late_filing_days", "filing_status"],
+      "calculation_dependencies": [
+        "late_filing_days",
+        "filing_status"
+      ],
       "status": "reviewed"
     },
     {
@@ -3195,7 +3275,10 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["member_id", "member_name"],
+      "calculation_dependencies": [
+        "member_id",
+        "member_name"
+      ],
       "status": "reviewed"
     },
     {
@@ -3206,7 +3289,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from committee-name arrays on canonical congress trade events.",
       "calculation_expression": null,
-      "calculation_dependencies": ["committee_names"],
+      "calculation_dependencies": [
+        "committee_names"
+      ],
       "status": "reviewed"
     },
     {
@@ -3217,7 +3302,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["event_type", "event_at", "recipient_ticker"],
+      "calculation_dependencies": [
+        "event_type",
+        "event_at",
+        "recipient_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3228,7 +3317,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["event_type", "event_at", "recipient_ticker"],
+      "calculation_dependencies": [
+        "event_type",
+        "event_at",
+        "recipient_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3239,7 +3332,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["obligation_delta_usd", "event_at", "recipient_ticker"],
+      "calculation_dependencies": [
+        "obligation_delta_usd",
+        "event_at",
+        "recipient_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3250,7 +3347,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["obligation_delta_usd", "event_at", "recipient_ticker"],
+      "calculation_dependencies": [
+        "obligation_delta_usd",
+        "event_at",
+        "recipient_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3261,7 +3362,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["outlay_delta_usd", "event_at", "recipient_ticker"],
+      "calculation_dependencies": [
+        "outlay_delta_usd",
+        "event_at",
+        "recipient_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3272,7 +3377,11 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["outlay_delta_usd", "event_at", "recipient_ticker"],
+      "calculation_dependencies": [
+        "outlay_delta_usd",
+        "event_at",
+        "recipient_ticker"
+      ],
       "status": "reviewed"
     },
     {
@@ -3283,7 +3392,10 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["event_type", "modification_number"],
+      "calculation_dependencies": [
+        "event_type",
+        "modification_number"
+      ],
       "status": "reviewed"
     },
     {
@@ -3294,7 +3406,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["option_exercise_flag"],
+      "calculation_dependencies": [
+        "option_exercise_flag"
+      ],
       "status": "reviewed"
     },
     {
@@ -3305,7 +3419,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["termination_flag"],
+      "calculation_dependencies": [
+        "termination_flag"
+      ],
       "status": "reviewed"
     },
     {
@@ -3316,7 +3432,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["cancellation_flag"],
+      "calculation_dependencies": [
+        "cancellation_flag"
+      ],
       "status": "reviewed"
     },
     {
@@ -3327,7 +3445,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["protest_flag"],
+      "calculation_dependencies": [
+        "protest_flag"
+      ],
       "status": "reviewed"
     },
     {
@@ -3338,7 +3458,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["awarding_agency"],
+      "calculation_dependencies": [
+        "awarding_agency"
+      ],
       "status": "reviewed"
     },
     {
@@ -3349,7 +3471,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["naics_code"],
+      "calculation_dependencies": [
+        "naics_code"
+      ],
       "status": "reviewed"
     },
     {
@@ -3360,7 +3484,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["psc_code"],
+      "calculation_dependencies": [
+        "psc_code"
+      ],
       "status": "reviewed"
     },
     {
@@ -3371,7 +3497,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical congress trade events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["traded_at"],
+      "calculation_dependencies": [
+        "traded_at"
+      ],
       "status": "reviewed"
     },
     {
@@ -3382,7 +3510,9 @@
       "calculation_type": "derived_python",
       "calculation_notes": "Computed from canonical contract lifecycle events during gold aggregation.",
       "calculation_expression": null,
-      "calculation_dependencies": ["event_at"],
+      "calculation_dependencies": [
+        "event_at"
+      ],
       "status": "reviewed"
     },
     {
@@ -4512,6 +4642,678 @@
       "calculation_dependencies": [],
       "source_job": "tasks.regime_data.gold_regime_data",
       "status": "draft"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "purchase_count_30d",
+      "description": "Trailing 30-day count of disclosed political purchase transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "purchase_count_90d",
+      "description": "Trailing 90-day count of disclosed political purchase transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "sale_count_30d",
+      "description": "Trailing 30-day count of disclosed political sale transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "sale_count_90d",
+      "description": "Trailing 90-day count of disclosed political sale transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "net_amount_proxy_30d",
+      "description": "Trailing 30-day net political transaction amount proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "net_amount_proxy_90d",
+      "description": "Trailing 90-day net political transaction amount proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "senate_count_30d",
+      "description": "Trailing 30-day count of political trading disclosures associated with Senate members.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "senate_count_90d",
+      "description": "Trailing 90-day count of political trading disclosures associated with Senate members.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "house_count_30d",
+      "description": "Trailing 30-day count of political trading disclosures associated with House members.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_political_trading_daily",
+      "column_name": "house_count_90d",
+      "description": "Trailing 90-day count of political trading disclosures associated with House members.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver political trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "award_count_30d",
+      "description": "Trailing 30-day count of Quiver government contract award events mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver government contracts research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "award_count_90d",
+      "description": "Trailing 90-day count of Quiver government contract award events mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver government contracts research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "award_amount_30d",
+      "description": "Trailing 30-day government contract award amount proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver government contracts research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "award_amount_90d",
+      "description": "Trailing 90-day government contract award amount proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver government contracts research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "large_award_flag_30d",
+      "description": "Indicator that at least one large Quiver government contract award was observed in the trailing 30 days.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver government contracts research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_government_contracts_daily",
+      "column_name": "large_award_flag_90d",
+      "description": "Indicator that at least one large Quiver government contract award was observed in the trailing 90 days.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver government contracts research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "buy_count_30d",
+      "description": "Trailing 30-day count of Quiver insider buy transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver insider trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "buy_count_90d",
+      "description": "Trailing 90-day count of Quiver insider buy transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver insider trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "sell_count_30d",
+      "description": "Trailing 30-day count of Quiver insider sell transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver insider trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "sell_count_90d",
+      "description": "Trailing 90-day count of Quiver insider sell transactions mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver insider trading research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "notional_proxy_30d",
+      "description": "Trailing 30-day insider transaction notional proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver insider trading research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_insider_trading_daily",
+      "column_name": "notional_proxy_90d",
+      "description": "Trailing 90-day insider transaction notional proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver insider trading research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "breadth_30d",
+      "description": "Trailing 30-day count of Quiver institutional holding-change observations mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "breadth_90d",
+      "description": "Trailing 90-day count of Quiver institutional holding-change observations mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "net_change_pct_30d",
+      "description": "Trailing 30-day net institutional holding-change percentage proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "net_change_pct_90d",
+      "description": "Trailing 90-day net institutional holding-change percentage proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "abs_change_pct_30d",
+      "description": "Trailing 30-day absolute institutional holding-change percentage proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "abs_change_pct_90d",
+      "description": "Trailing 90-day absolute institutional holding-change percentage proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "held_normalized_30d",
+      "description": "Trailing 30-day normalized institutional held-value proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_institutional_holding_changes_daily",
+      "column_name": "held_normalized_90d",
+      "description": "Trailing 90-day normalized institutional held-value proxy mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver institutional holding-change research feature derived from lagged Quiver alternative-data observations. Values are proxy-derived and should be validated before model-risk or trading use.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_wall_street_bets_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_wall_street_bets_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_wall_street_bets_daily",
+      "column_name": "mentions_30d",
+      "description": "Trailing 30-day WallStreetBets mention count mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver WallStreetBets attention research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_wall_street_bets_daily",
+      "column_name": "mentions_90d",
+      "description": "Trailing 90-day WallStreetBets mention count mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver WallStreetBets attention research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_wall_street_bets_daily",
+      "column_name": "active_days_30d",
+      "description": "Trailing 30-day count of days with at least one Quiver observation for this issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver WallStreetBets attention research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_wall_street_bets_daily",
+      "column_name": "active_days_90d",
+      "description": "Trailing 90-day count of days with at least one Quiver observation for this issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver WallStreetBets attention research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_patents_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_patents_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_patents_daily",
+      "column_name": "patent_count_30d",
+      "description": "Trailing 30-day count of Quiver patent observations mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver patent activity research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_patents_daily",
+      "column_name": "patent_count_90d",
+      "description": "Trailing 90-day count of Quiver patent observations mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver patent activity research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_patents_daily",
+      "column_name": "active_days_30d",
+      "description": "Trailing 30-day count of days with at least one Quiver observation for this issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver patent activity research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_patents_daily",
+      "column_name": "active_days_90d",
+      "description": "Trailing 90-day count of days with at least one Quiver observation for this issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver patent activity research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_congress_holdings_daily",
+      "column_name": "as_of_date",
+      "description": "As-of date for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_congress_holdings_daily",
+      "column_name": "symbol",
+      "description": "Mapped security symbol for the Quiver-derived daily research feature row.",
+      "calculation_type": "source",
+      "calculation_notes": "Replicated from the Quiver Gold serving table during Postgres sync; use as row identity metadata.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_congress_holdings_daily",
+      "column_name": "holding_count_30d",
+      "description": "Trailing 30-day count of Quiver congressional holding observations mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver congressional holdings research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_congress_holdings_daily",
+      "column_name": "holding_count_90d",
+      "description": "Trailing 90-day count of Quiver congressional holding observations mapped to the issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver congressional holdings research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_congress_holdings_daily",
+      "column_name": "active_days_30d",
+      "description": "Trailing 30-day count of days with at least one Quiver observation for this issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver congressional holdings research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
+    },
+    {
+      "schema_name": "gold",
+      "table_name": "quiver_congress_holdings_daily",
+      "column_name": "active_days_90d",
+      "description": "Trailing 90-day count of days with at least one Quiver observation for this issuer.",
+      "calculation_type": "derived_python",
+      "calculation_notes": "Quiver congressional holdings research feature derived from lagged Quiver alternative-data observations.",
+      "calculation_expression": null,
+      "calculation_dependencies": [],
+      "source_job": "tasks.quiver_data.gold_quiver_data",
+      "status": "reviewed"
     }
   ]
 }

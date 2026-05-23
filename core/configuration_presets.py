@@ -458,6 +458,89 @@ def _basic_tradable_clauses(*, min_close: float = 5, min_dollar_volume: int = 10
     ]
 
 
+QUIVER_ALT_DATA_OBSERVED_FIELDS = [
+    "alternative.wall_street_bets_observed_date",
+    "alternative.insider_trading_observed_date",
+    "alternative.congressional_trading_observed_date",
+    "alternative.government_contract_observed_date",
+    "alternative.institutional_holding_observed_date",
+    "alternative.patent_observed_date",
+    "alternative.congress_holding_observed_date",
+]
+QUIVER_EVENT_OBSERVED_FIELDS = [
+    "alternative.wall_street_bets_observed_date",
+    "alternative.insider_trading_observed_date",
+    "alternative.congressional_trading_observed_date",
+    "alternative.government_contract_observed_date",
+    "alternative.patent_observed_date",
+]
+
+
+def _any_observed_date_clause(fields: list[str]) -> dict[str, Any]:
+    return _group("or", [_condition(field, "is_not_null") for field in fields])
+
+
+def _exit_rule_set(*, intrabar_conflict_policy: str, exits: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "intrabarConflictPolicy": intrabar_conflict_policy,
+        "exits": exits,
+    }
+
+
+def _rank_decay_exit_rule(rule_id: str, *, rank_threshold: int, priority: int = 1) -> dict[str, Any]:
+    return {
+        "id": rule_id,
+        "type": "rank_decay",
+        "description": f"Exit when the symbol falls below rank {rank_threshold} on the configured rebalance rank.",
+        "visualKey": "rank_decay",
+        "scope": "position",
+        "priority": priority,
+        "action": "exit_full",
+        "minHoldBars": 0,
+        "rankThreshold": rank_threshold,
+    }
+
+
+def _configured_strategy(
+    *,
+    universe: str,
+    ranking: str,
+    rebalance_policy: str,
+    risk_policy: str,
+    exit_policy: str,
+    rebalance: str,
+    intrabar_conflict_policy: str = "priority_order",
+    top_n: int = 25,
+    lookback_window: int = 63,
+    holding_period: int = 21,
+) -> dict[str, Any]:
+    return {
+        "componentRefs": {
+            "universe": {"name": universe, "version": 1},
+            "ranking": {"name": ranking, "version": 1},
+            "rebalance": {"name": rebalance_policy, "version": 1},
+            "riskPolicy": {"name": risk_policy, "version": 1},
+            "exitPolicy": {"name": exit_policy, "version": 1},
+        },
+        "universeConfigName": universe,
+        "universeConfigVersion": 1,
+        "rankingSchemaName": ranking,
+        "rankingSchemaVersion": 1,
+        "riskPolicyName": risk_policy,
+        "riskPolicyVersion": 1,
+        "exitRuleSetName": exit_policy,
+        "exitRuleSetVersion": 1,
+        "rebalance": rebalance,
+        "longOnly": True,
+        "topN": top_n,
+        "lookbackWindow": lookback_window,
+        "holdingPeriod": holding_period,
+        "costModel": "default",
+        "intrabarConflictPolicy": intrabar_conflict_policy,
+        "exits": [],
+    }
+
+
 DEVELOPED_MARKET_COUNTRIES = ["US", "CA", "GB", "JP", "DE", "FR", "CH", "NL", "SE", "AU"]
 DEVELOPED_EX_US_COUNTRIES = ["CA", "GB", "DE", "FR", "NL", "CH", "SE", "JP", "AU", "SG", "HK"]
 DECONCENTRATION_COUNTRIES = ["US", "CA", "GB", "DE", "FR", "NL", "CH", "JP", "AU"]
@@ -811,6 +894,35 @@ UNIVERSE_PRESETS: tuple[PresetConfiguration, ...] = (
                 _condition("runner.distance_to_55d_high_pct", "is_not_null"),
                 _condition("runner.base_age_days", "is_not_null"),
                 _condition("runner.volume_dryup_10d_50d", "is_not_null"),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="universe",
+        name="u22_quiver_alt_data_research",
+        description="Liquid US research pool with at least one Quiver alternative-data observation available.",
+        config=_universe(
+            [
+                *_live_current_clauses(),
+                *_market_hygiene_clauses(),
+                *_basic_tradable_clauses(min_close=5, min_dollar_volume=20_000_000),
+                _condition("security.country", "eq", value="US"),
+                _any_observed_date_clause(QUIVER_ALT_DATA_OBSERVED_FIELDS),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="universe",
+        name="u23_quiver_high_liquidity_event_research",
+        description="Higher-liquidity US pool for political, WSB, insider, contract, and patent event research.",
+        config=_universe(
+            [
+                *_live_current_clauses(),
+                *_market_hygiene_clauses(),
+                _condition("security.country", "eq", value="US"),
+                _condition("market.close", "gte", value=10),
+                _condition("market.dollar_volume_20d", "gte", value=75_000_000),
+                _any_observed_date_clause(QUIVER_EVENT_OBSERVED_FIELDS),
             ]
         ),
     ),
@@ -1508,6 +1620,46 @@ RISK_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
         intended_use="validation",
         thesis="Preserve capital and allow only exposure-reducing actions during stress or unresolved control failures.",
         what_to_monitor=("reduce-only events", "liquidity stress", "drawdown blocks", "approval queue"),
+    ),
+)
+
+EXIT_RULE_SET_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="exitRuleSet",
+        name="exit_research_rebalance_only",
+        description="Research-only exit rule set that relies on scheduled rebalance changes without intraperiod exits.",
+        config=_exit_rule_set(intrabar_conflict_policy="stop_first", exits=[]),
+        intended_use="research",
+        thesis="Keep diagnostics focused on rebalance ranks without adding stop or decay behavior.",
+        what_to_monitor=("rebalance cadence", "rank churn", "coverage gaps"),
+    ),
+    PresetConfiguration(
+        family="exitRuleSet",
+        name="exit_research_rank_decay_40",
+        description="Research-only rank-decay exit when a holding falls below the top 40 at a rank refresh.",
+        config=_exit_rule_set(
+            intrabar_conflict_policy="priority_order",
+            exits=[
+                _rank_decay_exit_rule("research-rank-decay-40", rank_threshold=40),
+            ],
+        ),
+        intended_use="research",
+        thesis="Remove names whose alternative-data support has decayed outside the high-conviction watchlist.",
+        what_to_monitor=("rank decay exits", "turnover", "false decays", "rebalance timing"),
+    ),
+    PresetConfiguration(
+        family="exitRuleSet",
+        name="exit_research_rank_decay_60",
+        description="Research-only rank-decay exit when a holding falls below the top 60 at a rank refresh.",
+        config=_exit_rule_set(
+            intrabar_conflict_policy="priority_order",
+            exits=[
+                _rank_decay_exit_rule("research-rank-decay-60", rank_threshold=60),
+            ],
+        ),
+        intended_use="research",
+        thesis="Give faster event/watchlist ranks a wider decay band before dropping observed names.",
+        what_to_monitor=("rank decay exits", "weekly churn", "event decay", "coverage gaps"),
     ),
 )
 
@@ -2349,6 +2501,411 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
     PresetConfiguration(
         family="rankingSchema",
+        name="research_quiver_alt_data_confirmation",
+        description=_ranking_description(
+            intent="Rank issuers where independent Quiver contract, insider, sponsorship, patent, and attention signals confirm one another.",
+            thesis="Alternative-data confirmation is more credible when procurement, insider accumulation, institutions, and innovation all point the same way.",
+            use_only_for="Research watchlists and validation studies using existing Quiver Gold data.",
+            monitor="Quiver feed lag, issuer mapping quality, sparse coverage, WSB crowding, and factor overlap.",
+            caveat="Quiver fields are lagged and proxy-derived; this is not a live trading approval or recommendation.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "contract_momentum",
+                    0.35,
+                    [
+                        _ranking_factor("quiver_contract_award_count_90d", "quiver_government_contracts_daily", "award_count_90d", weight=0.35, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_award_amount_90d", "quiver_government_contracts_daily", "award_amount_90d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_large_award_flag_90d", "quiver_government_contracts_daily", "large_award_flag_90d", weight=0.20, transforms=_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "insider_accumulation",
+                    0.25,
+                    [
+                        _ranking_factor("quiver_insider_buy_count_30d", "quiver_insider_trading_daily", "buy_count_30d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_notional_proxy_90d", "quiver_insider_trading_daily", "notional_proxy_90d", weight=0.55, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "institutional_sponsorship",
+                    0.20,
+                    [
+                        _ranking_factor("quiver_institutional_breadth_90d", "quiver_institutional_holding_changes_daily", "breadth_90d", weight=0.35, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_institutional_net_change_pct_90d", "quiver_institutional_holding_changes_daily", "net_change_pct_90d", weight=0.40, transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_institutional_held_normalized_90d", "quiver_institutional_holding_changes_daily", "held_normalized_90d", weight=0.25, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "patent_persistence",
+                    0.10,
+                    [
+                        _ranking_factor("quiver_patent_count_90d", "quiver_patents_daily", "patent_count_90d", weight=0.65, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_patent_active_days_90d", "quiver_patents_daily", "active_days_90d", weight=0.35, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "wsb_attention",
+                    0.05,
+                    [
+                        _ranking_factor("quiver_wsb_mentions_30d", "quiver_wall_street_bets_daily", "mentions_30d", weight=0.6, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_wsb_active_days_30d", "quiver_wall_street_bets_daily", "active_days_30d", weight=0.4, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "controversy_penalty",
+                    0.05,
+                    [
+                        _ranking_factor("quiver_political_sale_count_30d", "quiver_political_trading_daily", "sale_count_30d", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_insider_sell_count_30d", "quiver_insider_trading_daily", "sell_count_30d", weight=0.55, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
+            universe_config_name="u22_quiver_alt_data_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_quiver_contract_quality",
+        description=_ranking_description(
+            intent="Rank government-contract tailwinds with financial sanity and liquidity constraints.",
+            thesis="Contract awards matter more when the issuer has usable liquidity and balance-sheet support.",
+            use_only_for="Government contract research and procurement event watchlists.",
+            monitor="award latency, one-off large awards, low-quality issuers, and liquidity stress.",
+            caveat="Contract award amount is not revenue recognition and may be delayed or proxy-derived.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "contract_tailwind",
+                    0.45,
+                    [
+                        _ranking_factor("quiver_contract_award_count_30d", "quiver_government_contracts_daily", "award_count_30d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_award_count_90d", "quiver_government_contracts_daily", "award_count_90d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_award_amount_90d", "quiver_government_contracts_daily", "award_amount_90d", weight=0.35, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_large_award_flag_90d", "quiver_government_contracts_daily", "large_award_flag_90d", weight=0.15, transforms=_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "contract_controversy_penalty",
+                    0.15,
+                    [
+                        _ranking_factor("quiver_political_sale_count_90d", "quiver_political_trading_daily", "sale_count_90d", weight=0.55, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_wsb_mentions_90d", "quiver_wall_street_bets_daily", "mentions_90d", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "financial_sanity",
+                    0.25,
+                    [
+                        _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.30, transforms=_percentile_rank()),
+                        _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("free_cash_flow", "finance_data", "free_cash_flow", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.20, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "liquidity",
+                    0.15,
+                    [
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.65, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
+            universe_config_name="u23_quiver_high_liquidity_event_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_quiver_insider_accumulation",
+        description=_ranking_description(
+            intent="Rank insider accumulation with quality, balance-sheet, trend, and liquidity support.",
+            thesis="Insider buying is cleaner when selling pressure is muted and the issuer is financially usable.",
+            use_only_for="Research watchlists after insider reporting lag and issuer mapping checks.",
+            monitor="filing lag, cluster buys, sell pressure, liquidity capacity, and post-event drift.",
+            caveat="Insider notional is a proxy and should not be treated as verified economic exposure.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "insider_buys_notional",
+                    0.45,
+                    [
+                        _ranking_factor("quiver_insider_buy_count_30d", "quiver_insider_trading_daily", "buy_count_30d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_buy_count_90d", "quiver_insider_trading_daily", "buy_count_90d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_notional_proxy_30d", "quiver_insider_trading_daily", "notional_proxy_30d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_notional_proxy_90d", "quiver_insider_trading_daily", "notional_proxy_90d", weight=0.25, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "insider_sell_penalty",
+                    0.10,
+                    [
+                        _ranking_factor("quiver_insider_sell_count_30d", "quiver_insider_trading_daily", "sell_count_30d", weight=0.55, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_insider_sell_count_90d", "quiver_insider_trading_daily", "sell_count_90d", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "quality_balance",
+                    0.20,
+                    [
+                        _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.35, transforms=_percentile_rank()),
+                        _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.35, transforms=_winsorized_zscore()),
+                        _ranking_factor("debt_to_equity", "finance_data", "debt_to_equity", weight=0.30, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "trend_liquidity",
+                    0.25,
+                    [
+                        _ranking_factor("return_20d", "market_data", "return_20d", weight=0.30, transforms=_winsorized_zscore()),
+                        _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.30, transforms=_winsorized_zscore()),
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.40, transforms=_log_percentile_rank()),
+                    ],
+                ),
+            ],
+            universe_config_name="u22_quiver_alt_data_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_quiver_political_contract_convergence",
+        description=_ranking_description(
+            intent="Rank names where political trading accumulation and government contracts converge.",
+            thesis="Political accumulation is more defensible when contract activity independently confirms the same issuer.",
+            use_only_for="Specialist research queues after political-reporting lag and data-source mapping review.",
+            monitor="late filings, political activity gaps, contract feed lag, WSB crowding, and committee/breadth proxies.",
+            caveat="Political trades and contract awards are lagged public disclosures and can be proxy-derived.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "political_accumulation",
+                    0.25,
+                    [
+                        _ranking_factor("quiver_political_purchase_count_30d", "quiver_political_trading_daily", "purchase_count_30d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_political_purchase_count_90d", "quiver_political_trading_daily", "purchase_count_90d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_political_net_amount_proxy_30d", "quiver_political_trading_daily", "net_amount_proxy_30d", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_political_net_amount_proxy_90d", "quiver_political_trading_daily", "net_amount_proxy_90d", weight=0.25, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "contract_confirmation",
+                    0.35,
+                    [
+                        _ranking_factor("quiver_contract_award_count_90d", "quiver_government_contracts_daily", "award_count_90d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_award_amount_90d", "quiver_government_contracts_daily", "award_amount_90d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_contract_large_award_flag_90d", "quiver_government_contracts_daily", "large_award_flag_90d", weight=0.25, transforms=_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "breadth_committee_context",
+                    0.15,
+                    [
+                        _ranking_factor("quiver_political_senate_count_90d", "quiver_political_trading_daily", "senate_count_90d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_political_house_count_90d", "quiver_political_trading_daily", "house_count_90d", weight=0.25, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_congress_holding_count_90d", "quiver_congress_holdings_daily", "holding_count_90d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_congress_holding_active_days_90d", "quiver_congress_holdings_daily", "active_days_90d", weight=0.20, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "delay_controversy_penalty",
+                    0.15,
+                    [
+                        _ranking_factor("quiver_political_sale_count_30d", "quiver_political_trading_daily", "sale_count_30d", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_political_sale_count_90d", "quiver_political_trading_daily", "sale_count_90d", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_wsb_mentions_30d", "quiver_wall_street_bets_daily", "mentions_30d", weight=0.20, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "liquidity",
+                    0.10,
+                    [
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.65, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
+            universe_config_name="u23_quiver_high_liquidity_event_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_quiver_quiet_sponsorship",
+        description=_ranking_description(
+            intent="Rank institutional and insider sponsorship while preferring low retail-message-board attention.",
+            thesis="Quiet sponsorship can surface names accumulating support before WSB attention creates crowding risk.",
+            use_only_for="Research watchlists and low-hype sponsorship diagnostics.",
+            monitor="WSB mention spikes, holdings-report lag, institutional churn, and liquidity drift.",
+            caveat="Institutional holdings are lagged and low WSB attention can also indicate lack of interest.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "institutional_accumulation",
+                    0.35,
+                    [
+                        _ranking_factor("quiver_institutional_breadth_90d", "quiver_institutional_holding_changes_daily", "breadth_90d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_institutional_net_change_pct_90d", "quiver_institutional_holding_changes_daily", "net_change_pct_90d", weight=0.45, transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_institutional_held_normalized_90d", "quiver_institutional_holding_changes_daily", "held_normalized_90d", weight=0.25, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "insider_confirmation",
+                    0.20,
+                    [
+                        _ranking_factor("quiver_insider_buy_count_90d", "quiver_insider_trading_daily", "buy_count_90d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_notional_proxy_90d", "quiver_insider_trading_daily", "notional_proxy_90d", weight=0.55, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "low_wsb_attention",
+                    0.20,
+                    [
+                        _ranking_factor("quiver_wsb_mentions_30d", "quiver_wall_street_bets_daily", "mentions_30d", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_wsb_mentions_90d", "quiver_wall_street_bets_daily", "mentions_90d", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_wsb_active_days_90d", "quiver_wall_street_bets_daily", "active_days_90d", weight=0.20, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "quality_liquidity",
+                    0.25,
+                    [
+                        _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.25, transforms=_percentile_rank()),
+                        _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.20, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
+            universe_config_name="u22_quiver_alt_data_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="diagnostic_quiver_crowding_risk",
+        description=_ranking_description(
+            intent="Rank alternative-data crowding and liquidity fragility as a diagnostic risk surface.",
+            thesis="High WSB attention, political headlines, insider event intensity, liquidity stress, and volatility can identify crowded names.",
+            use_only_for="Risk diagnostics, quarantine review, and research triage.",
+            monitor="WSB spikes, headline concentration, liquidity stress, gap risk, and false positives in mega-cap names.",
+            caveat="This is a crowding-risk rank, not a long candidate rank.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "wsb_attention",
+                    0.35,
+                    [
+                        _ranking_factor("quiver_wsb_mentions_30d", "quiver_wall_street_bets_daily", "mentions_30d", weight=0.40, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_wsb_mentions_90d", "quiver_wall_street_bets_daily", "mentions_90d", weight=0.35, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_wsb_active_days_30d", "quiver_wall_street_bets_daily", "active_days_30d", weight=0.25, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "political_headline_activity",
+                    0.20,
+                    [
+                        _ranking_factor("quiver_political_purchase_count_30d", "quiver_political_trading_daily", "purchase_count_30d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_political_sale_count_30d", "quiver_political_trading_daily", "sale_count_30d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_political_senate_count_30d", "quiver_political_trading_daily", "senate_count_30d", weight=0.20, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_political_house_count_30d", "quiver_political_trading_daily", "house_count_30d", weight=0.20, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "insider_event_intensity",
+                    0.15,
+                    [
+                        _ranking_factor("quiver_insider_buy_count_30d", "quiver_insider_trading_daily", "buy_count_30d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_sell_count_30d", "quiver_insider_trading_daily", "sell_count_30d", weight=0.35, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_notional_proxy_30d", "quiver_insider_trading_daily", "notional_proxy_30d", weight=0.20, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "liquidity_fragility",
+                    0.20,
+                    [
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.45, transforms=_winsorized_zscore()),
+                        _ranking_factor("amihud_z_252d", "market_data", "amihud_z_252d", weight=0.35, transforms=_winsorized_zscore()),
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.20, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "volatility_gap_risk",
+                    0.10,
+                    [
+                        _ranking_factor("vol_20d", "market_data", "vol_20d", weight=0.55, transforms=_winsorized_zscore()),
+                        _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.45, transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
+            universe_config_name="u23_quiver_high_liquidity_event_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_quiver_innovation_sponsorship",
+        description=_ranking_description(
+            intent="Rank patent activity that is confirmed by institutional sponsorship, insider buying, quality, and trend.",
+            thesis="Innovation signals are cleaner when ownership and operating quality support the patent activity.",
+            use_only_for="Research watchlists and innovation-sponsorship validation.",
+            monitor="patent feed lag, patent clustering, institutional delay, insider confirmation, and liquidity stress.",
+            caveat="Patent counts are activity proxies and do not measure patent quality or monetization.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "patent_activity",
+                    0.30,
+                    [
+                        _ranking_factor("quiver_patent_count_30d", "quiver_patents_daily", "patent_count_30d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_patent_count_90d", "quiver_patents_daily", "patent_count_90d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_patent_active_days_90d", "quiver_patents_daily", "active_days_90d", weight=0.25, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "institutional_sponsorship",
+                    0.25,
+                    [
+                        _ranking_factor("quiver_institutional_breadth_90d", "quiver_institutional_holding_changes_daily", "breadth_90d", weight=0.30, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_institutional_net_change_pct_90d", "quiver_institutional_holding_changes_daily", "net_change_pct_90d", weight=0.45, transforms=_winsorized_zscore()),
+                        _ranking_factor("quiver_institutional_held_normalized_90d", "quiver_institutional_holding_changes_daily", "held_normalized_90d", weight=0.25, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "insider_confirmation",
+                    0.15,
+                    [
+                        _ranking_factor("quiver_insider_buy_count_90d", "quiver_insider_trading_daily", "buy_count_90d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("quiver_insider_notional_proxy_90d", "quiver_insider_trading_daily", "notional_proxy_90d", weight=0.55, transforms=_log_percentile_rank()),
+                    ],
+                ),
+                _ranking_group(
+                    "quality_trend",
+                    0.20,
+                    [
+                        _ranking_factor("piotroski_f_score", "finance_data", "piotroski_f_score", weight=0.25, transforms=_percentile_rank()),
+                        _ranking_factor("return_on_assets", "finance_data", "return_on_assets", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("return_60d", "market_data", "return_60d", weight=0.25, transforms=_winsorized_zscore()),
+                        _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.25, transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "liquidity",
+                    0.10,
+                    [
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.70, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.30, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
+            universe_config_name="u22_quiver_alt_data_research",
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
         name="research_cross_domain_earnings_drift_macro_clearance",
         description=_ranking_description(
             intent="Rank post-earnings drift candidates for use only when macro and event gates are clear.",
@@ -2644,14 +3201,149 @@ STRATEGY_PRESETS: tuple[PresetConfiguration, ...] = (
             "exits": [],
         },
     ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_quiver_alt_data_confirmation_strategy",
+        description="Research-only monthly Quiver alternative-data confirmation strategy preset.",
+        config=_configured_strategy(
+            universe="u22_quiver_alt_data_research",
+            ranking="research_quiver_alt_data_confirmation",
+            rebalance_policy="rp10_monthly_research_agile",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="monthly",
+            top_n=25,
+            lookback_window=90,
+            holding_period=21,
+        ),
+        intended_use="research",
+        thesis="Observe whether independent Quiver alternative-data signals confirm stronger ranked watchlists.",
+        what_to_monitor=("rank decay", "coverage", "Quiver lag", "WSB crowding", "turnover"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_quiver_contract_quality_strategy",
+        description="Research-only weekly Quiver contract-quality event strategy preset.",
+        config=_configured_strategy(
+            universe="u23_quiver_high_liquidity_event_research",
+            ranking="research_quiver_contract_quality",
+            rebalance_policy="rp22_weekly_core_rotation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_60",
+            rebalance="weekly",
+            top_n=30,
+            lookback_window=90,
+            holding_period=10,
+        ),
+        intended_use="research",
+        thesis="Validate whether Quiver contract award momentum remains useful after quality and liquidity sanity checks.",
+        what_to_monitor=("award lag", "large-award one-offs", "quality failures", "rank decay"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_quiver_insider_accumulation_strategy",
+        description="Research-only monthly Quiver insider-accumulation strategy preset.",
+        config=_configured_strategy(
+            universe="u22_quiver_alt_data_research",
+            ranking="research_quiver_insider_accumulation",
+            rebalance_policy="rp10_monthly_research_agile",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="monthly",
+            top_n=25,
+            lookback_window=90,
+            holding_period=21,
+        ),
+        intended_use="research",
+        thesis="Observe whether lagged insider-buy clusters add useful signal after sell-pressure and quality controls.",
+        what_to_monitor=("filing lag", "sell clusters", "liquidity buckets", "rank turnover"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_quiver_political_contract_convergence_strategy",
+        description="Research-only weekly Quiver political-contract convergence strategy preset.",
+        config=_configured_strategy(
+            universe="u23_quiver_high_liquidity_event_research",
+            ranking="research_quiver_political_contract_convergence",
+            rebalance_policy="rp22_weekly_core_rotation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_60",
+            rebalance="weekly",
+            top_n=30,
+            lookback_window=90,
+            holding_period=10,
+        ),
+        intended_use="research",
+        thesis="Validate whether political accumulation plus contract confirmation improves research watchlist quality.",
+        what_to_monitor=("political coverage gaps", "contract lag", "WSB spikes", "rank decay"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_quiver_quiet_sponsorship_strategy",
+        description="Research-only quarterly Quiver quiet-sponsorship strategy preset.",
+        config=_configured_strategy(
+            universe="u22_quiver_alt_data_research",
+            ranking="research_quiver_quiet_sponsorship",
+            rebalance_policy="rp19_quarterly_model_validation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="quarterly",
+            top_n=20,
+            lookback_window=126,
+            holding_period=63,
+        ),
+        intended_use="research",
+        thesis="Observe whether institutional and insider sponsorship before retail attention is useful in slower validation windows.",
+        what_to_monitor=("holdings lag", "WSB attention spikes", "sponsorship churn", "liquidity"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="diagnostic_quiver_crowding_risk_strategy",
+        description="Diagnostic weekly Quiver crowding-risk rank strategy preset.",
+        config=_configured_strategy(
+            universe="u23_quiver_high_liquidity_event_research",
+            ranking="diagnostic_quiver_crowding_risk",
+            rebalance_policy="rp22_weekly_core_rotation",
+            risk_policy="data_quality_quarantine",
+            exit_policy="exit_research_rebalance_only",
+            rebalance="weekly",
+            intrabar_conflict_policy="stop_first",
+            top_n=50,
+            lookback_window=30,
+            holding_period=5,
+        ),
+        intended_use="validation",
+        thesis="Surface crowded or fragile names as a diagnostic risk rank without adding trading intent.",
+        what_to_monitor=("WSB spikes", "liquidity stress", "gap risk", "data-quality quarantine"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_quiver_innovation_sponsorship_strategy",
+        description="Research-only quarterly Quiver innovation-sponsorship strategy preset.",
+        config=_configured_strategy(
+            universe="u22_quiver_alt_data_research",
+            ranking="research_quiver_innovation_sponsorship",
+            rebalance_policy="rp19_quarterly_model_validation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="quarterly",
+            top_n=25,
+            lookback_window=126,
+            holding_period=63,
+        ),
+        intended_use="research",
+        thesis="Validate patent activity only when institutional sponsorship, insider support, and quality/trend agree.",
+        what_to_monitor=("patent lag", "sponsorship confirmation", "innovation theme crowding", "liquidity"),
+    ),
 )
 
 PRESETS_BY_FAMILY: dict[str, tuple[PresetConfiguration, ...]] = {
     "universe": UNIVERSE_PRESETS,
     "rankingSchema": RANKING_SCHEMA_PRESETS,
-    "strategy": STRATEGY_PRESETS,
     "rebalancePolicy": REBALANCE_POLICY_PRESETS,
     "riskPolicy": RISK_POLICY_PRESETS,
+    "exitRuleSet": EXIT_RULE_SET_PRESETS,
+    "strategy": STRATEGY_PRESETS,
 }
 
 
