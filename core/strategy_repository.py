@@ -5,7 +5,6 @@ import logging
 from typing import Any, Optional, Dict
 
 from asset_allocation_runtime_common.foundation.postgres import connect
-from core.ranking_engine.compat import normalize_ranking_schema_config_payload
 from core.ranking_engine.naming import slugify_strategy_output_table
 
 logger = logging.getLogger(__name__)
@@ -307,7 +306,6 @@ class StrategyRepository:
                         normalized_config.get("rankingSchemaVersion")
                     )
                     universe_version = universe_ref_version or _optional_int(normalized_config.get("universeConfigVersion"))
-                    ranking_config: dict[str, Any] = {}
 
                     if ranking_schema_name:
                         ranking_revision = _resolve_revision(
@@ -325,9 +323,6 @@ class StrategyRepository:
                             name=ranking_schema_name,
                             version=ranking_schema_version,
                         )
-                        ranking_config = normalize_ranking_schema_config_payload(ranking_revision.get("config"))
-                        if universe_name is None:
-                            universe_name = str(ranking_config.get("universeConfigName") or "").strip() or None
 
                     if universe_name:
                         universe_revision = _resolve_revision(

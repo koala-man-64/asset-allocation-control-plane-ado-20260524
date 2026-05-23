@@ -412,17 +412,12 @@ def _ranking_group(
 
 
 def _ranking_schema(
-    groups: list[dict[str, Any]] | str,
-    legacy_groups: list[dict[str, Any]] | None = None,
-    *,
-    universe_config_name: str = "u01_us_liquid_core",
+    groups: list[dict[str, Any]],
     overall_transforms: list[dict[str, Any]] | None = None,
+    *,
+    universe_config_name: str | None = None,
 ) -> dict[str, Any]:
-    if isinstance(groups, str):
-        universe_config_name = groups
-        groups = list(legacy_groups or [])
     return {
-        "universeConfigName": universe_config_name,
         "groups": groups,
         "overallTransforms": list(overall_transforms or _percentile_rank()),
     }
@@ -1882,7 +1877,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
             caveat="This is a daily after-close approximation of a discretionary setup. Intraday pivot fidelity requires a separate execution engine.",
         ),
         config=_ranking_schema(
-            "u21_runner_pre_breakout_candidates",
             [
                 _ranking_group(
                     "setup_proximity",

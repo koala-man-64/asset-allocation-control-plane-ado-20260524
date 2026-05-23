@@ -27,6 +27,8 @@ from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_engine.service import compute_schema_rankings_for_screener
 from core.ranking_repository import RankingRepository
 from core.regime_repository import RegimeRepository
+from core.strategy_engine import universe as universe_service
+from core.universe_repository import UniverseRepository
 
 from ..data_service import DataService
 from api.service.validation_service import ValidationService
@@ -716,6 +718,8 @@ def _build_filter_echo(
     direction: str,
     ranking_schema_name: Optional[str],
     ranking_schema_version: Optional[int],
+    universe_name: Optional[str],
+    universe_version: Optional[int],
     sectors: Sequence[str],
     industries: Sequence[str],
     countries: Sequence[str],
@@ -737,6 +741,10 @@ def _build_filter_echo(
         filters["ranking_schema_name"] = ranking_schema_name
     if ranking_schema_version is not None:
         filters["ranking_schema_version"] = int(ranking_schema_version)
+    if universe_name:
+        filters["universe_name"] = universe_name
+    if universe_version is not None:
+        filters["universe_version"] = int(universe_version)
     if sectors:
         filters["sectors"] = list(sectors)
     if industries:
@@ -809,6 +817,8 @@ def get_stock_screener(
     direction: str = Query(default="desc", description="Sort direction: asc|desc"),
     ranking_schema_name: Optional[str] = Query(default=None, description="Ranking schema name to apply before screener filters."),
     ranking_schema_version: Optional[int] = Query(default=None, ge=1, description="Optional ranking schema revision."),
+    universe_name: Optional[str] = Query(default=None, description="Universe config name to apply when ranking mode is enabled."),
+    universe_version: Optional[int] = Query(default=None, ge=1, description="Universe config revision to apply when ranking mode is enabled."),
     sectors: Optional[str] = Query(default=None, description="Comma-separated sector filters."),
     industries: Optional[str] = Query(default=None, description="Comma-separated industry filters."),
     countries: Optional[str] = Query(default=None, description="Comma-separated country filters."),
@@ -880,8 +890,16 @@ def get_stock_screener(
     _validate_numeric_bounds(numeric_filters)
 
     selected_ranking_schema_name = _strip_or_none(ranking_schema_name)
+    selected_universe_name = _strip_or_none(universe_name)
     if ranking_schema_version is not None and not selected_ranking_schema_name:
         raise HTTPException(status_code=400, detail="ranking_schema_version requires ranking_schema_name.")
+    if universe_version is not None and not selected_universe_name:
+        raise HTTPException(status_code=400, detail="universe_version requires universe_name.")
+    if selected_ranking_schema_name and (not selected_universe_name or universe_version is None):
+        raise HTTPException(
+            status_code=400,
+            detail="ranking_schema_name requires universe_name and universe_version.",
+        )
 
     sector_filters = _parse_csv_filter(sectors)
     industry_filters = _parse_csv_filter(industries)
@@ -938,6 +956,7 @@ def get_stock_screener(
     ranking_component_columns: list[tuple[str, str]] = []
     if selected_ranking_schema_name:
         repo = RankingRepository(dsn)
+        universe_repo = UniverseRepository(dsn)
         schema_record = (
             repo.get_ranking_schema_revision(selected_ranking_schema_name, version=ranking_schema_version)
             if ranking_schema_version is not None
@@ -946,11 +965,19 @@ def get_stock_screener(
         if not schema_record:
             version_detail = f" version {ranking_schema_version}" if ranking_schema_version is not None else ""
             raise HTTPException(status_code=404, detail=f"Ranking schema '{selected_ranking_schema_name}'{version_detail} not found.")
+        universe_record = universe_repo.get_universe_config_revision(selected_universe_name, universe_version)
+        if not universe_record:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Universe config '{selected_universe_name}' version {universe_version} not found.",
+            )
         try:
             ranking_schema = RankingSchemaConfig.model_validate(_ranking_schema_config_payload(schema_record.get("config") or {}))
+            ranking_universe = universe_service._normalize_universe_definition(universe_record.get("config") or {})
             ranked = compute_schema_rankings_for_screener(
                 dsn,
                 ranking_schema=ranking_schema,
+                universe=ranking_universe,
                 as_of_date=resolved_date,
             )
         except ValueError as exc:
@@ -1017,6 +1044,8 @@ def get_stock_screener(
         direction=normalized_direction,
         ranking_schema_name=selected_ranking_schema_name,
         ranking_schema_version=ranking_schema_version,
+        universe_name=selected_universe_name,
+        universe_version=universe_version,
         sectors=sector_filters,
         industries=industry_filters,
         countries=country_filters,

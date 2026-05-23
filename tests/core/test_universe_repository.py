@@ -171,11 +171,10 @@ def test_get_universe_config_reads_detail(monkeypatch) -> None:
     }
 
 
-def test_get_universe_config_references_reads_strategy_and_ranking_links(monkeypatch) -> None:
+def test_get_universe_config_references_reads_strategy_links_only(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchall_results=[
             [("mom-spy-res",), ("swing-quality",)],
-            [("quality-rank",)],
         ]
     )
     monkeypatch.setattr("core.universe_repository.connect", lambda _dsn: _FakeConnection(cursor))
@@ -185,5 +184,5 @@ def test_get_universe_config_references_reads_strategy_and_ranking_links(monkeyp
 
     assert result == {
         "strategies": ["mom-spy-res", "swing-quality"],
-        "rankingSchemas": ["quality-rank"],
+        "rankingSchemas": [],
     }

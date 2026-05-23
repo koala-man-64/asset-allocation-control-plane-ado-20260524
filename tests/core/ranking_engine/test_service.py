@@ -92,7 +92,7 @@ def test_evaluate_universe_mask_handles_nested_groups() -> None:
     assert mask.tolist() == [False, False, True]
 
 
-def test_compute_rankings_dataframe_intersects_strategy_and_ranking_universes(monkeypatch) -> None:
+def test_compute_rankings_dataframe_filters_by_strategy_universe_only(monkeypatch) -> None:
     strategy_universe = universe_service._normalize_universe_definition(
         {
             "source": "postgres_gold",
@@ -110,29 +110,11 @@ def test_compute_rankings_dataframe_intersects_strategy_and_ranking_universes(mo
             },
         }
     )
-    ranking_universe = universe_service._normalize_universe_definition(
-        {
-            "source": "postgres_gold",
-            "root": {
-                "kind": "group",
-                "operator": "and",
-                "clauses": [
-                    {
-                        "kind": "condition",
-                        "field": "quality.piotroski_f_score",
-                        "operator": "gte",
-                        "value": 7,
-                    }
-                ],
-            },
-        }
-    )
     monkeypatch.setattr(
         "core.ranking_engine.service.universe_service._load_gold_table_specs",
         lambda _dsn: {},
     )
     monkeypatch.setattr("core.ranking_engine.service._resolve_strategy_universe", lambda _dsn, _config: strategy_universe)
-    monkeypatch.setattr("core.ranking_engine.service._resolve_ranking_universe", lambda _dsn, _schema: ranking_universe)
     monkeypatch.setattr(
         "core.ranking_engine.service._load_table_frames",
         lambda _dsn, **kwargs: {
@@ -171,7 +153,6 @@ def test_compute_rankings_dataframe_intersects_strategy_and_ranking_universes(mo
         ),
         ranking_schema=RankingSchemaConfig.model_validate(
             {
-                "universeConfigName": "quality-universe",
                 "groups": [
                     {
                         "name": "quality",
@@ -203,7 +184,13 @@ def test_compute_rankings_dataframe_intersects_strategy_and_ranking_universes(mo
             "symbol": "AAPL",
             "score": 0.3,
             "rank": 1,
-        }
+        },
+        {
+            "date": date(2026, 3, 7),
+            "symbol": "MSFT",
+            "score": 0.2,
+            "rank": 2,
+        },
     ]
 
 
@@ -421,7 +408,7 @@ def test_compute_schema_rankings_for_screener_handles_default_universe_key_colum
             ),
         },
     )
-    ranking_universe = universe_service._normalize_universe_definition(
+    universe = universe_service._normalize_universe_definition(
         {
             "source": "postgres_gold",
             "root": {
@@ -436,7 +423,6 @@ def test_compute_schema_rankings_for_screener_handles_default_universe_key_colum
     )
     ranking_schema = RankingSchemaConfig.model_validate(
         {
-            "universeConfigName": "diagnostic-consensus-confidence",
             "groups": [
                 {
                     "name": "liquidity",
@@ -464,11 +450,11 @@ def test_compute_schema_rankings_for_screener_handles_default_universe_key_colum
         "core.ranking_engine.service.universe_service._load_gold_table_specs",
         lambda _dsn: {"market_data": table_spec},
     )
-    monkeypatch.setattr("core.ranking_engine.service._resolve_ranking_universe", lambda _dsn, _schema: ranking_universe)
 
     ranked = compute_schema_rankings_for_screener(
         "postgresql://test:test@localhost:5432/asset_allocation",
         ranking_schema=ranking_schema,
+        universe=universe,
         as_of_date=date(2026, 3, 7),
     )
 

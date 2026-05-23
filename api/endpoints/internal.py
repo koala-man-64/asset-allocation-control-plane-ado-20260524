@@ -66,6 +66,7 @@ from core.results_freshness import (
     claim_next_ranking_refresh,
     complete_ranking_refresh,
     fail_ranking_refresh,
+    guard_ranking_refresh,
     record_strategy_publication_reconcile_signal,
     reconcile_results_freshness,
 )
@@ -101,6 +102,11 @@ class RankingRefreshCompleteRequest(BaseModel):
 
 
 class RankingRefreshFailRequest(BaseModel):
+    claimToken: str
+    error: str
+
+
+class RankingRefreshGuardRequest(BaseModel):
     claimToken: str
     error: str
 
@@ -296,6 +302,24 @@ async def fail_ranking_refresh_work(
     validate_auth(request)
     try:
         return fail_ranking_refresh(
+            _require_postgres_dsn(request),
+            strategy_name=strategy_name,
+            claim_token=payload.claimToken,
+            error=payload.error,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/rankings/refresh/{strategy_name}/guard")
+async def guard_ranking_refresh_work(
+    strategy_name: str,
+    payload: RankingRefreshGuardRequest,
+    request: Request,
+) -> dict[str, Any]:
+    validate_auth(request)
+    try:
+        return guard_ranking_refresh(
             _require_postgres_dsn(request),
             strategy_name=strategy_name,
             claim_token=payload.claimToken,

@@ -167,7 +167,6 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
     )
 
     ranking_config = {
-        "universeConfigName": "core-us-equities",
         "groups": [
             {
                 "name": "Momentum",
@@ -219,9 +218,38 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
                 return {"name": name, "version": 2, "description": "", "config": ranking_config}
             return None
 
-    def fake_compute_rankings(_dsn: str, *, ranking_schema: Any, as_of_date: Any) -> pd.DataFrame:
+    class FakeUniverseRepository:
+        def __init__(self, _dsn: str) -> None:
+            pass
+
+        def get_universe_config_revision(self, name: str, version: int | None = None) -> Optional[dict[str, Any]]:
+            if name == "core-us-equities" and version == 3:
+                return {
+                    "name": name,
+                    "version": 3,
+                    "description": "",
+                    "config": {
+                        "source": "postgres_gold",
+                        "root": {
+                            "kind": "group",
+                            "operator": "and",
+                            "clauses": [
+                                {
+                                    "kind": "condition",
+                                    "field": "market.close",
+                                    "operator": "gt",
+                                    "value": 0,
+                                }
+                            ],
+                        },
+                    },
+                }
+            return None
+
+    def fake_compute_rankings(_dsn: str, *, ranking_schema: Any, universe: Any, as_of_date: Any) -> pd.DataFrame:
         assert as_of_date.isoformat() == "2025-01-02"
         assert [group.name for group in ranking_schema.groups] == ["Momentum", "Liquidity"]
+        assert universe.root.clauses[0].field == "market.close"
         return pd.DataFrame(
             [
                 {"symbol": "MSFT", "rank": 1, "score": 0.91, "ranking_component__0": 0.88, "ranking_component__1": 0.94},
@@ -233,6 +261,7 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
     monkeypatch.setattr("api.endpoints.data._query_symbols", lambda _conn, *, q=None: symbols_df.copy())
     monkeypatch.setattr("api.endpoints.data._query_postgres_market_snapshot", lambda _conn, _date: market_df.copy())
     monkeypatch.setattr("api.endpoints.data.RankingRepository", FakeRankingRepository)
+    monkeypatch.setattr("api.endpoints.data.UniverseRepository", FakeUniverseRepository)
     monkeypatch.setattr("api.endpoints.data.compute_schema_rankings_for_screener", fake_compute_rankings)
 
     app = create_app()
@@ -243,6 +272,8 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
                 "as_of": "2025-01-02",
                 "ranking_schema_name": "quality_momentum",
                 "ranking_schema_version": 2,
+                "universe_name": "core-us-equities",
+                "universe_version": 3,
                 "sort": "ranking_score",
                 "direction": "desc",
                 "limit": 10,
@@ -268,6 +299,8 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
     assert all(row["symbol"] != "ZZZZ" for row in payload["rows"])
     assert payload["filters"]["ranking_schema_name"] == "quality_momentum"
     assert payload["filters"]["ranking_schema_version"] == 2
+    assert payload["filters"]["universe_name"] == "core-us-equities"
+    assert payload["filters"]["universe_version"] == 3
     assert payload["filters"]["sort"] == "ranking_score"
 
 
@@ -292,16 +325,30 @@ async def test_screener_endpoint_rejects_missing_ranking_schema(monkeypatch: pyt
         def get_ranking_schema(self, name: str) -> None:
             return None
 
+    class EmptyUniverseRepository:
+        def __init__(self, _dsn: str) -> None:
+            pass
+
+        def get_universe_config_revision(self, name: str, version: int | None = None) -> Optional[dict[str, Any]]:
+            return {"name": name, "version": version or 1, "config": {"source": "postgres_gold", "root": {"kind": "group", "operator": "and", "clauses": []}}}
+
     monkeypatch.setattr("api.endpoints.data.connect", lambda _dsn: _FakeConn())
     monkeypatch.setattr("api.endpoints.data._query_symbols", lambda _conn, *, q=None: symbols_df.copy())
     monkeypatch.setattr("api.endpoints.data._query_postgres_market_snapshot", lambda _conn, _date: market_df.copy())
     monkeypatch.setattr("api.endpoints.data.RankingRepository", EmptyRankingRepository)
+    monkeypatch.setattr("api.endpoints.data.UniverseRepository", EmptyUniverseRepository)
 
     app = create_app()
     async with get_test_client(app) as client:
         resp = await client.get(
             "/api/data/screener",
-            params={"as_of": "2025-01-02", "ranking_schema_name": "missing", "ranking_schema_version": 7},
+            params={
+                "as_of": "2025-01-02",
+                "ranking_schema_name": "missing",
+                "ranking_schema_version": 7,
+                "universe_name": "core-us-equities",
+                "universe_version": 3,
+            },
         )
 
     assert resp.status_code == 404

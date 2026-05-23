@@ -237,17 +237,7 @@ class UniverseRepository:
                     (name,),
                 )
                 strategies = [str(row[0]) for row in cur.fetchall()]
-                cur.execute(
-                    """
-                    SELECT name
-                    FROM core.ranking_schemas
-                    WHERE COALESCE(NULLIF(BTRIM(config ->> 'universeConfigName'), ''), '') = %s
-                    ORDER BY name
-                    """,
-                    (name,),
-                )
-                ranking_schemas = [str(row[0]) for row in cur.fetchall()]
-        return {"strategies": strategies, "rankingSchemas": ranking_schemas}
+        return {"strategies": strategies, "rankingSchemas": []}
 
     def delete_universe_config(self, name: str) -> bool:
         if not self.dsn:

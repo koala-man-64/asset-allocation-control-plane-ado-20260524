@@ -36,7 +36,7 @@ def _ranking_catalog() -> dict:
     }
 
 
-def _generated_ranking_response(*, universe: str = "us-large-liquid", column: str = "return_126d") -> str:
+def _generated_ranking_response(*, column: str = "return_126d") -> str:
     return json.dumps(
         {
             "draft": {
@@ -50,7 +50,6 @@ def _generated_ranking_response(*, universe: str = "us-large-liquid", column: st
                     "whatToMonitor": ["Factor coverage"],
                 },
                 "config": {
-                    "universeConfigName": universe,
                     "groups": [
                         {
                             "name": "momentum",
@@ -91,7 +90,6 @@ def _generated_ranking_response(*, universe: str = "us-large-liquid", column: st
 
 def _valid_ranking_config() -> dict:
     return {
-        "universeConfigName": "us-large-liquid",
         "groups": [
             {
                 "name": "quality",
@@ -342,7 +340,7 @@ async def test_generate_ranking_draft_returns_valid_unsaved_draft(monkeypatch: p
     body = response.json()
     assert body["draft"]["identity"]["status"] == "draft"
     assert body["draft"]["identity"]["version"] == 1
-    assert body["draft"]["config"]["universeConfigName"] == "us-large-liquid"
+    assert "universeConfigName" not in body["draft"]["config"]
     assert body["fieldsUsed"][0]["column"] == "return_126d"
     assert body["unmappedSignals"] == ["quality"]
     assert body["preview"]["rows"][0]["symbol"] == "AAPL"
@@ -416,17 +414,17 @@ async def test_generate_ranking_draft_rejects_invalid_model_json(monkeypatch: py
 
 
 @pytest.mark.asyncio
-async def test_generate_ranking_draft_rejects_unknown_universe_from_model(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_generate_ranking_draft_rejects_unknown_universe_hint(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_ai_auth(monkeypatch)
     _patch_generation_dependencies(monkeypatch)
     app = create_app()
     _install_ai_auth(monkeypatch, app)
-    app.state.ai_relay_gateway = _FakeRankingDraftGateway(_generated_ranking_response(universe="missing-universe"))
+    app.state.ai_relay_gateway = _FakeRankingDraftGateway(_generated_ranking_response())
 
     async with get_test_client(app) as client:
         response = await client.post(
             "/api/rankings/generate-draft",
-            json={"plaintext": "Rank momentum."},
+            json={"plaintext": "Rank momentum.", "universeConfigNameHint": "missing-universe"},
             headers={"Authorization": "Bearer token"},
         )
 
@@ -489,7 +487,6 @@ async def test_preview_rankings_accepts_draft_schema(monkeypatch: pytest.MonkeyP
         "strategyName": "mom-spy-res",
         "asOfDate": "2026-03-08",
         "schema": {
-            "universeConfigName": "large-cap-quality",
             "groups": [
                 {
                     "name": "quality",
@@ -521,9 +518,8 @@ async def test_preview_rankings_accepts_draft_schema(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.asyncio
-async def test_save_ranking_schema_rejects_unknown_universe_reference(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_save_ranking_schema_rejects_legacy_universe_field(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setattr(UniverseRepository, "get_universe_config", lambda self, name: None)
 
     payload = {
         "name": "quality",
@@ -556,18 +552,13 @@ async def test_save_ranking_schema_rejects_unknown_universe_reference(monkeypatc
     async with get_test_client(app) as client:
         response = await client.post("/api/rankings/", json=payload)
 
-    assert response.status_code == 400
-    assert "Universe config 'missing-universe' not found." in response.text
+    assert response.status_code == 422
+    assert "universeConfigName" in response.text
 
 
 @pytest.mark.asyncio
 async def test_save_ranking_schema_persists_metadata_without_regime_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setattr(
-        UniverseRepository,
-        "get_universe_config",
-        lambda self, name: {"name": name, "version": 1},
-    )
     captured: dict[str, object] = {}
 
     def fake_save(self, **kwargs):  # type: ignore[no-untyped-def]
@@ -584,7 +575,6 @@ async def test_save_ranking_schema_persists_metadata_without_regime_gate(monkeyp
         "thesis": "Favor quality with controlled turnover.",
         "whatToMonitor": ["coverage", "turnover"],
         "config": {
-            "universeConfigName": "us-large-liquid",
             "groups": [
                 {
                     "name": "quality",
@@ -627,7 +617,6 @@ async def test_save_ranking_schema_rejects_regime_gate_authoring(monkeypatch: py
         "name": "quality",
         "description": "Quality composite",
         "config": {
-            "universeConfigName": "us-large-liquid",
             "regimeGate": {"blockedRegimes": ["high_volatility"]},
             "groups": [
                 {
@@ -665,7 +654,7 @@ async def test_materialize_rankings_returns_summary(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(
         ranking_endpoints,
         "materialize_strategy_rankings",
-        lambda _dsn, *, strategy_name, start_date=None, end_date=None, triggered_by="api": {
+        lambda _dsn, *, strategy_name, start_date=None, end_date=None, triggered_by="api", allow_full_reprocess=False, full_reprocess_reason=None: {
             "runId": "run-1",
             "strategyName": strategy_name,
             "rankingSchemaName": "quality",

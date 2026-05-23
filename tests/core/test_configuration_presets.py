@@ -353,12 +353,9 @@ def test_exit_rule_set_presets_validate_against_exit_rule_set_config() -> None:
 
 
 def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None:
-    known_universes = {preset.name for preset in UNIVERSE_PRESETS}
-
     for preset in _all_ranking_schema_presets():
         assert preset.family == "rankingSchema"
         validated = RankingSchemaConfig.model_validate(preset.config)
-        assert validated.universeConfigName in known_universes
         assert validated.groups
         assert validated.overallTransforms
 
@@ -661,7 +658,7 @@ def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
 
     for preset in _all_ranking_schema_presets():
         config = preset.config
-        assert set(config) == {"universeConfigName", "groups", "overallTransforms"}
+        assert set(config) == {"groups", "overallTransforms"}
         for group in config["groups"]:
             assert group["weight"] > 0
             for factor in group["factors"]:
@@ -708,7 +705,6 @@ def test_spy_benchmark_presets_define_single_symbol_buy_hold_baseline() -> None:
     assert symbol_field.schema == "core"
     assert symbol_field.table == "symbols"
     assert symbol_field.column == "symbol"
-    assert ranking.universeConfigName == "u00_spy_benchmark"
     assert [(factor.table, factor.column) for group in ranking.groups for factor in group.factors] == [
         ("market_data", "close")
     ]
@@ -883,7 +879,6 @@ def test_runner_pre_breakout_coil_scores_proximity_without_rewarding_breakouts()
     distance_55d = _ranking_factor(config, "runner_distance_to_55d_high_pct")
     breakout_flag = _ranking_factor(config, "qmom_breakout_close_above_20d_high")
 
-    assert config["universeConfigName"] == "u21_runner_pre_breakout_candidates"
     assert [transform["type"] for transform in distance_20d["transforms"]] == ["abs", "minmax", "negate"]
     assert [transform["type"] for transform in distance_55d["transforms"]] == ["abs", "minmax", "negate"]
     assert breakout_flag["direction"] == "asc"

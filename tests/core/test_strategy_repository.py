@@ -414,7 +414,7 @@ def test_save_strategy_round_trips_structured_policy_fields(monkeypatch) -> None
 def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_results=[
-            ("quality-ranking", 7, "Ranking", {"universeConfigName": "large-cap-quality"}),
+            ("quality-ranking", 7, "Ranking", {}),
             ("large-cap-quality", 5, "Universe", {"source": "postgres_gold"}),
             ("observe-default", 2, "Regime policy", {"modelName": "default-regime", "modelVersion": 3, "mode": "observe_only"}),
             (
@@ -458,6 +458,7 @@ def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> N
     repo.save_strategy(
         name="momentum",
         config={
+            "universeConfigName": "large-cap-quality",
             "rankingSchemaName": "quality-ranking",
             "regimePolicyConfigName": "observe-default",
             "riskPolicyName": "balanced-risk",

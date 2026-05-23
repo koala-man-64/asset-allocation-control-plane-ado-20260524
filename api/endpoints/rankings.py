@@ -8,6 +8,11 @@ from asset_allocation_contracts.strategy import (
     RankingSchemaDraftGenerationRequest,
     RankingSchemaDraftGenerationResponse,
 )
+from asset_allocation_runtime_common.ranking_engine.service import (
+    FullHistoryRankingClaimGuardError,
+    materialize_strategy_rankings,
+    preview_strategy_rankings,
+)
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
@@ -18,10 +23,10 @@ from api.service.ranking_draft_generation import (
     RankingDraftGenerationValidationError,
     generate_ranking_schema_draft,
 )
+from core.results_freshness import acknowledge_manual_full_ranking_refresh
 from core.ranking_engine.catalog import list_gold_ranking_catalog
 from core.ranking_engine.compat import legacy_ranking_regime_gate_payload, normalize_ranking_schema_config_payload
 from core.ranking_engine.contracts import RankingMaterializationSummary, RankingSchemaConfig
-from core.ranking_engine.service import materialize_strategy_rankings, preview_strategy_rankings
 from core.ranking_repository import RankingRepository
 from core.universe_repository import UniverseRepository
 
@@ -131,6 +136,17 @@ class RankingMaterializeRequest(BaseModel):
     strategyName: str = Field(..., min_length=1, max_length=128)
     startDate: date | None = None
     endDate: date | None = None
+    allowFullReprocess: bool = False
+    fullReprocessReason: str | None = Field(default=None, min_length=1, max_length=2048)
+
+    @model_validator(mode="after")
+    def validate_full_reprocess_controls(self) -> "RankingMaterializeRequest":
+        if self.allowFullReprocess:
+            if self.startDate is None or self.endDate is None:
+                raise ValueError("allowFullReprocess requires explicit startDate and endDate.")
+            if not str(self.fullReprocessReason or "").strip():
+                raise ValueError("allowFullReprocess requires fullReprocessReason.")
+        return self
 
 
 def _require_postgres_dsn(request: Request) -> str:
@@ -297,15 +313,7 @@ async def get_ranking_schema_revision(name: str, version: int, request: Request)
 @router.post("/")
 async def save_ranking_schema(payload: RankingSchemaUpsertRequest, request: Request) -> dict[str, Any]:
     validate_auth(request)
-    if not payload.config.universeConfigName:
-        raise HTTPException(status_code=400, detail="Ranking schema config must reference universeConfigName.")
     dsn = _require_postgres_dsn(request)
-    universe_repo = UniverseRepository(dsn)
-    if not universe_repo.get_universe_config(payload.config.universeConfigName):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Universe config '{payload.config.universeConfigName}' not found.",
-        )
     repo = RankingRepository(dsn)
     try:
         saved = repo.save_ranking_schema(
@@ -385,8 +393,18 @@ async def materialize_rankings(payload: RankingMaterializeRequest, request: Requ
             start_date=payload.startDate,
             end_date=payload.endDate,
             triggered_by="api",
+            allow_full_reprocess=payload.allowFullReprocess,
+            full_reprocess_reason=payload.fullReprocessReason,
         )
+        if payload.allowFullReprocess:
+            acknowledge_manual_full_ranking_refresh(
+                dsn,
+                strategy_name=payload.strategyName,
+                run_id=str(result.get("runId") or "").strip() or None,
+            )
         return RankingMaterializationSummary.model_validate(result)
+    except FullHistoryRankingClaimGuardError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

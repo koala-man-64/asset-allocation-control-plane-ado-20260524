@@ -148,11 +148,11 @@ def compute_schema_rankings_for_screener(
     dsn: str,
     *,
     ranking_schema: RankingSchemaConfig,
+    universe: UniverseDefinition,
     as_of_date: date,
 ) -> pd.DataFrame:
     table_specs = universe_service._load_gold_table_specs(dsn)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
-    required_columns = _collect_required_columns(None, ranking_universe, ranking_schema)
+    required_columns = _collect_required_columns(universe, ranking_schema)
     frames = _load_table_frames(
         dsn,
         table_specs=table_specs,
@@ -164,7 +164,7 @@ def compute_schema_rankings_for_screener(
     if merged.empty:
         return _empty_rankings_dataframe(ranking_schema, include_components=True)
 
-    filtered = merged[_evaluate_universe_mask(merged, ranking_universe.root)].copy()
+    filtered = merged[_evaluate_universe_mask(merged, universe.root)].copy()
     if filtered.empty:
         return _empty_rankings_dataframe(ranking_schema, include_components=True)
 
@@ -201,8 +201,7 @@ def _resolve_date_range(
 
     table_specs = universe_service._load_gold_table_specs(dsn)
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
-    referenced_tables = _collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
+    referenced_tables = _collect_required_columns(strategy_universe, ranking_schema)
     candidate_dates: list[date] = []
     with connect(dsn) as conn:
         with conn.cursor() as cur:
@@ -239,17 +238,13 @@ def _compute_rankings_dataframe(
 ) -> pd.DataFrame:
     table_specs = universe_service._load_gold_table_specs(dsn)
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
-    required_columns = _collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
+    required_columns = _collect_required_columns(strategy_universe, ranking_schema)
     frames = _load_table_frames(dsn, table_specs=table_specs, required_columns=required_columns, start_date=start_date, end_date=end_date)
     merged = _merge_frames(frames)
     if merged.empty:
         return _empty_rankings_dataframe(ranking_schema)
 
-    filtered = merged[
-        _evaluate_universe_mask(merged, strategy_universe.root)
-        & _evaluate_universe_mask(merged, ranking_universe.root)
-    ].copy()
+    filtered = merged[_evaluate_universe_mask(merged, strategy_universe.root)].copy()
     if filtered.empty:
         return _empty_rankings_dataframe(ranking_schema)
 
@@ -326,25 +321,13 @@ def _resolve_strategy_universe(dsn: str, strategy_config: StrategyConfig) -> Uni
     return universe_service._normalize_universe_definition(universe.get("config") or {})
 
 
-def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> UniverseDefinition:
-    if not ranking_schema.universeConfigName:
-        raise ValueError("Ranking schema config must reference universeConfigName.")
-    repo = UniverseRepository(dsn)
-    universe = repo.get_universe_config(ranking_schema.universeConfigName)
-    if not universe:
-        raise ValueError(f"Universe config '{ranking_schema.universeConfigName}' not found.")
-    return universe_service._normalize_universe_definition(universe.get("config") or {})
-
-
 def _collect_required_columns(
     strategy_universe: UniverseDefinition | None,
-    ranking_universe: UniverseDefinition,
     ranking_schema: RankingSchemaConfig,
 ) -> dict[str, set[str]]:
     required: dict[str, set[str]] = {}
     if strategy_universe is not None:
         _collect_universe_columns(strategy_universe.root, required)
-    _collect_universe_columns(ranking_universe.root, required)
     for group in ranking_schema.groups:
         for factor in group.factors:
             required.setdefault(factor.table, set()).add(factor.column)
@@ -818,7 +801,11 @@ def _upsert_ranking_watermark(
                     ranking_schema_name = EXCLUDED.ranking_schema_name,
                     ranking_schema_version = EXCLUDED.ranking_schema_version,
                     output_table_name = EXCLUDED.output_table_name,
-                    last_ranked_date = EXCLUDED.last_ranked_date,
+                    last_ranked_date = COALESCE(
+                        GREATEST(core.ranking_watermarks.last_ranked_date, EXCLUDED.last_ranked_date),
+                        EXCLUDED.last_ranked_date,
+                        core.ranking_watermarks.last_ranked_date
+                    ),
                     updated_at = NOW()
                 """,
                 (
