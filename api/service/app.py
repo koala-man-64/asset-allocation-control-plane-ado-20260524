@@ -30,6 +30,7 @@ from api.endpoints import (
     intraday,
     internal,
     kalshi,
+    market_signals,
     massive,
     notifications,
     options,
@@ -701,6 +702,11 @@ def create_app() -> FastAPI:
             government_signals.router,
             prefix=f"{api_prefix}/government-signals",
             tags=["Government Signals"],
+        )
+        app.include_router(
+            market_signals.router,
+            prefix=f"{api_prefix}/market-signals",
+            tags=["Market Signals"],
         )
         app.include_router(internal.router, prefix=f"{api_prefix}/internal", tags=["Internal"])
         app.include_router(portfolio_internal.router, prefix=f"{api_prefix}/internal/portfolios", tags=["Internal"])

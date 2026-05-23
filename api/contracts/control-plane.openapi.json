@@ -19843,19 +19843,6 @@
             },
             "title": "Overalltransforms",
             "type": "array"
-          },
-          "universeConfigName": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Universeconfigname"
           }
         },
         "required": [
@@ -19881,19 +19868,6 @@
             },
             "title": "Overalltransforms",
             "type": "array"
-          },
-          "universeConfigName": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Universeconfigname"
           }
         },
         "required": [
@@ -22141,6 +22115,742 @@
         "title": "SchwabOrderRequest",
         "type": "object"
       },
+      "SignalActivityDataQuality": {
+        "additionalProperties": false,
+        "properties": {
+          "excluded_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded Tables",
+            "type": "array"
+          },
+          "mapped_symbol_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Mapped Symbol Count",
+            "type": "integer"
+          },
+          "missing_symbol_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Missing Symbol Count",
+            "type": "integer"
+          },
+          "quality_flags": {
+            "items": {
+              "enum": [
+                "stale_source",
+                "missing_daily_measure",
+                "missing_symbol",
+                "unmapped_symbol",
+                "low_confidence_mapping",
+                "missing_amount_proxy",
+                "amount_range_midpoint_proxy",
+                "notional_proxy",
+                "mentions_not_dollars",
+                "source_unavailable"
+              ],
+              "type": "string"
+            },
+            "title": "Quality Flags",
+            "type": "array"
+          },
+          "row_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "congressional_trading",
+              "insider_trading",
+              "wall_street_bets"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "unavailable_metric_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable Metric Columns",
+            "type": "array"
+          },
+          "unmapped_symbol_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unmapped Symbol Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "SignalActivityDataQuality",
+        "type": "object"
+      },
+      "SignalActivityEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "activity_date": {
+            "format": "date",
+            "title": "Activity Date",
+            "type": "string"
+          },
+          "activity_label": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Activity Label",
+            "type": "string"
+          },
+          "activity_type": {
+            "default": "unknown",
+            "enum": [
+              "purchase",
+              "sale",
+              "mixed",
+              "mention",
+              "filing",
+              "unavailable",
+              "unknown"
+            ],
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "amount_bucket_label": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Bucket Label"
+          },
+          "amount_lower_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Lower Usd"
+          },
+          "amount_upper_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Upper Usd"
+          },
+          "asset_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Name"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "date_basis": {
+            "enum": [
+              "filed_at",
+              "notified_at",
+              "uploaded",
+              "event_time",
+              "as_of_date",
+              "unknown"
+            ],
+            "title": "Date Basis",
+            "type": "string"
+          },
+          "event_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Time"
+          },
+          "issuer_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Name"
+          },
+          "late_filing_days": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Filing Days"
+          },
+          "mapping_status": {
+            "default": "unknown",
+            "enum": [
+              "mapped",
+              "pending_review",
+              "ignored",
+              "unmapped",
+              "unknown"
+            ],
+            "title": "Mapping Status",
+            "type": "string"
+          },
+          "quality_flags": {
+            "items": {
+              "enum": [
+                "stale_source",
+                "missing_daily_measure",
+                "missing_symbol",
+                "unmapped_symbol",
+                "low_confidence_mapping",
+                "missing_amount_proxy",
+                "amount_range_midpoint_proxy",
+                "notional_proxy",
+                "mentions_not_dollars",
+                "source_unavailable"
+              ],
+              "type": "string"
+            },
+            "title": "Quality Flags",
+            "type": "array"
+          },
+          "size_unit": {
+            "enum": [
+              "usd_midpoint_proxy",
+              "usd_notional_proxy",
+              "mentions",
+              "activity_count",
+              "unavailable"
+            ],
+            "title": "Size Unit",
+            "type": "string"
+          },
+          "size_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Value"
+          },
+          "source": {
+            "enum": [
+              "congressional_trading",
+              "insider_trading",
+              "wall_street_bets"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_detail": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Detail"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "event_id",
+          "source",
+          "activity_date",
+          "date_basis",
+          "activity_label",
+          "size_unit"
+        ],
+        "title": "SignalActivityEvent",
+        "type": "object"
+      },
+      "SignalActivityFreshness": {
+        "additionalProperties": false,
+        "properties": {
+          "latest_activity_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Activity Date"
+          },
+          "latest_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Updated At"
+          },
+          "source": {
+            "enum": [
+              "congressional_trading",
+              "insider_trading",
+              "wall_street_bets"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "stale_after_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale After Date"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "SignalActivityFreshness",
+        "type": "object"
+      },
+      "SignalActivityPlot": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SignalActivityPlotPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "quality_flags": {
+            "items": {
+              "enum": [
+                "stale_source",
+                "missing_daily_measure",
+                "missing_symbol",
+                "unmapped_symbol",
+                "low_confidence_mapping",
+                "missing_amount_proxy",
+                "amount_range_midpoint_proxy",
+                "notional_proxy",
+                "mentions_not_dollars",
+                "source_unavailable"
+              ],
+              "type": "string"
+            },
+            "title": "Quality Flags",
+            "type": "array"
+          },
+          "size_unit": {
+            "enum": [
+              "usd_midpoint_proxy",
+              "usd_notional_proxy",
+              "mentions",
+              "activity_count",
+              "unavailable"
+            ],
+            "title": "Size Unit",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "congressional_trading",
+              "insider_trading",
+              "wall_street_bets"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "size_unit"
+        ],
+        "title": "SignalActivityPlot",
+        "type": "object"
+      },
+      "SignalActivityPlotPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "active_symbol_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Active Symbol Count",
+            "type": "integer"
+          },
+          "activity_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Activity Count",
+            "type": "integer"
+          },
+          "activity_date": {
+            "format": "date",
+            "title": "Activity Date",
+            "type": "string"
+          },
+          "amount_lower_usd_sum": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Lower Usd Sum"
+          },
+          "amount_midpoint_proxy_usd_sum": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Midpoint Proxy Usd Sum"
+          },
+          "amount_upper_usd_sum": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Upper Usd Sum"
+          },
+          "buy_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Buy Count",
+            "type": "integer"
+          },
+          "date_basis": {
+            "enum": [
+              "filed_at",
+              "notified_at",
+              "uploaded",
+              "event_time",
+              "as_of_date",
+              "unknown"
+            ],
+            "title": "Date Basis",
+            "type": "string"
+          },
+          "mapped_symbol_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Mapped Symbol Count",
+            "type": "integer"
+          },
+          "mention_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Mention Count",
+            "type": "integer"
+          },
+          "missing_symbol_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Missing Symbol Count",
+            "type": "integer"
+          },
+          "net_amount_midpoint_proxy_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Amount Midpoint Proxy Usd"
+          },
+          "notional_proxy_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notional Proxy Usd"
+          },
+          "quality_flags": {
+            "items": {
+              "enum": [
+                "stale_source",
+                "missing_daily_measure",
+                "missing_symbol",
+                "unmapped_symbol",
+                "low_confidence_mapping",
+                "missing_amount_proxy",
+                "amount_range_midpoint_proxy",
+                "notional_proxy",
+                "mentions_not_dollars",
+                "source_unavailable"
+              ],
+              "type": "string"
+            },
+            "title": "Quality Flags",
+            "type": "array"
+          },
+          "sell_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Sell Count",
+            "type": "integer"
+          },
+          "size_unit": {
+            "enum": [
+              "usd_midpoint_proxy",
+              "usd_notional_proxy",
+              "mentions",
+              "activity_count",
+              "unavailable"
+            ],
+            "title": "Size Unit",
+            "type": "string"
+          },
+          "size_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Value"
+          },
+          "source": {
+            "enum": [
+              "congressional_trading",
+              "insider_trading",
+              "wall_street_bets"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "activity_date",
+          "date_basis",
+          "size_unit"
+        ],
+        "title": "SignalActivityPlotPoint",
+        "type": "object"
+      },
+      "SignalActivityScreenResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data_quality": {
+            "items": {
+              "$ref": "#/components/schemas/SignalActivityDataQuality"
+            },
+            "title": "Data Quality",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SignalActivityEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "freshness": {
+            "items": {
+              "$ref": "#/components/schemas/SignalActivityFreshness"
+            },
+            "title": "Freshness",
+            "type": "array"
+          },
+          "limit": {
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "plots": {
+            "items": {
+              "$ref": "#/components/schemas/SignalActivityPlot"
+            },
+            "title": "Plots",
+            "type": "array"
+          },
+          "total_events": {
+            "minimum": 0.0,
+            "title": "Total Events",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plots",
+          "events",
+          "freshness",
+          "data_quality",
+          "total_events",
+          "limit",
+          "offset"
+        ],
+        "title": "SignalActivityScreenResponse",
+        "type": "object"
+      },
       "StockScreenerCoverageSummary": {
         "additionalProperties": false,
         "properties": {
@@ -22809,6 +23519,30 @@
             ],
             "title": "Sort",
             "type": "string"
+          },
+          "universe_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Universe Name"
+          },
+          "universe_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Universe Version"
           }
         },
         "title": "StockScreenerRequest",
@@ -42231,6 +42965,221 @@
         "summary": "Append Intraday Watchlist Symbols Endpoint",
         "tags": [
           "Intraday"
+        ]
+      }
+    },
+    "/api/market-signals/activity": {
+      "get": {
+        "operationId": "get_market_signal_activity_api_market_signals_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sources",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sources"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Query"
+            }
+          },
+          {
+            "in": "query",
+            "name": "activity_types",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Activity Types"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mapping_statuses",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mapping Statuses"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minimum_size",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum Size"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minimum_count",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum Count"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 250,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalActivityScreenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Market Signal Activity",
+        "tags": [
+          "Market Signals"
         ]
       }
     },
