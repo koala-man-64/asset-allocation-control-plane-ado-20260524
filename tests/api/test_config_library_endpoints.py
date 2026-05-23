@@ -36,6 +36,11 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
                             "metric": "realized_vol_20d",
                             "maxPct": 16,
                         },
+                        "vixSpikeHalt": {
+                            "threshold": 32,
+                            "streakBars": 2,
+                            "cooldownBars": 2,
+                        },
                         "exposureLimits": {
                             "drawdownReducePct": 8,
                             "drawdownBlockPct": 12,
@@ -53,6 +58,11 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
     assert captured["metadata"]["intended_use"] == "validation"
     assert captured["metadata"]["what_to_monitor"] == ["portfolio drawdown"]
     assert captured["config"]["policy"]["strategyVolatilityTolerance"]["metric"] == "realized_vol_20d"
+    assert captured["config"]["policy"]["vixSpikeHalt"] == {
+        "threshold": 32.0,
+        "streakBars": 2,
+        "cooldownBars": 2,
+    }
 
 
 @pytest.mark.asyncio

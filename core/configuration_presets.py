@@ -93,6 +93,11 @@ def _nav_circuit_breaker_policy(
             "cooldownBars": cooldown_bars,
             "requireApproval": require_approval,
         },
+        "vixSpikeHalt": {
+            "threshold": 32,
+            "streakBars": 2,
+            "cooldownBars": 2,
+        },
     }
     if stop_loss_threshold_pct is not None:
         stop_loss: dict[str, Any] = {
@@ -289,6 +294,11 @@ def _complete_risk_policy(
             "maxSlippageBps": max_slippage_bps,
         },
         "overlays": overlays,
+        "vixSpikeHalt": {
+            "threshold": 32,
+            "streakBars": 2,
+            "cooldownBars": 2,
+        },
         "dataQualityGates": {
             "maxQuoteAgeSeconds": quote_age_seconds,
             "maxSecurityMasterAgeSeconds": 86400,

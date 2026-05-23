@@ -373,6 +373,7 @@ def test_risk_policy_presets_use_static_supported_complete_control_values() -> N
         "tradingPermissions",
         "liquidityLimits",
         "overlays",
+        "vixSpikeHalt",
         "dataQualityGates",
         "audit",
     }
@@ -419,6 +420,7 @@ def test_risk_policy_presets_use_static_supported_complete_control_values() -> N
             assert "option" in policy["tradingPermissions"]["allowedAssetClasses"]
         if policy.get("strategyVolatilityTolerance"):
             assert policy["strategyVolatilityTolerance"]["metric"] in {"realized_vol_20d", "realized_vol_60d"}
+        assert policy["vixSpikeHalt"] == {"threshold": 32, "streakBars": 2, "cooldownBars": 2}
         for rules in policy["overlays"].values():
             for rule in rules:
                 assert rule["action"] in allowed_overlay_actions

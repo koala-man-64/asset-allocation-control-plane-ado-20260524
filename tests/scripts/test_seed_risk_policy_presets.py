@@ -30,8 +30,12 @@ def test_complete_risk_policy_presets_validate_against_contract() -> None:
         assert config.policy.tradingPermissions is not None
         assert config.policy.liquidityLimits is not None
         assert config.policy.overlays is not None
+        assert config.policy.vixSpikeHalt is not None
         assert config.policy.dataQualityGates is not None
         assert config.policy.audit is not None
+        assert config.policy.vixSpikeHalt.threshold == 32
+        assert config.policy.vixSpikeHalt.streakBars == 2
+        assert config.policy.vixSpikeHalt.cooldownBars == 2
         assert config.policy.tradingPermissions.allowLiveOrders is False
         assert config.policy.tradingPermissions.requireOrderConfirmation is True
         assert config.policy.tradingPermissions.requireDifferentApprover is True

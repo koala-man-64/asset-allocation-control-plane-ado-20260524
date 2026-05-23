@@ -24893,6 +24893,16 @@
                 "type": "null"
               }
             ]
+          },
+          "vixSpikeHalt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyRiskVixSpikeHaltPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "StrategyRiskPolicy",
@@ -25022,6 +25032,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StrategyRiskTradingPermissions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vixSpikeHalt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyRiskVixSpikeHaltPolicy"
               },
               {
                 "type": "null"
@@ -25448,6 +25468,31 @@
           }
         },
         "title": "StrategyRiskTradingPermissions",
+        "type": "object"
+      },
+      "StrategyRiskVixSpikeHaltPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "cooldownBars": {
+            "default": 2,
+            "minimum": 1.0,
+            "title": "Cooldownbars",
+            "type": "integer"
+          },
+          "streakBars": {
+            "default": 2,
+            "minimum": 1.0,
+            "title": "Streakbars",
+            "type": "integer"
+          },
+          "threshold": {
+            "default": 32.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold",
+            "type": "number"
+          }
+        },
+        "title": "StrategyRiskVixSpikeHaltPolicy",
         "type": "object"
       },
       "StrategySliceAttribution": {

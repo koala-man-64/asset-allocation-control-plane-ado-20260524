@@ -377,6 +377,11 @@ def _complete_risk_policy(
                 "maxSlippageBps": 50,
             },
             "overlays": overlays,
+            "vixSpikeHalt": {
+                "threshold": 32,
+                "streakBars": 2,
+                "cooldownBars": 2,
+            },
             "dataQualityGates": {
                 "maxQuoteAgeSeconds": 900,
                 "maxSecurityMasterAgeSeconds": 86400,
