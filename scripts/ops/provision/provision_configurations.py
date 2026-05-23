@@ -46,6 +46,29 @@ FAMILY_SCHEMA_REQUIREMENTS = {
             ("core", "ranking_schema_revisions", "published_at"),
         ),
     },
+    "strategy": {
+        "objects": ("core.strategies", "core.strategy_revisions"),
+        "columns": (
+            ("core", "strategies", "output_table_name"),
+            ("core", "strategy_revisions", "ranking_schema_name"),
+            ("core", "strategy_revisions", "ranking_schema_version"),
+            ("core", "strategy_revisions", "universe_name"),
+            ("core", "strategy_revisions", "universe_version"),
+            ("core", "strategy_revisions", "risk_profile_name"),
+            ("core", "strategy_revisions", "risk_profile_version"),
+            ("core", "strategy_revisions", "regime_policy_name"),
+            ("core", "strategy_revisions", "regime_policy_version"),
+            ("core", "strategy_revisions", "risk_policy_name"),
+            ("core", "strategy_revisions", "risk_policy_version"),
+            ("core", "strategy_revisions", "rebalance_policy_name"),
+            ("core", "strategy_revisions", "rebalance_policy_version"),
+            ("core", "strategy_revisions", "exit_rule_set_name"),
+            ("core", "strategy_revisions", "exit_rule_set_version"),
+            ("core", "strategy_revisions", "status"),
+            ("core", "strategy_revisions", "config_hash"),
+            ("core", "strategy_revisions", "published_at"),
+        ),
+    },
     "riskPolicy": {
         "objects": ("core.risk_policy_configs", "core.risk_policy_config_revisions"),
         "columns": (
@@ -178,7 +201,8 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
     from core.ranking_engine.compat import normalize_ranking_schema_config_payload
     from core.ranking_engine.contracts import RankingSchemaConfig
     from core.ranking_repository import RankingRepository
-    from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
+    from core.strategy_engine.contracts import RebalancePolicy, StrategyConfig, StrategyRiskPolicy, UniverseDefinition
+    from core.strategy_repository import StrategyRepository
     from core.universe_repository import UniverseRepository
 
     requested_families = _normalize_requested_families(families)
@@ -186,6 +210,7 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
 
     universe_repo = UniverseRepository(dsn)
     ranking_repo = RankingRepository(dsn)
+    strategy_repo = StrategyRepository(dsn)
     config_library_repo = ConfigLibraryRepository(dsn)
     provisioned_universe_names: set[str] = set()
     results: list[dict[str, Any]] = []
@@ -217,6 +242,17 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
                 name=preset.name,
                 description=preset.description,
                 config=normalized_config,
+            )
+        elif preset.family == "strategy":
+            normalized_config = StrategyConfig.model_validate(preset.config).model_dump(
+                mode="json",
+                exclude_none=True,
+            )
+            saved = strategy_repo.create_strategy_if_missing(
+                name=preset.name,
+                description=preset.description,
+                config=normalized_config,
+                strategy_type="configured",
             )
         elif preset.family == "rebalancePolicy":
             normalized_config = RebalancePolicy.model_validate(preset.config).model_dump(

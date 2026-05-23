@@ -19,7 +19,7 @@ def test_azure_ci_installs_first_party_shared_packages_without_dependency_resolu
     assert "python -m pip install -e ." not in ci
     assert "check-shared-compat" in install_script
     assert "--allow-newer-contracts" in install_script
-    assert "python -m pip install --no-deps -r" in install_script
+    assert "python -m pip install --force-reinstall --no-cache-dir --no-deps -r" in install_script
     assert 'python -m pip install -e "${repo_path}" --no-deps' in install_script
     assert "pip-check" in install_script
 

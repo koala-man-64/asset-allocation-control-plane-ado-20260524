@@ -108,6 +108,13 @@ UNIVERSE_FIELD_MAP: dict[str, UniverseFieldSpec] = {
         table="market_data",
         column="close",
     ),
+    "security.symbol": UniverseFieldSpec(
+        field_id="security.symbol",
+        schema="core",
+        table="symbols",
+        column="symbol",
+        candidate_sql="upper(btrim(({column})::text))",
+    ),
     "market.trade_date": UniverseFieldSpec(
         field_id="market.trade_date",
         schema="gold",
@@ -720,7 +727,9 @@ def _build_table_specs(rows: list[tuple[Any, ...]]) -> dict[str, UniverseTableSp
 
         if not has_symbol or not as_of_column:
             continue
-        as_of_kind = "intraday" if _is_intraday_data_type(as_of_column, column_rows) else "slower"
+        as_of_kind = "slower" if table_schema == "core" else (
+            "intraday" if _is_intraday_data_type(as_of_column, column_rows) else "slower"
+        )
         table_specs[table_name] = UniverseTableSpec(
             schema=table_schema,
             name=table_name,

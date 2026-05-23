@@ -17,6 +17,16 @@ def _stable_config_hash(config: Dict) -> str:
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
 
+def _coerce_config_payload(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("Strategy config payload must be a JSON object.")
+
+
 def normalize_strategy_config_document(config: Any) -> Dict:
     if not isinstance(config, dict):
         return {}
@@ -559,6 +569,72 @@ class StrategyRepository:
         except Exception as e:
             logger.error(f"Failed to save strategy '{name}': {e}")
             raise
+
+    def create_strategy_if_missing(
+        self,
+        *,
+        name: str,
+        config: Dict,
+        strategy_type: str = "configured",
+        description: str = "",
+    ) -> dict[str, Any]:
+        if not self.dsn:
+            raise ValueError("Database connection not configured")
+
+        normalized_config = normalize_strategy_config_document(config)
+        config_hash = _stable_config_hash(normalized_config)
+        with connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT name, type, description, config
+                    FROM {STRATEGIES_TABLE}
+                    WHERE name = %s
+                    """,
+                    (name,),
+                )
+                row = cur.fetchone()
+                if row:
+                    existing_config = normalize_strategy_config_document(_coerce_config_payload(row[3]))
+                    if _stable_config_hash(existing_config) != config_hash:
+                        raise ValueError(
+                            f"Strategy '{name}' already exists with different config. "
+                            "Rename the preset or reconcile the existing row before provisioning."
+                        )
+                    cur.execute(
+                        """
+                        SELECT COALESCE(MAX(version), 0)
+                        FROM core.strategy_revisions
+                        WHERE strategy_name = %s
+                        """,
+                        (name,),
+                    )
+                    revision_row = cur.fetchone()
+                    existing_version = int(revision_row[0]) if revision_row and revision_row[0] else 1
+                    return {
+                        "name": str(row[0] or name),
+                        "type": str(row[1] or "configured"),
+                        "description": str(row[2] or ""),
+                        "version": existing_version,
+                        "config": existing_config,
+                        "created": False,
+                    }
+
+        self.save_strategy(
+            name=name,
+            config=normalized_config,
+            strategy_type=strategy_type,
+            description=description,
+        )
+        revision = self.get_strategy_revision(name)
+        return {
+            "name": name,
+            "type": strategy_type,
+            "description": description,
+            "version": int(revision["version"]) if revision and revision.get("version") else 1,
+            "config": normalized_config,
+            "created": True,
+        }
 
     def delete_strategy(self, name: str) -> bool:
         """

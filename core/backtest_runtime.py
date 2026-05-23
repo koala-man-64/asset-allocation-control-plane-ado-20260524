@@ -177,6 +177,8 @@ def _prepare_loaded_frame(
     table_name: str,
     table_spec: universe_service.UniverseTableSpec,
     selected_columns: Iterable[str],
+    raw_aliases: dict[str, str] | None = None,
+    resolved_value_kinds: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     normalized_columns = list(selected_columns)
     if frame.empty:
@@ -185,7 +187,15 @@ def _prepare_loaded_frame(
     out["symbol"] = out["symbol"].astype("string").str.strip().str.upper()
     out["as_of"] = pd.to_datetime(out["as_of"], utc=True, errors="coerce")
     for column_name in normalized_columns:
-        out[f"{table_name}__{column_name}"] = _value_series(out[column_name], column_spec=table_spec.columns[column_name])
+        source_column = raw_aliases.get(column_name, column_name) if raw_aliases else column_name
+        value_kind = resolved_value_kinds.get(column_name) if resolved_value_kinds else None
+        if value_kind is not None:
+            out[f"{table_name}__{column_name}"] = ranking_service._coerce_loaded_series(out[source_column], value_kind)
+        else:
+            out[f"{table_name}__{column_name}"] = _value_series(
+                out[source_column],
+                column_spec=table_spec.columns[column_name],
+            )
     return out[["as_of", "symbol", *[f"{table_name}__{name}" for name in normalized_columns]]]
 
 
@@ -205,14 +215,22 @@ def _load_intraday_session_frames(
             if spec.as_of_kind != "intraday":
                 continue
             selected_columns = sorted(columns)
+            resolved_column_specs = {
+                column: ranking_service._resolve_loaded_column_sql_and_kind(table_name, spec, column)
+                for column in selected_columns
+            }
+            raw_aliases = {column: f"__backtest_value_{index}" for index, column in enumerate(selected_columns)}
             select_parts = [
                 f"{universe_service._quote_identifier(spec.as_of_column)} AS as_of",
                 f'{universe_service._quote_identifier("symbol")} AS symbol',
             ]
-            select_parts.extend(universe_service._quote_identifier(column) for column in selected_columns)
+            select_parts.extend(
+                f"{select_sql} AS {universe_service._quote_identifier(raw_aliases[column])}"
+                for column, (select_sql, _value_kind) in resolved_column_specs.items()
+            )
             sql = f"""
                 SELECT {", ".join(select_parts)}
-                FROM "gold".{universe_service._quote_identifier(table_name)}
+                FROM {universe_service._quote_identifier(spec.schema)}.{universe_service._quote_identifier(table_name)}
                 WHERE {universe_service._quote_identifier(spec.as_of_column)} >= %s
                   AND {universe_service._quote_identifier(spec.as_of_column)} <= %s
             """
@@ -230,6 +248,10 @@ def _load_intraday_session_frames(
                 table_name=table_name,
                 table_spec=spec,
                 selected_columns=selected_columns,
+                raw_aliases=raw_aliases,
+                resolved_value_kinds={
+                    column: value_kind for column, (_select_sql, value_kind) in resolved_column_specs.items()
+                },
             )
     return frames
 
@@ -249,18 +271,28 @@ def _load_slow_frames(
             if spec.as_of_kind == "intraday":
                 continue
             selected_columns = sorted(columns)
+            resolved_column_specs = {
+                column: ranking_service._resolve_loaded_column_sql_and_kind(table_name, spec, column)
+                for column in selected_columns
+            }
+            raw_aliases = {column: f"__backtest_value_{index}" for index, column in enumerate(selected_columns)}
             select_parts = [
                 f"{universe_service._quote_identifier(spec.as_of_column)} AS as_of",
                 f'{universe_service._quote_identifier("symbol")} AS symbol',
             ]
-            select_parts.extend(universe_service._quote_identifier(column) for column in selected_columns)
+            select_parts.extend(
+                f"{select_sql} AS {universe_service._quote_identifier(raw_aliases[column])}"
+                for column, (select_sql, _value_kind) in resolved_column_specs.items()
+            )
             sql = f"""
                 SELECT DISTINCT ON ({universe_service._quote_identifier('symbol')})
                     {", ".join(select_parts)}
-                FROM "gold".{universe_service._quote_identifier(table_name)}
+                FROM {universe_service._quote_identifier(spec.schema)}.{universe_service._quote_identifier(table_name)}
                 WHERE {universe_service._quote_identifier(spec.as_of_column)} <= %s
             """
-            params: list[Any] = [as_of_ts.date()]
+            as_of_column_spec = spec.columns.get(spec.as_of_column)
+            as_of_bound = as_of_ts if as_of_column_spec and as_of_column_spec.value_kind == "datetime" else as_of_ts.date()
+            params: list[Any] = [as_of_bound]
             if bar_size and "bar_size" in spec.columns:
                 sql += f" AND {universe_service._quote_identifier('bar_size')} = %s"
                 params.append(bar_size)
@@ -279,6 +311,10 @@ def _load_slow_frames(
                 table_name=table_name,
                 table_spec=spec,
                 selected_columns=selected_columns,
+                raw_aliases=raw_aliases,
+                resolved_value_kinds={
+                    column: value_kind for column, (_select_sql, value_kind) in resolved_column_specs.items()
+                },
             )
     return frames
 

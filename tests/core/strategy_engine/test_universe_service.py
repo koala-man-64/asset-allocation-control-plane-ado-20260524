@@ -90,6 +90,20 @@ def test_build_table_specs_marks_timestamp_tables_as_intraday() -> None:
     assert specs["intraday_features"].as_of_kind == "intraday"
 
 
+def test_build_table_specs_treats_core_symbols_as_reference_data() -> None:
+    specs = universe_service._build_table_specs(
+        [
+            ("core", "symbols", "symbol", "text", "text"),
+            ("core", "symbols", "updated_at", "timestamp with time zone", "timestamptz"),
+            ("core", "symbols", "status", "text", "text"),
+        ]
+    )
+
+    assert specs["symbols"].schema == "core"
+    assert specs["symbols"].as_of_column == "updated_at"
+    assert specs["symbols"].as_of_kind == "slower"
+
+
 def test_catalog_table_name_filter_excludes_noncanonical_gold_tables() -> None:
     assert universe_service._is_catalog_table_name("market_data")
     assert not universe_service._is_catalog_table_name("market_data_backup")
@@ -119,10 +133,21 @@ def test_list_gold_universe_catalog_returns_public_fields(monkeypatch) -> None:
         "market.trade_date",
         "returns.return_20d",
         "security.is_active",
+        "security.symbol",
     ]
     assert catalog["fields"][0]["label"] == "Close Price"
     assert catalog["fields"][4]["valueKind"] == "boolean"
+    assert catalog["fields"][5]["valueKind"] == "string"
     assert all("label" in field and "valueKind" in field and "operators" in field for field in catalog["fields"])
+
+
+def test_security_symbol_field_resolves_against_core_symbols_symbol() -> None:
+    field = universe_service.UNIVERSE_FIELD_MAP["security.symbol"]
+
+    assert field.schema == "core"
+    assert field.table == "symbols"
+    assert field.column == "symbol"
+    assert field.operators == ("eq", "ne", "in", "not_in", "is_null", "is_not_null")
 
 
 def test_list_gold_universe_catalog_returns_alternative_data_fields(monkeypatch) -> None:

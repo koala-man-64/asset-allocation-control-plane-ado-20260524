@@ -245,6 +245,16 @@ CYCLICAL_SECTORS = ["Industrials", "Financials", "Energy", "Materials", "Consume
 UNIVERSE_PRESETS: tuple[PresetConfiguration, ...] = (
     PresetConfiguration(
         family="universe",
+        name="u00_spy_benchmark",
+        description="Single-symbol SPY universe for buy-and-hold benchmark strategy evaluation.",
+        config=_universe(
+            [
+                _condition("security.symbol", "eq", value="SPY"),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="universe",
         name="u01_us_liquid_core",
         description="Default US research and trading universe with active, liquid, sector-classified names.",
         config=_universe(
@@ -968,6 +978,34 @@ RISK_POLICY_PRESETS: tuple[PresetConfiguration, ...] = (
 
 # Curated ranking schema presets use current catalog fields and governance text.
 RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="rankingSchema",
+        name="benchmark_spy_identity_rank",
+        description=_ranking_description(
+            intent="Provide a neutral one-symbol ranking schema for the SPY benchmark strategy.",
+            thesis="A single-symbol SPY universe should select SPY at 100% weight without introducing alpha factors.",
+            use_only_for="Benchmarking and baseline strategy comparisons.",
+            monitor="SPY market-data availability, corporate-action cleanliness, and benchmark run coverage.",
+            caveat="This is a benchmark reference, not an alpha model.",
+        ),
+        config=_ranking_schema(
+            [
+                _ranking_group(
+                    "identity",
+                    1.0,
+                    [
+                        _ranking_factor(
+                            "close_price_available",
+                            "market_data",
+                            "close",
+                            transforms=_percentile_rank(),
+                        )
+                    ],
+                ),
+            ],
+            universe_config_name="u00_spy_benchmark",
+        ),
+    ),
     PresetConfiguration(
         family="rankingSchema",
         name="research_quality_momentum_compounder",
@@ -2047,9 +2085,36 @@ RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
 )
 
+STRATEGY_PRESETS: tuple[PresetConfiguration, ...] = (
+    PresetConfiguration(
+        family="strategy",
+        name="benchmark_spy_buy_hold",
+        description="Long-only SPY buy-and-hold benchmark strategy for baseline backtest comparisons.",
+        config={
+            "componentRefs": {
+                "universe": {"name": "u00_spy_benchmark", "version": 1},
+                "ranking": {"name": "benchmark_spy_identity_rank", "version": 1},
+            },
+            "universeConfigName": "u00_spy_benchmark",
+            "universeConfigVersion": 1,
+            "rankingSchemaName": "benchmark_spy_identity_rank",
+            "rankingSchemaVersion": 1,
+            "rebalance": "monthly",
+            "longOnly": True,
+            "topN": 1,
+            "lookbackWindow": 1,
+            "holdingPeriod": 252,
+            "costModel": "default",
+            "intrabarConflictPolicy": "stop_first",
+            "exits": [],
+        },
+    ),
+)
+
 PRESETS_BY_FAMILY: dict[str, tuple[PresetConfiguration, ...]] = {
     "universe": UNIVERSE_PRESETS,
     "rankingSchema": RANKING_SCHEMA_PRESETS,
+    "strategy": STRATEGY_PRESETS,
     "rebalancePolicy": REBALANCE_POLICY_PRESETS,
     "riskPolicy": RISK_POLICY_PRESETS,
 }

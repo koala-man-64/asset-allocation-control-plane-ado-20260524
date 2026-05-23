@@ -51,7 +51,7 @@ if [ -s "${shared_deps_file}" ]; then
     --requirements "${shared_deps_file}" \
     --pyproject "${repo_path}/pyproject.toml" \
     --allow-newer-contracts
-  python -m pip install --no-deps -r "${shared_deps_file}"
+  python -m pip install --force-reinstall --no-cache-dir --no-deps -r "${shared_deps_file}"
 fi
 
 python -m pip install -e "${repo_path}" --no-deps

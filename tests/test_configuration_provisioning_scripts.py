@@ -33,6 +33,8 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "core.universe_config_revisions" in text
     assert "core.ranking_schemas" in text
     assert "core.ranking_schema_revisions" in text
+    assert "core.strategies" in text
+    assert "core.strategy_revisions" in text
     assert "core.rebalance_policy_configs" in text
     assert "core.rebalance_policy_config_revisions" in text
     assert "core.risk_policy_configs" in text
@@ -43,9 +45,11 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "Postgres migrations first" in text
     assert "create_universe_config_if_missing" in text
     assert "create_ranking_schema_if_missing" in text
+    assert "create_strategy_if_missing" in text
     assert "_assert_ranking_schema_factor_refs_supported" in text
     assert "create_config_if_missing" in text
     assert "rankingSchema" in text
+    assert "strategy" in text
     assert "rebalancePolicy" in text
     assert "riskPolicy" in text
 
@@ -57,6 +61,11 @@ def test_configuration_provisioner_normalizes_family_order_for_dependencies() ->
         "universe",
         "rankingSchema",
     ]
+    assert provisioner._normalize_requested_families(["strategy", "rankingSchema", "universe"]) == [
+        "universe",
+        "rankingSchema",
+        "strategy",
+    ]
 
 
 def test_configuration_provisioner_defaults_to_all_registered_families(monkeypatch) -> None:
@@ -64,6 +73,7 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
 
     schema_checks: list[list[str]] = []
     ranking_names: list[str] = []
+    strategy_names: list[str] = []
     library_families: list[str] = []
 
     def fake_schema_check(_dsn: str, families: list[str]) -> None:
@@ -80,6 +90,10 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
         ranking_names.append(name)
         return {"name": name, "version": 1, "description": description, "config": config, "created": False}
 
+    def fake_strategy_create(self, *, name, config, description="", strategy_type="configured"):  # type: ignore[no-untyped-def]
+        strategy_names.append(name)
+        return {"name": name, "version": 1, "description": description, "config": config, "created": False}
+
     monkeypatch.setattr(provisioner, "_assert_family_schema_exists", fake_schema_check)
     monkeypatch.setattr(
         "core.universe_repository.UniverseRepository.create_universe_config_if_missing",
@@ -90,21 +104,26 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
         fake_ranking_create,
     )
     monkeypatch.setattr(
+        "core.strategy_repository.StrategyRepository.create_strategy_if_missing",
+        fake_strategy_create,
+    )
+    monkeypatch.setattr(
         "core.config_library_repository.ConfigLibraryRepository.create_config_if_missing",
         fake_config_create,
     )
 
     summary = provisioner.provision_preset_configurations("postgresql://user:pass@localhost/db")
 
-    assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy"]]
-    assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy"]
+    assert schema_checks == [["universe", "rankingSchema", "strategy", "rebalancePolicy", "riskPolicy"]]
+    assert summary["families"] == ["universe", "rankingSchema", "strategy", "rebalancePolicy", "riskPolicy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 91
-    assert len(ranking_names) == 41
-    assert ranking_names[0] == "research_quality_momentum_compounder"
+    assert summary["skipped"] == 94
+    assert len(ranking_names) == 42
+    assert ranking_names[0] == "benchmark_spy_identity_rank"
     assert "research_qullamaggie_qmom_breakout" in ranking_names
     assert "research_runner_pre_breakout_coil" in ranking_names
     assert "research_runner_day0_ignition" in ranking_names
     assert "research_runner_day1_survivor" in ranking_names
     assert ranking_names[-1] == "overlay_cross_domain_defensive_balance_sheet_risk_off"
+    assert strategy_names == ["benchmark_spy_buy_hold"]
     assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 7

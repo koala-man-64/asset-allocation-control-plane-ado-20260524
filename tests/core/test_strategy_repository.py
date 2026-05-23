@@ -63,6 +63,27 @@ def _inline_universe() -> dict[str, object]:
     }
 
 
+def _spy_benchmark_strategy_config() -> dict[str, object]:
+    return {
+        "componentRefs": {
+            "universe": {"name": "u00_spy_benchmark", "version": 1},
+            "ranking": {"name": "benchmark_spy_identity_rank", "version": 1},
+        },
+        "universeConfigName": "u00_spy_benchmark",
+        "universeConfigVersion": 1,
+        "rankingSchemaName": "benchmark_spy_identity_rank",
+        "rankingSchemaVersion": 1,
+        "rebalance": "monthly",
+        "longOnly": True,
+        "topN": 1,
+        "lookbackWindow": 1,
+        "holdingPeriod": 252,
+        "costModel": "default",
+        "intrabarConflictPolicy": "stop_first",
+        "exits": [],
+    }
+
+
 def test_get_strategy_config_reads_from_core_schema(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_result=(
@@ -238,6 +259,75 @@ def test_normalize_strategy_config_document_removes_disabled_structures() -> Non
 
     assert "regimePolicy" not in normalized
     assert normalized["exits"] == [{"kind": "take_profit", "threshold": 0.1}]
+
+
+def test_create_strategy_if_missing_skips_identical_existing_strategy(monkeypatch) -> None:
+    config = _spy_benchmark_strategy_config()
+    cursor = _FakeCursor(
+        fetchone_results=[
+            (
+                "benchmark_spy_buy_hold",
+                "configured",
+                "Long-only SPY benchmark",
+                json.dumps(config),
+            ),
+            (1,),
+        ]
+    )
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    result = repo.create_strategy_if_missing(
+        name="benchmark_spy_buy_hold",
+        config=config,
+        strategy_type="configured",
+        description="Long-only SPY benchmark",
+    )
+
+    assert result["created"] is False
+    assert result["version"] == 1
+    assert result["config"] == config
+    assert not any("INSERT INTO core.strategies" in sql for sql, _params in cursor.execute_calls)
+    assert not any("INSERT INTO core.strategy_revisions" in sql for sql, _params in cursor.execute_calls)
+
+
+def test_create_strategy_if_missing_fails_on_same_name_config_drift(monkeypatch) -> None:
+    config = _spy_benchmark_strategy_config()
+    existing = dict(config)
+    existing["holdingPeriod"] = 21
+    cursor = _FakeCursor(
+        fetchone_results=[
+            (
+                "benchmark_spy_buy_hold",
+                "configured",
+                "Long-only SPY benchmark",
+                existing,
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    try:
+        repo.create_strategy_if_missing(
+            name="benchmark_spy_buy_hold",
+            config=config,
+            strategy_type="configured",
+            description="Long-only SPY benchmark",
+        )
+    except ValueError as exc:
+        assert "already exists with different config" in str(exc)
+    else:
+        raise AssertionError("create_strategy_if_missing should reject same-name config drift")
+
+    assert not any("INSERT INTO core.strategies" in sql for sql, _params in cursor.execute_calls)
+    assert not any("INSERT INTO core.strategy_revisions" in sql for sql, _params in cursor.execute_calls)
 
 
 def test_save_strategy_strips_legacy_enabled_fields(monkeypatch) -> None:

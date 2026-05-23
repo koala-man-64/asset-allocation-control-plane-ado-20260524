@@ -10,17 +10,19 @@ from core.configuration_presets import (
     REBALANCE_POLICY_PRESETS,
     RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS,
     RISK_POLICY_PRESETS,
+    STRATEGY_PRESETS,
     UNIVERSE_PRESETS,
     iter_presets,
 )
 from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_engine.service import _evaluate_universe_mask, _score_rankings_dataframe
-from core.strategy_engine.contracts import RebalancePolicy, StrategyRiskPolicy, UniverseDefinition
+from core.strategy_engine.contracts import RebalancePolicy, StrategyConfig, StrategyRiskPolicy, UniverseDefinition
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP
 from core.gold_column_lookup_catalog import expected_gold_lookup_columns
 
 
 EXPECTED_UNIVERSE_PRESET_NAMES = [
+    "u00_spy_benchmark",
     "u01_us_liquid_core",
     "u02_us_high_capacity",
     "u03_developed_market_core",
@@ -80,6 +82,7 @@ EXPECTED_RISK_POLICY_PRESET_NAMES = [
 ]
 
 EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
+    "benchmark_spy_identity_rank",
     "research_quality_momentum_compounder",
     "overlay_defensive_low_vol_quality",
     "research_value_quality_blend",
@@ -136,6 +139,10 @@ EXPECTED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES = [
     "research_strategy_liquidity_vacuum_rebound",
 ]
 
+EXPECTED_STRATEGY_PRESET_NAMES = [
+    "benchmark_spy_buy_hold",
+]
+
 
 def _walk(value: Any):
     if isinstance(value, dict):
@@ -168,6 +175,13 @@ def _universe_preset_config(name: str) -> dict[str, Any]:
     raise AssertionError(f"Missing universe preset {name}")
 
 
+def _strategy_preset_config(name: str) -> dict[str, Any]:
+    for preset in STRATEGY_PRESETS:
+        if preset.name == name:
+            return preset.config
+    raise AssertionError(f"Missing strategy preset {name}")
+
+
 def _ranking_factor(config: dict[str, Any], factor_name: str) -> dict[str, Any]:
     for group in config["groups"]:
         for factor in group["factors"]:
@@ -180,7 +194,7 @@ def test_universe_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in UNIVERSE_PRESETS]
 
     assert names == EXPECTED_UNIVERSE_PRESET_NAMES
-    assert len(names) == 21
+    assert len(names) == 22
     assert len(set(names)) == len(names)
 
 
@@ -204,7 +218,7 @@ def test_ranking_schema_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RANKING_SCHEMA_PRESETS]
 
     assert names == EXPECTED_RANKING_SCHEMA_PRESET_NAMES
-    assert len(names) == 41
+    assert len(names) == 42
     assert len(set(names)) == len(names)
 
 
@@ -215,6 +229,14 @@ def test_research_strategy_ranking_schema_presets_have_expected_unique_names() -
     assert len(names) == 10
     assert len(set(names)) == len(names)
     assert all(name.startswith("research_strategy_") for name in names)
+
+
+def test_strategy_presets_have_expected_unique_names() -> None:
+    names = [preset.name for preset in STRATEGY_PRESETS]
+
+    assert names == EXPECTED_STRATEGY_PRESET_NAMES
+    assert len(names) == 1
+    assert len(set(names)) == len(names)
 
 
 def test_universe_presets_validate_against_universe_definition() -> None:
@@ -255,6 +277,17 @@ def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None
         assert validated.universeConfigName in known_universes
         assert validated.groups
         assert validated.overallTransforms
+
+
+def test_strategy_presets_validate_against_strategy_config() -> None:
+    known_universes = {preset.name for preset in UNIVERSE_PRESETS}
+    known_rankings = {preset.name for preset in RANKING_SCHEMA_PRESETS}
+
+    for preset in STRATEGY_PRESETS:
+        assert preset.family == "strategy"
+        validated = StrategyConfig.model_validate(preset.config)
+        assert validated.universeConfigName in known_universes
+        assert validated.rankingSchemaName in known_rankings
 
 
 def test_universe_presets_only_use_supported_fields_and_literal_values() -> None:
@@ -371,6 +404,7 @@ def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
         ("market_data", "amihud_20d"),
         ("market_data", "amihud_z_252d"),
         ("market_data", "bb_width_20d"),
+        ("market_data", "close"),
         ("market_data", "compression_score"),
         ("market_data", "crosses_above_donchian_high_20d"),
         ("market_data", "crosses_above_donchian_high_55d"),
@@ -478,6 +512,35 @@ def test_ranking_schema_factor_refs_exist_in_gold_lookup_catalog() -> None:
     )
 
     assert missing == []
+
+
+def test_spy_benchmark_presets_define_single_symbol_buy_hold_baseline() -> None:
+    universe = UniverseDefinition.model_validate(_universe_preset_config("u00_spy_benchmark"))
+    ranking = RankingSchemaConfig.model_validate(_ranking_preset_config("benchmark_spy_identity_rank"))
+    strategy = StrategyConfig.model_validate(_strategy_preset_config("benchmark_spy_buy_hold"))
+    symbol_field = UNIVERSE_FIELD_MAP["security.symbol"]
+
+    clause = universe.root.clauses[0]
+    assert clause.field == "security.symbol"
+    assert clause.operator == "eq"
+    assert clause.value == "SPY"
+    assert symbol_field.schema == "core"
+    assert symbol_field.table == "symbols"
+    assert symbol_field.column == "symbol"
+    assert ranking.universeConfigName == "u00_spy_benchmark"
+    assert [(factor.table, factor.column) for group in ranking.groups for factor in group.factors] == [
+        ("market_data", "close")
+    ]
+    assert strategy.universeConfigName == "u00_spy_benchmark"
+    assert strategy.rankingSchemaName == "benchmark_spy_identity_rank"
+    assert strategy.topN == 1
+    assert strategy.longOnly is True
+    assert strategy.rebalance == "monthly"
+    assert strategy.lookbackWindow == 1
+    assert strategy.holdingPeriod == 252
+    assert strategy.costModel == "default"
+    assert strategy.intrabarConflictPolicy == "stop_first"
+    assert strategy.exits == []
 
 
 def test_ranking_schema_presets_avoid_ascending_log_clip_and_abs_transform_traps() -> None:
@@ -659,10 +722,12 @@ def test_iter_presets_defaults_to_all_registered_families_and_rejects_unknown_fa
     assert iter_presets() == (
         *UNIVERSE_PRESETS,
         *RANKING_SCHEMA_PRESETS,
+        *STRATEGY_PRESETS,
         *REBALANCE_POLICY_PRESETS,
         *RISK_POLICY_PRESETS,
     )
     assert iter_presets(["rankingSchema"]) == RANKING_SCHEMA_PRESETS
+    assert iter_presets(["strategy"]) == STRATEGY_PRESETS
     assert iter_presets(["rebalancePolicy"]) == REBALANCE_POLICY_PRESETS
     assert iter_presets(["riskPolicy"]) == RISK_POLICY_PRESETS
     assert not any(

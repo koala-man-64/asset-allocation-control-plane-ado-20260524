@@ -9,6 +9,7 @@ from core.backtest_runtime import (
     PolicyRuntimeState,
     ResolvedBacktestDefinition,
     _apply_strategy_risk_policy,
+    _load_slow_frames,
     _regime_activation_multiplier,
     _regime_context_for_session,
     _schedule_rebalance_targets,
@@ -20,6 +21,50 @@ from core.ranking_engine.contracts import RankingSchemaConfig
 from core.strategy_engine.contracts import StrategyConfig, UniverseDefinition
 from core.strategy_engine import universe as universe_service
 from core.strategy_engine.position_state import PositionState
+
+
+class _CursorDescription:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class _FrameCursor:
+    def __init__(self, rows: list[tuple[object, ...]]) -> None:
+        self.rows = rows
+        self.query = ""
+        self.params: list[object] | None = None
+        self.description = [
+            _CursorDescription("as_of"),
+            _CursorDescription("symbol"),
+            _CursorDescription("__backtest_value_0"),
+        ]
+
+    def __enter__(self) -> "_FrameCursor":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+    def execute(self, query: str, params: list[object]) -> None:
+        self.query = query
+        self.params = params
+
+    def fetchall(self) -> list[tuple[object, ...]]:
+        return self.rows
+
+
+class _FrameConnection:
+    def __init__(self, cursor: _FrameCursor) -> None:
+        self.cursor_instance = cursor
+
+    def __enter__(self) -> "_FrameConnection":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+    def cursor(self) -> _FrameCursor:
+        return self.cursor_instance
 
 
 def _sample_universe() -> UniverseDefinition:
@@ -104,6 +149,47 @@ def _sample_definition() -> ResolvedBacktestDefinition:
         ranking_universe_version=5,
         ranking_universe=universe,
     )
+
+
+def test_load_slow_frames_queries_core_schema_and_aliases_security_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _FrameCursor(rows=[(pd.Timestamp("2026-01-01T00:00:00Z"), "spy", "SPY")])
+    monkeypatch.setattr("core.backtest_runtime.connect", lambda _dsn: _FrameConnection(cursor))
+    table_specs = {
+        "symbols": universe_service.UniverseTableSpec(
+            schema="core",
+            name="symbols",
+            as_of_column="updated_at",
+            as_of_kind="slower",
+            columns={
+                "updated_at": universe_service.UniverseColumnSpec(
+                    "updated_at",
+                    "timestamp with time zone",
+                    "datetime",
+                    universe_service._NUMBER_OPERATORS,
+                ),
+                "symbol": universe_service.UniverseColumnSpec(
+                    "symbol",
+                    "text",
+                    "string",
+                    universe_service._STRING_OPERATORS,
+                ),
+            },
+        )
+    }
+
+    frames = _load_slow_frames(
+        "postgresql://test",
+        table_specs=table_specs,
+        required_columns={"symbols": {"symbol"}},
+        as_of_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+        bar_size=None,
+    )
+
+    assert 'FROM "core"."symbols"' in cursor.query
+    assert 'AS "__backtest_value_0"' in cursor.query
+    assert cursor.params == [datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc)]
+    assert frames["symbols"]["symbol"].tolist() == ["SPY"]
+    assert frames["symbols"]["symbols__symbol"].tolist() == ["SPY"]
 
 
 def test_score_snapshot_breaks_ties_by_symbol() -> None:

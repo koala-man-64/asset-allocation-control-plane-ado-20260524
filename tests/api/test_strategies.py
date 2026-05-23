@@ -107,6 +107,40 @@ def test_get_strategy_detail(client, mock_repo):
     assert response.json()["config"]["universeConfigName"] == "large-cap-quality"
     assert response.json()["config"]["intrabarConflictPolicy"] == "stop_first"
 
+
+def test_get_spy_benchmark_strategy_detail(client, mock_repo):
+    repo_instance = mock_repo.return_value
+    repo_instance.get_strategy.return_value = {
+        "name": "benchmark_spy_buy_hold",
+        "type": "configured",
+        "description": "Long-only SPY buy-and-hold benchmark strategy.",
+        "updated_at": "2026-05-22T00:00:00Z",
+        "config": {
+            "universeConfigName": "u00_spy_benchmark",
+            "universeConfigVersion": 1,
+            "rankingSchemaName": "benchmark_spy_identity_rank",
+            "rankingSchemaVersion": 1,
+            "rebalance": "monthly",
+            "longOnly": True,
+            "topN": 1,
+            "lookbackWindow": 1,
+            "holdingPeriod": 252,
+            "costModel": "default",
+            "intrabarConflictPolicy": "stop_first",
+            "exits": [],
+        },
+    }
+
+    response = client.get("/api/strategies/benchmark_spy_buy_hold/detail")
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "benchmark_spy_buy_hold"
+    assert response.json()["type"] == "configured"
+    assert response.json()["config"]["universeConfigName"] == "u00_spy_benchmark"
+    assert response.json()["config"]["topN"] == 1
+    assert response.json()["config"]["exits"] == []
+
+
 def test_save_strategy(client, mock_repo):
     repo_instance = mock_repo.return_value
     repo_instance.save_strategy.return_value = None
