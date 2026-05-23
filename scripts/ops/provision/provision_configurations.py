@@ -201,7 +201,12 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
     from core.ranking_engine.compat import normalize_ranking_schema_config_payload
     from core.ranking_engine.contracts import RankingSchemaConfig
     from core.ranking_repository import RankingRepository
-    from core.strategy_engine.contracts import RebalancePolicy, StrategyConfig, StrategyRiskPolicy, UniverseDefinition
+    from core.strategy_engine.contracts import (
+        RebalancePolicy,
+        RiskPolicyConfig,
+        StrategyConfig,
+        UniverseDefinition,
+    )
     from core.strategy_repository import StrategyRepository
     from core.universe_repository import UniverseRepository
 
@@ -267,19 +272,20 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
                 config=normalized_config,
             )
         elif preset.family == "riskPolicy":
-            raw_policy = preset.config.get("policy") if isinstance(preset.config.get("policy"), dict) else preset.config
-            normalized_config = {
-                "policy": StrategyRiskPolicy.model_validate(raw_policy).model_dump(
-                    mode="json",
-                    exclude_none=True,
-                    exclude_unset=True,
-                )
-            }
+            normalized_config = RiskPolicyConfig.model_validate(preset.config).model_dump(
+                mode="json",
+                exclude_none=True,
+                exclude_unset=True,
+            )
             saved = config_library_repo.create_config_if_missing(
                 "riskPolicy",
                 name=preset.name,
                 description=preset.description,
                 config=normalized_config,
+                status=preset.status,
+                intended_use=preset.intended_use,
+                thesis=preset.thesis,
+                what_to_monitor=list(preset.what_to_monitor),
             )
         else:
             raise ValueError(f"Unsupported preset family '{preset.family}'.")

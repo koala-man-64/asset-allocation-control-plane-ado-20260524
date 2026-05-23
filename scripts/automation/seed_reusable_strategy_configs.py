@@ -13,6 +13,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core.config_library_repository import ConfigLibraryRepository
+from core.configuration_presets import RISK_POLICY_PRESETS
 from core.ranking_repository import RankingRepository
 from core.universe_repository import UniverseRepository
 
@@ -395,151 +396,15 @@ def _complete_risk_policy(
 
 
 RISK_POLICIES = {
-    "research_observe_only": {
-        "description": "Research-only policy; no live orders and every material overlay is audit-visible.",
-        "config": _complete_risk_policy(
-            operating_mode="research_observe_only",
-            allowed_sides=["long"],
-            max_gross=50,
-            max_net=50,
-            max_single_name=3,
-            max_sector=15,
-            stop_loss=5,
-            reduction=50,
-            max_adv_participation=3,
-            min_liquidity_score=70,
-            max_exit_horizon_days=2,
-            max_drawdown_block=7,
-            event_gate=True,
-            stress_gate=True,
-        ),
-    },
-    "paper_controlled_pilot": {
-        "description": "Paper-trading pilot with tight concentration, liquidity, and data-quality gates.",
-        "config": _complete_risk_policy(
-            operating_mode="paper_controlled_pilot",
-            allowed_sides=["long"],
-            max_gross=75,
-            max_net=75,
-            max_single_name=4,
-            max_sector=18,
-            stop_loss=6,
-            reduction=50,
-            max_adv_participation=4,
-            min_liquidity_score=65,
-            max_exit_horizon_days=3,
-            max_drawdown_block=8,
-            event_gate=True,
-            stress_gate=True,
-        ),
-    },
-    "core_diversified_long": {
-        "description": "Production-candidate diversified long-only equity risk policy.",
-        "config": _complete_risk_policy(
-            operating_mode="core_diversified_long",
-            allowed_sides=["long"],
-            max_gross=100,
-            max_net=100,
-            max_single_name=6,
-            max_sector=25,
-            stop_loss=8,
-            reduction=50,
-            max_adv_participation=7.5,
-            min_liquidity_score=55,
-            max_exit_horizon_days=4,
-            max_drawdown_block=12,
-        ),
-    },
-    "balanced_long_short": {
-        "description": "Balanced long/short policy with borrow enforcement and lower net exposure.",
-        "config": _complete_risk_policy(
-            operating_mode="balanced_long_short",
-            allowed_sides=["long", "short"],
-            max_gross=150,
-            max_net=65,
-            max_single_name=5,
-            max_sector=22,
-            stop_loss=7,
-            reduction=50,
-            max_adv_participation=6,
-            min_liquidity_score=60,
-            max_exit_horizon_days=4,
-            max_drawdown_block=10,
-            stress_gate=True,
-        ),
-    },
-    "liquidity_constrained_smid": {
-        "description": "Small/mid-cap liquidity-constrained policy with tight ADV and exit-horizon controls.",
-        "config": _complete_risk_policy(
-            operating_mode="liquidity_constrained_smid",
-            allowed_sides=["long"],
-            max_gross=80,
-            max_net=80,
-            max_single_name=3.5,
-            max_sector=18,
-            stop_loss=6,
-            reduction=60,
-            max_adv_participation=2.5,
-            min_liquidity_score=75,
-            max_exit_horizon_days=2,
-            max_drawdown_block=8,
-            stress_gate=True,
-        ),
-    },
-    "catalyst_event_guarded": {
-        "description": "Catalyst-aware policy that blocks new exposure around earnings, macro, and corporate-action events.",
-        "config": _complete_risk_policy(
-            operating_mode="catalyst_event_guarded",
-            allowed_sides=["long"],
-            max_gross=90,
-            max_net=90,
-            max_single_name=4,
-            max_sector=20,
-            stop_loss=5,
-            reduction=60,
-            max_adv_participation=5,
-            min_liquidity_score=65,
-            max_exit_horizon_days=3,
-            max_drawdown_block=7,
-            event_gate=True,
-            stress_gate=True,
-        ),
-    },
-    "stress_de_risk_mode": {
-        "description": "Reduce-only stress policy for de-risking without opening new exposure.",
-        "config": _complete_risk_policy(
-            operating_mode="stress_de_risk_mode",
-            allowed_sides=["long"],
-            max_gross=35,
-            max_net=35,
-            max_single_name=2,
-            max_sector=10,
-            stop_loss=3,
-            reduction=75,
-            reduce_only=True,
-            max_adv_participation=2,
-            min_liquidity_score=80,
-            max_exit_horizon_days=1,
-            max_drawdown_block=5,
-            event_gate=True,
-            stress_gate=True,
-        ),
-    },
-    "balanced_long_only": {
-        "description": "Balanced long-only strategy stop policy.",
-        "config": {
-            "policy": {
-                "enabled": True,
-                "scope": "strategy",
-                "stopLoss": {
-                    "thresholdPct": 8,
-                    "action": "reduce_exposure",
-                    "reductionPct": 50,
-                },
-                "reentry": {"cooldownBars": 5, "requireApproval": False},
-            }
-        },
+    preset.name: {
+        "description": preset.description,
+        "config": preset.config,
+        "status": preset.status,
+        "intendedUse": preset.intended_use,
+        "thesis": preset.thesis,
+        "whatToMonitor": list(preset.what_to_monitor),
     }
+    for preset in RISK_POLICY_PRESETS
 }
 
 EXIT_POLICIES = {
@@ -594,10 +459,12 @@ def _ensure_library_config(repo: ConfigLibraryRepository, family: str, name: str
         name=name,
         description=preset["description"],
         config=preset["config"],
-        status="active",
-        intended_use="research",
-        thesis="Starter preset for reusable strategy-config backtests.",
-        what_to_monitor=["validation metrics", "turnover", "drawdown", "data coverage"],
+        status=str(preset.get("status") or "active"),
+        intended_use=str(preset.get("intendedUse") or "research"),
+        thesis=str(preset.get("thesis") or "Starter preset for reusable strategy-config backtests."),
+        what_to_monitor=list(
+            preset.get("whatToMonitor") or ["validation metrics", "turnover", "drawdown", "data coverage"]
+        ),
     )
 
 

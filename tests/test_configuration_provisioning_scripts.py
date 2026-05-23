@@ -117,7 +117,7 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert schema_checks == [["universe", "rankingSchema", "strategy", "rebalancePolicy", "riskPolicy"]]
     assert summary["families"] == ["universe", "rankingSchema", "strategy", "rebalancePolicy", "riskPolicy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 94
+    assert summary["skipped"] == 99
     assert len(ranking_names) == 42
     assert ranking_names[0] == "benchmark_spy_identity_rank"
     assert "research_qullamaggie_qmom_breakout" in ranking_names
@@ -126,4 +126,4 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert "research_runner_day1_survivor" in ranking_names
     assert ranking_names[-1] == "overlay_cross_domain_defensive_balance_sheet_risk_off"
     assert strategy_names == ["benchmark_spy_buy_hold"]
-    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 7
+    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 12

@@ -16,7 +16,12 @@ from core.configuration_presets import (
 )
 from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_engine.service import _evaluate_universe_mask, _score_rankings_dataframe
-from core.strategy_engine.contracts import RebalancePolicy, StrategyConfig, StrategyRiskPolicy, UniverseDefinition
+from core.strategy_engine.contracts import (
+    RebalancePolicy,
+    RiskPolicyConfig,
+    StrategyConfig,
+    UniverseDefinition,
+)
 from core.strategy_engine.universe import UNIVERSE_FIELD_MAP
 from core.gold_column_lookup_catalog import expected_gold_lookup_columns
 
@@ -72,13 +77,18 @@ EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
 ]
 
 EXPECTED_RISK_POLICY_PRESET_NAMES = [
-    "ncb01_strategy_soft_freeze",
-    "ncb02_strategy_core_band",
-    "ncb03_strategy_pilot_band",
-    "ncb04_strategy_defensive_band",
-    "ncb05_strategy_long_short_band",
-    "ncb06_catalyst_event_guarded",
-    "ncb07_strategy_stress_de_risk",
+    "research_observe_only",
+    "paper_controlled_pilot",
+    "core_diversified_long",
+    "core_diversified_long_defensive_nav",
+    "balanced_long_short",
+    "market_neutral_validation",
+    "liquidity_constrained_smid",
+    "catalyst_event_guarded",
+    "correlation_shock_reducer",
+    "sleeve_volatility_guard",
+    "data_quality_quarantine",
+    "stress_de_risk_mode",
 ]
 
 EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
@@ -210,7 +220,7 @@ def test_risk_policy_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RISK_POLICY_PRESETS]
 
     assert names == EXPECTED_RISK_POLICY_PRESET_NAMES
-    assert len(names) == 7
+    assert len(names) == 12
     assert len(set(names)) == len(names)
 
 
@@ -259,13 +269,30 @@ def test_rebalance_policy_presets_validate_against_rebalance_policy() -> None:
 def test_risk_policy_presets_validate_against_strategy_risk_policy() -> None:
     for preset in RISK_POLICY_PRESETS:
         assert preset.family == "riskPolicy"
-        assert set(preset.config) == {"policy"}
-        validated = StrategyRiskPolicy.model_validate(preset.config["policy"])
+        assert set(preset.config) <= {"policy", "regimeGate"}
+        validated_config = RiskPolicyConfig.model_validate(preset.config)
+        validated = validated_config.policy
         assert validated.enabled is True
-        assert validated.scope == "strategy"
-        # These are reusable NAV circuit-breaker overlays, not complete operating-mode risk policies.
-        assert validated.operatingMode is None
-        assert validated.stopLoss is not None or validated.takeProfit is not None
+        assert validated.scope in {"strategy", "sleeve"}
+        assert validated.operatingMode is not None
+        assert validated.stopLoss is not None
+        assert validated.exposureLimits is not None
+        assert validated.tradingPermissions is not None
+        assert validated.liquidityLimits is not None
+        assert validated.overlays is not None
+        assert validated.dataQualityGates is not None
+        assert validated.audit is not None
+        assert validated.tradingPermissions.allowLiveOrders is False
+        assert validated.tradingPermissions.requireOrderConfirmation is True
+        assert validated.tradingPermissions.requireDifferentApprover is True
+        assert validated.audit.requirePolicySnapshotHash is True
+        assert validated.audit.recordTriggeredOverlays is True
+        if validated.stopLoss.enabled:
+            assert validated.stopLoss.thresholdPct == validated.exposureLimits.drawdownReducePct
+        if validated.strategyVolatilityTolerance is not None:
+            assert validated.strategyVolatilityTolerance.metric in {"realized_vol_20d", "realized_vol_60d"}
+        if validated_config.regimeGate is not None:
+            assert validated_config.regimeGate.blockedRegimes
 
 
 def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None:
@@ -333,15 +360,37 @@ def test_rebalance_policy_presets_use_static_supported_values() -> None:
         ), preset.name
 
 
-def test_risk_policy_presets_use_static_supported_nav_circuit_values() -> None:
-    allowed_policy_keys = {"enabled", "scope", "stopLoss", "takeProfit", "reentry"}
+def test_risk_policy_presets_use_static_supported_complete_control_values() -> None:
+    allowed_policy_keys = {
+        "enabled",
+        "operatingMode",
+        "scope",
+        "stopLoss",
+        "takeProfit",
+        "reentry",
+        "exposureLimits",
+        "strategyVolatilityTolerance",
+        "tradingPermissions",
+        "liquidityLimits",
+        "overlays",
+        "dataQualityGates",
+        "audit",
+    }
     allowed_stop_actions = {"reduce_exposure", "liquidate", "freeze_buys"}
     allowed_take_profit_actions = {"reduce_exposure", "rebalance_to_target"}
+    allowed_overlay_actions = {
+        "warn",
+        "reduce_exposure",
+        "freeze_buys",
+        "block_new_orders",
+        "reduce_only",
+        "liquidate",
+    }
 
     for preset in RISK_POLICY_PRESETS:
         policy = preset.config["policy"]
         assert set(policy) <= allowed_policy_keys
-        assert policy["scope"] == "strategy"
+        assert policy["scope"] in {"strategy", "sleeve"}
         if "stopLoss" in policy:
             stop_loss = policy["stopLoss"]
             assert stop_loss["basis"] == f"{policy['scope']}_nav_drawdown"
@@ -349,6 +398,7 @@ def test_risk_policy_presets_use_static_supported_nav_circuit_values() -> None:
             assert stop_loss["action"] in allowed_stop_actions
             if stop_loss["action"] == "reduce_exposure":
                 assert 0 < stop_loss["reductionPct"] <= 100
+            assert stop_loss["thresholdPct"] == policy["exposureLimits"]["drawdownReducePct"]
         if "takeProfit" in policy:
             take_profit = policy["takeProfit"]
             assert take_profit["basis"] == f"{policy['scope']}_nav_gain"
@@ -356,6 +406,31 @@ def test_risk_policy_presets_use_static_supported_nav_circuit_values() -> None:
             assert take_profit["action"] in allowed_take_profit_actions
             if take_profit["action"] == "reduce_exposure":
                 assert 0 < take_profit["reductionPct"] <= 100
+        assert policy["exposureLimits"]["drawdownBlockPct"] >= policy["exposureLimits"]["drawdownReducePct"]
+        assert policy["exposureLimits"]["weeklyLossLimitPct"] >= policy["exposureLimits"]["dailyLossLimitPct"]
+        assert policy["tradingPermissions"]["allowedSides"]
+        assert policy["tradingPermissions"]["allowedAssetClasses"]
+        assert policy["tradingPermissions"]["allowLiveOrders"] is False
+        assert policy["tradingPermissions"]["requireOrderConfirmation"] is True
+        assert policy["tradingPermissions"]["requireDifferentApprover"] is True
+        if "short" in policy["tradingPermissions"]["allowedSides"]:
+            assert policy["tradingPermissions"]["requireBorrowLocate"] is True
+        if policy["tradingPermissions"]["optionsMode"] != "blocked":
+            assert "option" in policy["tradingPermissions"]["allowedAssetClasses"]
+        if policy.get("strategyVolatilityTolerance"):
+            assert policy["strategyVolatilityTolerance"]["metric"] in {"realized_vol_20d", "realized_vol_60d"}
+        for rules in policy["overlays"].values():
+            for rule in rules:
+                assert rule["action"] in allowed_overlay_actions
+                assert 0 <= rule.get("cooldownBars", 0)
+                if "exposureReductionPct" in rule:
+                    assert 0 < rule["exposureReductionPct"] <= 100
+        assert policy["dataQualityGates"]["requireSymbolIdentityLock"] is True
+        assert policy["dataQualityGates"]["corporateActionPolicy"] == "freeze"
+        assert policy["dataQualityGates"]["requiredAdjustmentStatuses"]
+        assert policy["dataQualityGates"]["minCoveragePct"] >= 95
+        assert policy["audit"]["requirePolicySnapshotHash"] is True
+        assert policy["audit"]["recordTriggeredOverlays"] is True
         assert not any(
             isinstance(value, str) and ("${" in value or "}" in value)
             for value in _walk(policy)

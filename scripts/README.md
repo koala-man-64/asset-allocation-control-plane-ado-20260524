@@ -45,14 +45,14 @@ If you change FastAPI request or response models, including imported shared Pyda
 - Preset configuration provision: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1`
 - Ranking-schema preset provision only: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family rankingSchema`
 - Rebalance-policy preset provision only: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family rebalancePolicy`
-- NAV circuit-breaker risk-policy preset provision only: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family riskPolicy`
+- Curated risk-policy preset provision only: `powershell -ExecutionPolicy Bypass -File .\scripts\ops\provision\provision_configurations.ps1 -Family riskPolicy`
 
 `provision_entra_oidc.ps1` keeps app roles user-only unless a role explicitly needs service-principal assignment.
 By default it grants the operator baseline/read-oriented roles only. Add `-GrantOperatorAdminRoles` for
 operational write roles, and add `-GrantOperatorDestructiveRoles` only for purge-approved operator accounts.
 
 Run `provision_configurations.ps1` after Postgres migrations. With no `-Family` argument it provisions all registered
-preset families, currently universe, ranking-schema, rebalance-policy, and NAV circuit-breaker risk-policy configs. It is
+preset families, currently universe, ranking-schema, rebalance-policy, and curated risk-policy configs. It is
 safe to rerun when preset configs are unchanged; same-name rows with different config hashes fail instead of overwriting
 user-edited configuration rows. Ranking-schema-only provisioning assumes the referenced universe configs already exist;
 for a fresh database, run all families together or provision the universe family first.
