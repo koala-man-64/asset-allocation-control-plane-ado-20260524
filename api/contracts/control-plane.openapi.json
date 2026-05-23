@@ -37413,6 +37413,24 @@
             }
           },
           {
+            "description": "Strategy context for server-side ranking and universe eligibility.",
+            "in": "query",
+            "name": "strategy_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Strategy context for server-side ranking and universe eligibility.",
+              "title": "Strategy Name"
+            }
+          },
+          {
             "description": "Ranking schema name to apply before screener filters.",
             "in": "query",
             "name": "ranking_schema_name",

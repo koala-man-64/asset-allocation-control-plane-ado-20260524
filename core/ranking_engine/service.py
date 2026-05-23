@@ -144,15 +144,18 @@ def materialize_strategy_rankings(
         raise
 
 
-def compute_schema_rankings_for_screener(
+def compute_strategy_rankings_for_screener(
     dsn: str,
     *,
+    strategy_name: str,
     ranking_schema: RankingSchemaConfig,
     as_of_date: date,
 ) -> pd.DataFrame:
     table_specs = universe_service._load_gold_table_specs(dsn)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
-    required_columns = _collect_required_columns(None, ranking_universe, ranking_schema)
+    strategy = _load_strategy(dsn, strategy_name)
+    strategy_config = strategy["config"]
+    strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
+    required_columns = _collect_ranking_execution_required_columns(strategy_universe, ranking_schema)
     frames = _load_table_frames(
         dsn,
         table_specs=table_specs,
@@ -164,7 +167,7 @@ def compute_schema_rankings_for_screener(
     if merged.empty:
         return _empty_rankings_dataframe(ranking_schema, include_components=True)
 
-    filtered = merged[_evaluate_universe_mask(merged, ranking_universe.root)].copy()
+    filtered = merged[_evaluate_universe_mask(merged, strategy_universe.root)].copy()
     if filtered.empty:
         return _empty_rankings_dataframe(ranking_schema, include_components=True)
 
@@ -201,8 +204,7 @@ def _resolve_date_range(
 
     table_specs = universe_service._load_gold_table_specs(dsn)
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
-    referenced_tables = _collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
+    referenced_tables = _collect_ranking_execution_required_columns(strategy_universe, ranking_schema)
     candidate_dates: list[date] = []
     with connect(dsn) as conn:
         with conn.cursor() as cur:
@@ -239,17 +241,13 @@ def _compute_rankings_dataframe(
 ) -> pd.DataFrame:
     table_specs = universe_service._load_gold_table_specs(dsn)
     strategy_universe = _resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = _resolve_ranking_universe(dsn, ranking_schema)
-    required_columns = _collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
+    required_columns = _collect_ranking_execution_required_columns(strategy_universe, ranking_schema)
     frames = _load_table_frames(dsn, table_specs=table_specs, required_columns=required_columns, start_date=start_date, end_date=end_date)
     merged = _merge_frames(frames)
     if merged.empty:
         return _empty_rankings_dataframe(ranking_schema)
 
-    filtered = merged[
-        _evaluate_universe_mask(merged, strategy_universe.root)
-        & _evaluate_universe_mask(merged, ranking_universe.root)
-    ].copy()
+    filtered = merged[_evaluate_universe_mask(merged, strategy_universe.root)].copy()
     if filtered.empty:
         return _empty_rankings_dataframe(ranking_schema)
 
@@ -336,19 +334,53 @@ def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> 
     return universe_service._normalize_universe_definition(universe.get("config") or {})
 
 
+def _merge_required_column_sets(*column_sets: dict[str, set[str]] | None) -> dict[str, set[str]]:
+    merged: dict[str, set[str]] = {}
+    for column_set in column_sets:
+        if not column_set:
+            continue
+        for table_name, columns in column_set.items():
+            merged.setdefault(table_name, set()).update(columns)
+    return merged
+
+
+def _collect_factor_required_columns(ranking_schema: RankingSchemaConfig) -> dict[str, set[str]]:
+    required: dict[str, set[str]] = {}
+    for group in ranking_schema.groups:
+        for factor in group.factors:
+            required.setdefault(factor.table, set()).add(factor.column)
+    return required
+
+
+def _collect_strategy_universe_required_columns(strategy_universe: UniverseDefinition | None) -> dict[str, set[str]]:
+    required: dict[str, set[str]] = {}
+    if strategy_universe is not None:
+        _collect_universe_columns(strategy_universe.root, required)
+    return required
+
+
+def _collect_ranking_execution_required_columns(
+    strategy_universe: UniverseDefinition,
+    ranking_schema: RankingSchemaConfig,
+) -> dict[str, set[str]]:
+    return _merge_required_column_sets(
+        _collect_strategy_universe_required_columns(strategy_universe),
+        _collect_factor_required_columns(ranking_schema),
+    )
+
+
 def _collect_required_columns(
     strategy_universe: UniverseDefinition | None,
     ranking_universe: UniverseDefinition,
     ranking_schema: RankingSchemaConfig,
 ) -> dict[str, set[str]]:
-    required: dict[str, set[str]] = {}
-    if strategy_universe is not None:
-        _collect_universe_columns(strategy_universe.root, required)
-    _collect_universe_columns(ranking_universe.root, required)
-    for group in ranking_schema.groups:
-        for factor in group.factors:
-            required.setdefault(factor.table, set()).add(factor.column)
-    return required
+    ranking_universe_required: dict[str, set[str]] = {}
+    _collect_universe_columns(ranking_universe.root, ranking_universe_required)
+    return _merge_required_column_sets(
+        _collect_strategy_universe_required_columns(strategy_universe),
+        ranking_universe_required,
+        _collect_factor_required_columns(ranking_schema),
+    )
 
 
 def _collect_universe_columns(node: UniverseGroup | UniverseCondition, required: dict[str, set[str]]) -> None:

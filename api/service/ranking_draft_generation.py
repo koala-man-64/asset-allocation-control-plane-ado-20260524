@@ -57,7 +57,7 @@ _GENERATION_SCHEMA: dict[str, Any] = {
                 "config": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": ["universeConfigName", "groups", "overallTransforms"],
+                    "required": ["groups", "overallTransforms"],
                     "properties": {
                         "universeConfigName": {
                             "anyOf": [{"type": "string", "minLength": 1, "maxLength": 128}, {"type": "null"}]
@@ -231,7 +231,6 @@ def _build_generation_prompt(
     hints = {
         "nameHint": request_payload.nameHint,
         "descriptionHint": request_payload.descriptionHint,
-        "universeConfigNameHint": request_payload.universeConfigNameHint,
         "intendedUse": request_payload.intendedUse,
         "previewStrategyName": request_payload.previewStrategyName,
         "previewAsOfDate": request_payload.previewAsOfDate.isoformat() if request_payload.previewAsOfDate else None,
@@ -255,7 +254,7 @@ def _build_generation_prompt(
         "Return only JSON that matches the provided structured output schema.\n"
         "Rules:\n"
         "- draft.identity.status must be draft and draft.identity.version must be 1.\n"
-        "- draft.config.universeConfigName must use universeConfigNameHint when provided; otherwise choose one of the available universe configs.\n"
+        "- draft.config.universeConfigName is a deprecated legacy field; prefer null unless a legacy compatibility value is explicitly required.\n"
         "- Use only factor table/column pairs from availableRankingCatalog.\n"
         "- Put requested signals that cannot be mapped to catalog fields in unmappedSignals; do not invent fields.\n"
         "- Use positive weights, unique group names, and unique factor names inside each group.\n"
@@ -306,13 +305,6 @@ def _validate_ranking_draft_response(
     universes: list[dict[str, Any]],
 ) -> None:
     config = RankingSchemaConfig.model_validate(response.draft.config)
-    known_universes = {str(item.get("name") or "").strip() for item in universes}
-    if not config.universeConfigName:
-        raise RankingDraftGenerationValidationError(
-            "Generated ranking schema config must reference universeConfigName."
-        )
-    if config.universeConfigName not in known_universes:
-        raise RankingDraftGenerationValidationError(f"Universe config '{config.universeConfigName}' not found.")
 
     catalog_fields = _catalog_field_map(catalog)
     for group in config.groups:

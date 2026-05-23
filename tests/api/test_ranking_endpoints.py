@@ -416,7 +416,7 @@ async def test_generate_ranking_draft_rejects_invalid_model_json(monkeypatch: py
 
 
 @pytest.mark.asyncio
-async def test_generate_ranking_draft_rejects_unknown_universe_from_model(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_generate_ranking_draft_ignores_unknown_legacy_universe_hint(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_ai_auth(monkeypatch)
     _patch_generation_dependencies(monkeypatch)
     app = create_app()
@@ -426,12 +426,12 @@ async def test_generate_ranking_draft_rejects_unknown_universe_from_model(monkey
     async with get_test_client(app) as client:
         response = await client.post(
             "/api/rankings/generate-draft",
-            json={"plaintext": "Rank momentum."},
+            json={"plaintext": "Rank momentum.", "universeConfigNameHint": "missing-universe"},
             headers={"Authorization": "Bearer token"},
         )
 
-    assert response.status_code == 400
-    assert "Universe config 'missing-universe' not found." in response.text
+    assert response.status_code == 200
+    assert response.json()["draft"]["config"]["universeConfigName"] == "missing-universe"
 
 
 @pytest.mark.asyncio
@@ -521,15 +521,20 @@ async def test_preview_rankings_accepts_draft_schema(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.asyncio
-async def test_save_ranking_schema_rejects_unknown_universe_reference(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_save_ranking_schema_accepts_missing_legacy_universe_reference(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setattr(UniverseRepository, "get_universe_config", lambda self, name: None)
+    captured: dict[str, object] = {}
+
+    def fake_save(self, **kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        return {"name": kwargs["name"], "version": 2}
+
+    monkeypatch.setattr(RankingRepository, "save_ranking_schema", fake_save)
 
     payload = {
         "name": "quality",
         "description": "Quality composite",
         "config": {
-            "universeConfigName": "missing-universe",
             "groups": [
                 {
                     "name": "quality",
@@ -556,8 +561,10 @@ async def test_save_ranking_schema_rejects_unknown_universe_reference(monkeypatc
     async with get_test_client(app) as client:
         response = await client.post("/api/rankings/", json=payload)
 
-    assert response.status_code == 400
-    assert "Universe config 'missing-universe' not found." in response.text
+    assert response.status_code == 200
+    assert response.json()["version"] == 2
+    assert captured["config"]["groups"][0]["name"] == "quality"
+    assert "universeConfigName" not in captured["config"]
 
 
 @pytest.mark.asyncio

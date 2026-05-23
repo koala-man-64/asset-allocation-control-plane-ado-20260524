@@ -22,7 +22,6 @@ from core.ranking_engine.contracts import RankingSchemaConfig
 from core.ranking_repository import RankingRepository
 from core.strategy_engine import StrategyConfig
 from core.strategy_repository import StrategyRepository
-from core.universe_repository import UniverseRepository
 
 logger = logging.getLogger(__name__)
 
@@ -145,12 +144,24 @@ def _load_domain_inputs() -> dict[str, DomainFreshnessInput]:
     return {domain: _load_domain_input(domain) for domain in _TRACKED_GOLD_DOMAINS}
 
 
-def _domain_names_for_required_columns(required_columns: dict[str, set[str]]) -> list[str]:
-    names = {
-        domain
-        for table_name, domain in _TABLE_TO_DOMAIN.items()
-        if required_columns.get(table_name)
-    }
+def _domain_names_for_required_columns(
+    required_columns: dict[str, set[str]],
+    *,
+    strict: bool = False,
+) -> list[str]:
+    names: set[str] = set()
+    unmapped_tables: list[str] = []
+    for table_name, columns in required_columns.items():
+        if not columns:
+            continue
+        domain = _TABLE_TO_DOMAIN.get(table_name)
+        if domain is None:
+            unmapped_tables.append(table_name)
+            continue
+        names.add(domain)
+    if strict and unmapped_tables:
+        joined = ", ".join(sorted(unmapped_tables))
+        raise ValueError(f"Ranking refresh depends on unmapped table(s): {joined}.")
     return sorted(names)
 
 
@@ -690,7 +701,7 @@ def _ranking_structural_state(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "strategy": payload.get("strategy"),
         "ranking": payload.get("ranking"),
-        "universe": payload.get("universe"),
+        "refreshColumns": payload.get("refreshColumns"),
         "domains": sorted((payload.get("domains") or {}).keys()),
     }
 
@@ -703,7 +714,6 @@ def _build_ranking_dependency_state(
 ) -> dict[str, Any] | None:
     strategy_repo = StrategyRepository(dsn)
     ranking_repo = RankingRepository(dsn)
-    universe_repo = UniverseRepository(dsn)
 
     strategy_record = strategy_repo.get_strategy(strategy_name)
     if not strategy_record:
@@ -731,21 +741,14 @@ def _build_ranking_dependency_state(
         )
     )
     strategy_universe = ranking_service._resolve_strategy_universe(dsn, strategy_config)
-    ranking_universe = ranking_service._resolve_ranking_universe(dsn, ranking_schema)
-    required_columns = ranking_service._collect_required_columns(strategy_universe, ranking_universe, ranking_schema)
-    required_domains = _domain_names_for_required_columns(required_columns)
-    universe_name = (
-        _normalize_text(strategy_revision.get("universe_name"))
-        or _normalize_text(strategy_config.universeConfigName)
-        or _normalize_text(ranking_schema.universeConfigName)
-    )
-    universe_version = int(strategy_revision.get("universe_version") or 0)
-    universe_revision = (
-        universe_repo.get_universe_config_revision(universe_name, version=universe_version)
-        if universe_name and universe_version > 0
-        else None
-    )
+    required_columns = ranking_service._collect_ranking_execution_required_columns(strategy_universe, ranking_schema)
+    required_domains = _domain_names_for_required_columns(required_columns, strict=True)
     domain_state = {domain: domain_inputs[domain].to_payload() for domain in required_domains if domain in domain_inputs}
+    refresh_columns = {
+        table_name: sorted(columns)
+        for table_name, columns in sorted(required_columns.items())
+        if columns
+    }
     return {
         "strategy": {
             "name": strategy_name,
@@ -757,11 +760,7 @@ def _build_ranking_dependency_state(
             "version": ranking_schema_version,
             "configHash": _normalize_text(ranking_revision.get("config_hash")),
         },
-        "universe": {
-            "name": universe_name,
-            "version": universe_version if universe_version > 0 else None,
-            "configHash": _normalize_text((universe_revision or {}).get("config_hash")),
-        },
+        "refreshColumns": refresh_columns,
         "domains": domain_state,
     }
 
@@ -1252,3 +1251,71 @@ def fail_ranking_refresh(
             if not cur.fetchone():
                 raise LookupError(f"Ranking refresh claim not found for strategy '{strategy_name}'.")
     return {"status": "ok", "strategyName": strategy_name}
+
+
+def guard_ranking_refresh(
+    dsn: str,
+    *,
+    strategy_name: str,
+    claim_token: str,
+    error: str,
+) -> dict[str, Any]:
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE core.ranking_refresh_state
+                SET
+                    status = 'guarded',
+                    claim_token = NULL,
+                    claimed_by = NULL,
+                    claimed_at = NULL,
+                    claim_expires_at = NULL,
+                    last_error = %s,
+                    updated_at = NOW()
+                WHERE strategy_name = %s AND claim_token = %s
+                RETURNING strategy_name
+                """,
+                (str(error)[:4000], strategy_name, claim_token),
+            )
+            if not cur.fetchone():
+                raise LookupError(f"Ranking refresh claim not found for strategy '{strategy_name}'.")
+    return {"status": "ok", "strategyName": strategy_name}
+
+
+def acknowledge_manual_full_ranking_refresh(
+    dsn: str,
+    *,
+    strategy_name: str,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    current_state = _build_ranking_dependency_state(
+        dsn,
+        strategy_name=strategy_name,
+        domain_inputs=_load_domain_inputs(),
+    )
+    if current_state is None:
+        _clear_ranking_refresh_state(dsn, strategy_name=strategy_name)
+        return {"status": "cleared", "strategyName": strategy_name}
+
+    fingerprint = _json_hash(current_state)
+    existing = _get_ranking_refresh_state(dsn, strategy_name)
+    _upsert_ranking_refresh_state(
+        dsn,
+        strategy_name=strategy_name,
+        dependency_fingerprint=fingerprint,
+        dependency_state=current_state,
+        dirty_start_date=None,
+        dirty_end_date=None,
+        status="idle",
+        last_materialized_fingerprint=fingerprint,
+        last_materialized_state=current_state,
+        last_materialized_at=_utc_now(),
+        last_run_id=_normalize_text(run_id),
+        last_error=None,
+    )
+    return {
+        "status": "ok",
+        "strategyName": strategy_name,
+        "previousStatus": existing.get("status") if existing else None,
+    }

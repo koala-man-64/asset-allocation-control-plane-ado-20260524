@@ -232,11 +232,6 @@ async def generate_ranking_draft(
         catalog = list_gold_ranking_catalog(dsn)
         universe_repo = UniverseRepository(dsn)
         universes = universe_repo.list_universe_configs()
-        if payload.universeConfigNameHint and not _universe_exists(universes, payload.universeConfigNameHint):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Universe config '{payload.universeConfigNameHint}' not found.",
-            )
         response = await generate_ranking_schema_draft(
             gateway=gateway,
             auth_context=auth_context,
@@ -272,11 +267,6 @@ async def generate_ranking_draft(
         raise HTTPException(status_code=500, detail="Failed to generate ranking draft.") from exc
 
 
-def _universe_exists(universes: list[dict[str, Any]], name: str) -> bool:
-    normalized = str(name or "").strip()
-    return any(str(item.get("name") or "").strip() == normalized for item in universes)
-
-
 @router.get("/{name}/detail", response_model=RankingSchemaDetailResponse)
 async def get_ranking_schema_detail(name: str, request: Request) -> RankingSchemaDetailResponse:
     validate_auth(request)
@@ -297,15 +287,7 @@ async def get_ranking_schema_revision(name: str, version: int, request: Request)
 @router.post("/")
 async def save_ranking_schema(payload: RankingSchemaUpsertRequest, request: Request) -> dict[str, Any]:
     validate_auth(request)
-    if not payload.config.universeConfigName:
-        raise HTTPException(status_code=400, detail="Ranking schema config must reference universeConfigName.")
     dsn = _require_postgres_dsn(request)
-    universe_repo = UniverseRepository(dsn)
-    if not universe_repo.get_universe_config(payload.config.universeConfigName):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Universe config '{payload.config.universeConfigName}' not found.",
-        )
     repo = RankingRepository(dsn)
     try:
         saved = repo.save_ranking_schema(

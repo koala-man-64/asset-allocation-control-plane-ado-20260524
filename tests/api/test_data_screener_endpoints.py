@@ -219,7 +219,8 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
                 return {"name": name, "version": 2, "description": "", "config": ranking_config}
             return None
 
-    def fake_compute_rankings(_dsn: str, *, ranking_schema: Any, as_of_date: Any) -> pd.DataFrame:
+    def fake_compute_rankings(_dsn: str, *, strategy_name: str, ranking_schema: Any, as_of_date: Any) -> pd.DataFrame:
+        assert strategy_name == "quality-trend"
         assert as_of_date.isoformat() == "2025-01-02"
         assert [group.name for group in ranking_schema.groups] == ["Momentum", "Liquidity"]
         return pd.DataFrame(
@@ -233,7 +234,7 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
     monkeypatch.setattr("api.endpoints.data._query_symbols", lambda _conn, *, q=None: symbols_df.copy())
     monkeypatch.setattr("api.endpoints.data._query_postgres_market_snapshot", lambda _conn, _date: market_df.copy())
     monkeypatch.setattr("api.endpoints.data.RankingRepository", FakeRankingRepository)
-    monkeypatch.setattr("api.endpoints.data.compute_schema_rankings_for_screener", fake_compute_rankings)
+    monkeypatch.setattr("api.endpoints.data.compute_strategy_rankings_for_screener", fake_compute_rankings)
 
     app = create_app()
     async with get_test_client(app) as client:
@@ -241,6 +242,7 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
             "/api/data/screener",
             params={
                 "as_of": "2025-01-02",
+                "strategy_name": "quality-trend",
                 "ranking_schema_name": "quality_momentum",
                 "ranking_schema_version": 2,
                 "sort": "ranking_score",
@@ -266,9 +268,25 @@ async def test_screener_endpoint_returns_schema_rankings(monkeypatch: pytest.Mon
         {"name": "Liquidity", "score": 0.94},
     ]
     assert all(row["symbol"] != "ZZZZ" for row in payload["rows"])
+    assert payload["filters"]["strategy_name"] == "quality-trend"
     assert payload["filters"]["ranking_schema_name"] == "quality_momentum"
     assert payload["filters"]["ranking_schema_version"] == 2
     assert payload["filters"]["sort"] == "ranking_score"
+
+
+@pytest.mark.asyncio
+async def test_screener_endpoint_rejects_schema_ranking_without_strategy_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        resp = await client.get(
+            "/api/data/screener",
+            params={"ranking_schema_name": "quality_momentum", "ranking_schema_version": 2},
+        )
+
+    assert resp.status_code == 400
+    assert "ranking_schema_name requires strategy_name" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -301,7 +319,12 @@ async def test_screener_endpoint_rejects_missing_ranking_schema(monkeypatch: pyt
     async with get_test_client(app) as client:
         resp = await client.get(
             "/api/data/screener",
-            params={"as_of": "2025-01-02", "ranking_schema_name": "missing", "ranking_schema_version": 7},
+            params={
+                "as_of": "2025-01-02",
+                "strategy_name": "quality-trend",
+                "ranking_schema_name": "missing",
+                "ranking_schema_version": 7,
+            },
         )
 
     assert resp.status_code == 404
