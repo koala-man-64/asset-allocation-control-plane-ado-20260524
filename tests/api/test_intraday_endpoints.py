@@ -73,6 +73,12 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
         alreadyPresentSymbols=["AAPL"],
         queuedRun=append_run,
     )
+    removed_watchlist_payload = watchlist_summary.model_dump(mode="json")
+    removed_watchlist_payload["symbolCount"] = 1
+    removed_watchlist = IntradayWatchlistDetail(
+        **removed_watchlist_payload,
+        symbols=["AAPL"],
+    )
     event = IntradayMonitorEvent(
         eventId="event-1",
         runId="run-1",
@@ -105,6 +111,7 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
     emitted: list[tuple[str, str]] = []
     deleted_watchlists: list[str] = []
     append_calls: list[dict[str, object]] = []
+    remove_calls: list[dict[str, object]] = []
     deleted_on_demand_symbols: list[str] = []
     on_demand_upsert_calls: list[dict[str, object]] = []
     on_demand_symbol = IntradayOnDemandSymbolConfig(
@@ -154,6 +161,20 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
             }
         )
         or append_response,
+    )
+    monkeypatch.setattr(
+        intraday_routes,
+        "remove_intraday_watchlist_symbols",
+        lambda dsn, watchlist_id, symbols, actor=None, request_id=None, reason=None: remove_calls.append(
+            {
+                "watchlist_id": watchlist_id,
+                "symbols": symbols,
+                "actor": actor,
+                "request_id": request_id,
+                "reason": reason,
+            }
+        )
+        or removed_watchlist,
     )
     monkeypatch.setattr(
         intraday_routes,
@@ -238,6 +259,11 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
             headers={"x-request-id": "req-append-1"},
             json={"symbols": ["nvda", " aapl "], "queueRun": True, "reason": " desk add "},
         )
+        remove_symbols_response = await client.delete(
+            "/api/intraday/watchlists/watch-1/symbols",
+            headers={"x-request-id": "req-remove-1"},
+            params=[("symbol", "msft"), ("symbol", " nvda "), ("reason", " desk remove ")],
+        )
         run_response = await client.post("/api/intraday/watchlists/watch-1/run")
         status_response = await client.get("/api/intraday/status")
         runs_response = await client.get("/api/intraday/runs")
@@ -259,6 +285,8 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
     assert append_symbols_response.status_code == 200
     assert append_symbols_response.json()["addedSymbols"] == ["NVDA"]
     assert append_symbols_response.json()["queuedRun"]["forceRefresh"] is False
+    assert remove_symbols_response.status_code == 200
+    assert remove_symbols_response.json()["symbols"] == ["AAPL"]
     assert run_response.status_code == 200
     assert run_response.json()["runId"] == "run-1"
     assert status_response.status_code == 200
@@ -289,11 +317,21 @@ async def test_intraday_public_routes_return_operator_payloads(monkeypatch: pyte
             "request_id": "req-append-1",
         }
     ]
+    assert remove_calls == [
+        {
+            "watchlist_id": "watch-1",
+            "symbols": ["msft", " nvda "],
+            "actor": None,
+            "request_id": "req-remove-1",
+            "reason": "desk remove",
+        }
+    ]
     assert emitted == [
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "on_demand_symbol.upserted"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.created"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.updated"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.symbols_added"),
+        (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.symbols_removed"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "run.enqueued"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "on_demand_symbol.deleted"),
         (intraday_routes.REALTIME_TOPIC_INTRADAY_MONITOR, "watchlist.deleted"),

@@ -573,6 +573,121 @@ def delete_intraday_watchlist(dsn: str, watchlist_id: str) -> None:
                 raise LookupError(f"Intraday watchlist '{watchlist_id}' not found.")
 
 
+def remove_intraday_watchlist_symbols(
+    dsn: str,
+    *,
+    watchlist_id: str,
+    symbols: Iterable[str],
+    actor: str | None = None,
+    request_id: str | None = None,
+    reason: str | None = None,
+) -> IntradayWatchlistDetail:
+    normalized_symbols = _normalize_symbols(symbols)
+    if not normalized_symbols:
+        raise ValueError("At least one symbol is required.")
+
+    with connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT watchlist_id
+                FROM {_WATCHLISTS_TABLE}
+                WHERE watchlist_id = %s
+                FOR UPDATE
+                """,
+                (watchlist_id,),
+            )
+            if cur.fetchone() is None:
+                raise LookupError(f"Intraday watchlist '{watchlist_id}' not found.")
+
+            cur.execute(
+                f"""
+                SELECT symbol
+                FROM {_WATCHLIST_SYMBOLS_TABLE}
+                WHERE watchlist_id = %s
+                ORDER BY symbol
+                """,
+                (watchlist_id,),
+            )
+            existing_symbols = [str(row[0]).upper() for row in cur.fetchall()]
+
+        existing_symbol_set = set(existing_symbols)
+        removed_symbols = [symbol for symbol in normalized_symbols if symbol in existing_symbol_set]
+        absent_symbols = [symbol for symbol in normalized_symbols if symbol not in existing_symbol_set]
+        symbol_count_before = len(existing_symbol_set)
+        symbol_count_after = symbol_count_before - len(removed_symbols)
+        if removed_symbols and symbol_count_after == 0:
+            raise ValueError("Intraday watchlists must retain at least one symbol.")
+
+        with conn.cursor() as cur:
+            if removed_symbols:
+                cur.execute(
+                    f"""
+                    DELETE FROM {_SYMBOL_STATUS_TABLE}
+                    WHERE watchlist_id = %s
+                      AND symbol = ANY(%s)
+                    """,
+                    (watchlist_id, removed_symbols),
+                )
+                cur.execute(
+                    f"""
+                    DELETE FROM {_WATCHLIST_SYMBOLS_TABLE}
+                    WHERE watchlist_id = %s
+                      AND symbol = ANY(%s)
+                    """,
+                    (watchlist_id, removed_symbols),
+                )
+                cur.execute(
+                    f"""
+                    UPDATE {_WATCHLISTS_TABLE}
+                    SET updated_at = now()
+                    WHERE watchlist_id = %s
+                    """,
+                    (watchlist_id,),
+                )
+
+            cur.execute(
+                f"""
+                INSERT INTO {_WATCHLIST_EVENTS_TABLE} (
+                    event_id,
+                    watchlist_id,
+                    event_type,
+                    actor,
+                    request_id,
+                    reason,
+                    symbols_added,
+                    symbols_already_present,
+                    symbol_count_before,
+                    symbol_count_after,
+                    event_payload,
+                    created_at
+                )
+                VALUES (%s, %s, 'symbols_removed', %s, %s, %s, '[]'::jsonb, '[]'::jsonb, %s, %s, %s::jsonb, now())
+                """,
+                (
+                    uuid.uuid4().hex,
+                    watchlist_id,
+                    actor,
+                    request_id,
+                    str(reason or "").strip() or None,
+                    symbol_count_before,
+                    symbol_count_after,
+                    _json_dumps(
+                        {
+                            "requestedSymbols": normalized_symbols,
+                            "removedSymbols": removed_symbols,
+                            "absentSymbols": absent_symbols,
+                        }
+                    ),
+                ),
+            )
+
+    watchlist = get_intraday_watchlist(dsn, watchlist_id)
+    if watchlist is None:
+        raise LookupError(f"Intraday watchlist '{watchlist_id}' not found after symbol removal.")
+    return watchlist
+
+
 def get_intraday_on_demand_symbol(dsn: str, symbol: str) -> IntradayOnDemandSymbolConfig | None:
     normalized_symbol = _normalize_symbol(symbol)
     with connect(dsn) as conn:

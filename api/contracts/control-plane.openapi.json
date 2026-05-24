@@ -42935,6 +42935,75 @@
       }
     },
     "/api/intraday/watchlists/{watchlist_id}/symbols": {
+      "delete": {
+        "operationId": "remove_intraday_watchlist_symbols_endpoint_api_intraday_watchlists__watchlist_id__symbols_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watchlist_id",
+            "required": true,
+            "schema": {
+              "title": "Watchlist Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Symbol",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntradayWatchlistDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Intraday Watchlist Symbols Endpoint",
+        "tags": [
+          "Intraday"
+        ]
+      },
       "post": {
         "operationId": "append_intraday_watchlist_symbols_endpoint_api_intraday_watchlists__watchlist_id__symbols_post",
         "parameters": [

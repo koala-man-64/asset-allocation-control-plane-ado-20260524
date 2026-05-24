@@ -36,6 +36,7 @@ from core.intraday_monitor_repository import (
     list_intraday_refresh_batches,
     list_intraday_symbol_status,
     list_intraday_watchlists,
+    remove_intraday_watchlist_symbols,
     upsert_intraday_on_demand_symbol,
     upsert_intraday_watchlist,
 )
@@ -242,6 +243,37 @@ def append_intraday_watchlist_symbols_endpoint(
         result.model_dump(mode="json"),
     )
     return result
+
+
+@router.delete("/watchlists/{watchlist_id}/symbols", response_model=IntradayWatchlistDetail)
+def remove_intraday_watchlist_symbols_endpoint(
+    watchlist_id: str,
+    request: Request,
+    symbol: list[str] = Query(..., min_length=1),
+    reason: str | None = Query(default=None),
+) -> IntradayWatchlistDetail:
+    auth_context = require_intraday_operator_access(request)
+    normalized_reason = str(reason or "").strip() or None
+    try:
+        watchlist = remove_intraday_watchlist_symbols(
+            _require_postgres_dsn(request),
+            watchlist_id=watchlist_id,
+            symbols=symbol,
+            actor=getattr(auth_context, "subject", None),
+            request_id=_request_id(request),
+            reason=normalized_reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _emit_realtime(
+        REALTIME_TOPIC_INTRADAY_MONITOR,
+        "watchlist.symbols_removed",
+        {"watchlist": watchlist.model_dump(mode="json"), "symbols": [str(item).strip().upper() for item in symbol]},
+    )
+    return watchlist
 
 
 @router.delete("/watchlists/{watchlist_id}")

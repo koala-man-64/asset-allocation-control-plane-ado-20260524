@@ -146,6 +146,72 @@ def test_append_intraday_watchlist_symbols_adds_symbols_and_queues_non_force_ref
     )
 
 
+def test_remove_intraday_watchlist_symbols_persists_audit_and_status_cleanup(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_results=[("watch-1",)],
+        fetchall_results=[[("AAPL",), ("MSFT",), ("NVDA",)]],
+    )
+    connection = _FakeConnection(cursor)
+
+    monkeypatch.setattr(repo, "connect", lambda _dsn: connection)
+    monkeypatch.setattr(
+        repo,
+        "get_intraday_watchlist",
+        lambda dsn, watchlist_id: repo.IntradayWatchlistDetail(
+            watchlistId=watchlist_id,
+            name="Tech Momentum",
+            enabled=True,
+            symbolCount=2,
+            symbols=["AAPL", "NVDA"],
+        ),
+    )
+
+    result = repo.remove_intraday_watchlist_symbols(
+        "postgresql://user:pass@localhost/db",
+        watchlist_id="watch-1",
+        symbols=[" msft ", "TSLA", "MSFT"],
+        actor="operator@example.com",
+        request_id="req-remove-1",
+        reason=" desk remove ",
+    )
+
+    assert result.symbols == ["AAPL", "NVDA"]
+    delete_status = next(call for call in cursor.execute_calls if repo._SYMBOL_STATUS_TABLE in call[0])
+    delete_symbol = next(call for call in cursor.execute_calls if "DELETE FROM core.intraday_watchlist_symbols" in call[0])
+    assert delete_status[1] == ("watch-1", ["MSFT"])
+    assert delete_symbol[1] == ("watch-1", ["MSFT"])
+    audit_insert = next(call for call in cursor.execute_calls if repo._WATCHLIST_EVENTS_TABLE in call[0])
+    assert audit_insert[1][2:] == (
+        "operator@example.com",
+        "req-remove-1",
+        "desk remove",
+        3,
+        2,
+        '{"absentSymbols":["TSLA"],"removedSymbols":["MSFT"],"requestedSymbols":["MSFT","TSLA"]}',
+    )
+
+
+def test_remove_intraday_watchlist_symbols_rejects_empty_watchlist(monkeypatch) -> None:
+    cursor = _FakeCursor(
+        fetchone_results=[("watch-1",)],
+        fetchall_results=[[("AAPL",)]],
+    )
+    connection = _FakeConnection(cursor)
+
+    monkeypatch.setattr(repo, "connect", lambda _dsn: connection)
+
+    try:
+        repo.remove_intraday_watchlist_symbols(
+            "postgresql://user:pass@localhost/db",
+            watchlist_id="watch-1",
+            symbols=["AAPL"],
+        )
+    except ValueError as exc:
+        assert str(exc) == "Intraday watchlists must retain at least one symbol."
+    else:
+        raise AssertionError("Expected empty watchlist removal to fail.")
+
+
 def test_enqueue_intraday_on_demand_refresh_queues_only_unblocked_symbols(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_results=[
