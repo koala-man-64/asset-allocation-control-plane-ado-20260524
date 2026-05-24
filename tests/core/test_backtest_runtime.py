@@ -9,6 +9,7 @@ from core.backtest_runtime import (
     PolicyRuntimeState,
     ResolvedBacktestDefinition,
     _apply_strategy_risk_policy,
+    _gate_decision,
     _load_slow_frames,
     _regime_activation_multiplier,
     _regime_context_for_session,
@@ -617,6 +618,7 @@ def test_strategy_risk_policy_applies_nav_stop_and_take_profit_baseline_reset() 
     assert state.strategy_cooldown_until_index == 6
     assert state.strategy_nav_baseline == 94000.0
     assert events[0]["reason_code"] == "nav_drawdown_stop_loss"
+    assert events[0]["action"] == "reduce_exposure"
 
     take_profit_policy = _policy_config(
         strategyRiskPolicy={
@@ -726,6 +728,191 @@ def test_strategy_risk_policy_applies_drawdown_block_without_losing_soft_stop_re
         "nav_drawdown_stop_loss",
         "nav_drawdown_block",
     ]
+
+
+def test_strategy_risk_regime_gate_blocks_policy_runtime_when_regime_matches() -> None:
+    blocked = _gate_decision(
+        {"blockedRegimes": ["high_volatility"]},
+        {"active_regimes": ["high_volatility"], "halt_flag": False},
+        model_name="default-regime",
+        model_version=1,
+    )
+    allowed = _gate_decision(
+        {"blockedRegimes": ["high_volatility"]},
+        {"active_regimes": ["trending_up"], "halt_flag": False},
+        model_name="default-regime",
+        model_version=1,
+    )
+
+    assert blocked["state"] == "inactive"
+    assert blocked["reasonCode"] == "blocked_regime"
+    assert allowed["state"] == "active"
+
+
+def test_strategy_risk_reduce_only_blocks_new_buys_and_size_increases() -> None:
+    policy = _policy_config(
+        rebalancePolicy={"frequency": "every_bar"},
+        strategyRiskPolicy={
+            "tradingPermissions": {
+                "allowedSides": ["long"],
+                "allowedAssetClasses": ["equity"],
+                "reduceOnly": True,
+            }
+        },
+    )
+    snapshot = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-03-03T14:30:00Z")] * 2,
+            "symbol": ["MSFT", "AAPL"],
+            "market_data__close": [100.0, 100.0],
+            "market_data__open": [100.0, 100.0],
+        }
+    )
+    positions = {
+        "MSFT": PositionState(
+            symbol="MSFT",
+            entry_date=datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc),
+            entry_price=100.0,
+            quantity=200.0,
+        )
+    }
+    events: list[dict[str, object]] = []
+
+    targets = _schedule_rebalance_targets(
+        [
+            {"symbol": "MSFT", "selected": True, "target_weight": 0.5},
+            {"symbol": "AAPL", "selected": True, "target_weight": 0.3},
+        ],
+        policy=policy.rebalancePolicy,
+        risk_policy=policy.strategyRiskPolicy,
+        state=PolicyRuntimeState(),
+        positions=positions,
+        snapshot=snapshot,
+        previous_close_by_symbol={"MSFT": 100.0},
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 14, 30, tzinfo=timezone.utc),
+        bar_index=0,
+        policy_event_rows=events,
+    )
+
+    assert targets == {"MSFT": 0.2}
+    assert any(
+        event["reason_code"] == "reduce_only"
+        and event["symbol"] == "MSFT"
+        and event["action"] == "reduce_only"
+        for event in events
+    )
+    assert any(
+        event["reason_code"] == "reduce_only"
+        and event["symbol"] == "AAPL"
+        and event["action"] == "block_new_orders"
+        for event in events
+    )
+
+
+def test_strategy_risk_policy_freezes_buys_on_data_quality_gate() -> None:
+    policy = _policy_config(
+        strategyRiskPolicy={
+            "dataQualityGates": {"maxQuoteAgeSeconds": 300},
+            "reentry": {"cooldownBars": 2},
+        }
+    ).strategyRiskPolicy
+    state = PolicyRuntimeState(strategy_nav_baseline=100000.0, strategy_nav_peak=100000.0)
+    events: list[dict[str, object]] = []
+    snapshot = pd.DataFrame(
+        {
+            "date": [pd.Timestamp("2026-03-03T14:30:00Z")],
+            "symbol": ["MSFT"],
+            "market_data__quote_age_seconds": [301],
+        }
+    )
+
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 15, 25, tzinfo=timezone.utc),
+        bar_index=5,
+        policy_event_rows=events,
+        snapshot=snapshot,
+    )
+
+    assert state.strategy_freeze_buys is True
+    assert state.strategy_cooldown_until_index == 7
+    assert events[0]["reason_code"] == "data_quality_gate"
+    assert events[0]["action"] == "freeze_buys"
+    assert events[0]["details"]["violations"][0]["field"] == "quoteAgeSeconds"
+
+
+def test_strategy_risk_policy_applies_vix_spike_halt_cooldown() -> None:
+    policy = _policy_config(
+        strategyRiskPolicy={
+            "vixSpikeHalt": {"threshold": 32, "streakBars": 2, "cooldownBars": 3},
+        }
+    ).strategyRiskPolicy
+    state = PolicyRuntimeState(strategy_nav_baseline=100000.0, strategy_nav_peak=100000.0)
+    events: list[dict[str, object]] = []
+
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 15, 30, tzinfo=timezone.utc),
+        bar_index=6,
+        policy_event_rows=events,
+        regime_row={"vix_spot_close": 33.0},
+    )
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 15, 35, tzinfo=timezone.utc),
+        bar_index=7,
+        policy_event_rows=events,
+        regime_row={"vix_spot_close": 34.0},
+    )
+
+    assert state.strategy_freeze_buys is True
+    assert state.strategy_cooldown_until_index == 10
+    assert events[0]["reason_code"] == "vix_spike_halt"
+    assert events[0]["details"]["streakBars"] == 2
+
+
+def test_strategy_risk_policy_records_triggered_overlay_actions() -> None:
+    policy = _policy_config(
+        strategyRiskPolicy={
+            "overlays": {
+                "regime": [
+                    {
+                        "id": "high-vol-cut",
+                        "trigger": "regime=high_volatility",
+                        "action": "reduce_exposure",
+                        "exposureReductionPct": 40.0,
+                        "cooldownBars": 1,
+                    }
+                ]
+            },
+            "audit": {"recordTriggeredOverlays": True},
+        }
+    ).strategyRiskPolicy
+    state = PolicyRuntimeState(strategy_nav_baseline=100000.0, strategy_nav_peak=100000.0)
+    events: list[dict[str, object]] = []
+
+    _apply_strategy_risk_policy(
+        policy,
+        state=state,
+        close_equity=100000.0,
+        current_ts=datetime(2026, 3, 3, 15, 40, tzinfo=timezone.utc),
+        bar_index=8,
+        policy_event_rows=events,
+        regime_row={"active_regimes": ["high_volatility"], "halt_flag": False},
+    )
+
+    assert state.strategy_exposure_multiplier == pytest.approx(0.6)
+    assert events[0]["policy_type"] == "risk_overlay"
+    assert events[0]["policy_id"] == "high-vol-cut"
+    assert events[0]["action"] == "reduce_exposure"
+    assert events[0]["details"] == {"overlayType": "regime", "trigger": "regime=high_volatility"}
 
 
 def test_validate_backtest_submission_rejects_intraday_coverage_gaps(monkeypatch: pytest.MonkeyPatch) -> None:

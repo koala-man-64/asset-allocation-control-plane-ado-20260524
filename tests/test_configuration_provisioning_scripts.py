@@ -128,7 +128,7 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]]
     assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 131
+    assert summary["skipped"] == 141
     assert len(ranking_names) == 56
     assert ranking_names[0] == "benchmark_spy_identity_rank"
     assert "research_qullamaggie_qmom_breakout" in ranking_names
@@ -163,4 +163,4 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
         "diagnostic_quiver_crowding_risk_strategy",
         "research_quiver_innovation_sponsorship_strategy",
     ]
-    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 12 + ["exitRuleSet"] * 3
+    assert library_families == ["rebalancePolicy"] * 22 + ["riskPolicy"] * 22 + ["exitRuleSet"] * 3

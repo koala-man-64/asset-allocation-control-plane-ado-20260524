@@ -76,6 +76,7 @@ class PolicyRuntimeState:
     strategy_exposure_multiplier: float = 1.0
     strategy_freeze_buys: bool = False
     strategy_volatility_warmup_emitted: set[str] = field(default_factory=set)
+    strategy_vix_spike_streak: int = 0
 
 
 def _ensure_utc(value: datetime) -> datetime:
@@ -688,6 +689,8 @@ def _price_bar(ts: datetime, row: pd.Series) -> PriceBar:
 
 
 def _maybe_float(value: Any) -> float | None:
+    if isinstance(value, (dict, list, tuple, set)):
+        return None
     if value is None or pd.isna(value):
         return None
     if isinstance(value, bool):
@@ -696,6 +699,136 @@ def _maybe_float(value: Any) -> float | None:
         return float(value)
     except Exception:
         return None
+
+
+def _snapshot_series(snapshot: pd.DataFrame | None, *column_names: str) -> pd.Series | None:
+    if snapshot is None or snapshot.empty:
+        return None
+    for column_name in column_names:
+        for candidate in (column_name, f"{_PRICE_TABLE}__{column_name}"):
+            if candidate in snapshot.columns:
+                return snapshot[candidate]
+    return None
+
+
+def _snapshot_number(
+    snapshot: pd.DataFrame | None,
+    column_names: tuple[str, ...],
+    *,
+    reducer: str,
+) -> float | None:
+    series = _snapshot_series(snapshot, *column_names)
+    if series is None:
+        return None
+    numeric = pd.to_numeric(series, errors="coerce").dropna()
+    if numeric.empty:
+        return None
+    if reducer == "min":
+        return float(numeric.min())
+    return float(numeric.max())
+
+
+def _snapshot_text_values(snapshot: pd.DataFrame | None, *column_names: str) -> set[str] | None:
+    series = _snapshot_series(snapshot, *column_names)
+    if series is None:
+        return None
+    values = {str(value).strip().lower() for value in series.dropna().tolist() if str(value).strip()}
+    return values
+
+
+def _coerce_bool(value: Any) -> bool | None:
+    if value is None or pd.isna(value):
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "y"}:
+        return True
+    if text in {"0", "false", "no", "n"}:
+        return False
+    return None
+
+
+def _snapshot_bool_values(snapshot: pd.DataFrame | None, *column_names: str) -> list[bool] | None:
+    series = _snapshot_series(snapshot, *column_names)
+    if series is None:
+        return None
+    values = [_coerce_bool(value) for value in series.dropna().tolist()]
+    return [value for value in values if value is not None]
+
+
+def _camel_case(name: str) -> str:
+    parts = name.split("_")
+    return parts[0] + "".join(part[:1].upper() + part[1:] for part in parts[1:])
+
+
+def _mapping_value(mapping: dict[str, Any] | None, *keys: str) -> Any:
+    if not mapping:
+        return None
+    for key in keys:
+        if key in mapping and mapping[key] is not None:
+            return mapping[key]
+    return None
+
+
+def _context_number(
+    regime_row: dict[str, Any] | None,
+    snapshot: pd.DataFrame | None,
+    *keys: str,
+) -> float | None:
+    value = _mapping_value(regime_row, *keys)
+    observed = _maybe_float(value)
+    if observed is not None:
+        return observed
+    return _snapshot_number(snapshot, keys, reducer="max")
+
+
+def _active_regime_codes_from_row(regime_row: dict[str, Any] | None) -> set[str]:
+    values = _mapping_value(regime_row, "active_regimes", "activeRegimes") or []
+    return {_regime_code(value) for value in values if _regime_code(value)}
+
+
+def _context_bool(
+    regime_row: dict[str, Any] | None,
+    snapshot: pd.DataFrame | None,
+    field_name: str,
+) -> bool | None:
+    active_regimes = _active_regime_codes_from_row(regime_row)
+    if field_name in active_regimes:
+        return True
+    keys = (field_name, _camel_case(field_name))
+    value = _mapping_value(regime_row, *keys)
+    observed = _coerce_bool(value)
+    if observed is not None:
+        return observed
+    values = _snapshot_bool_values(snapshot, *keys)
+    if values:
+        return any(values)
+    text_values = _snapshot_text_values(snapshot, *keys)
+    if text_values:
+        if {"true", "yes", "1"}.intersection(text_values):
+            return True
+        if {"false", "no", "0"}.intersection(text_values):
+            return False
+    return None
+
+
+def _context_text_values(
+    regime_row: dict[str, Any] | None,
+    snapshot: pd.DataFrame | None,
+    field_name: str,
+) -> set[str]:
+    keys = (field_name, _camel_case(field_name))
+    value = _mapping_value(regime_row, *keys)
+    values: set[str] = set()
+    if isinstance(value, list):
+        values.update(str(item).strip().lower() for item in value if str(item).strip())
+    elif value is not None:
+        values.add(str(value).strip().lower())
+    snapshot_values = _snapshot_text_values(snapshot, *keys)
+    if snapshot_values:
+        values.update(snapshot_values)
+    return values
 
 
 def _record_policy_event(
@@ -953,6 +1086,50 @@ def _apply_position_regime_targets(
     return filtered
 
 
+def _apply_strategy_reduce_only_targets(
+    target_weights: dict[str, float],
+    *,
+    current_weights: dict[str, float],
+    current_ts: datetime,
+    policy_event_rows: list[dict[str, Any]],
+    reason_code: str,
+) -> dict[str, float]:
+    filtered: dict[str, float] = {}
+    for symbol, target_weight in target_weights.items():
+        current_weight = float(current_weights.get(symbol, 0.0))
+        if current_weight <= 1e-9:
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope="strategy",
+                policy_type="strategy_risk",
+                decision="blocked",
+                reason_code=reason_code,
+                symbol=symbol,
+                observed_value=float(target_weight),
+                threshold_value=0.0,
+                action="block_new_orders",
+            )
+            continue
+        if target_weight > current_weight + 1e-9:
+            filtered[symbol] = current_weight
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope="strategy",
+                policy_type="strategy_risk",
+                decision="blocked",
+                reason_code=reason_code,
+                symbol=symbol,
+                observed_value=float(target_weight),
+                threshold_value=current_weight,
+                action="reduce_only",
+            )
+            continue
+        filtered[symbol] = target_weight
+    return filtered
+
+
 def _strategy_risk_active(state: PolicyRuntimeState, *, bar_index: int) -> bool:
     if state.strategy_approval_required:
         return True
@@ -1114,12 +1291,24 @@ def _schedule_rebalance_targets(
             policy_event_rows=policy_event_rows,
         )
 
-    if risk_policy is not None and bool(risk_policy.enabled) and state.strategy_freeze_buys:
-        target_weights = {
-            symbol: min(weight, current_weights.get(symbol, 0.0))
-            for symbol, weight in target_weights.items()
-            if symbol in current_weights
-        }
+    if risk_policy is not None and bool(risk_policy.enabled):
+        trading_permissions = getattr(risk_policy, "tradingPermissions", None)
+        if trading_permissions is not None and bool(getattr(trading_permissions, "reduceOnly", False)):
+            target_weights = _apply_strategy_reduce_only_targets(
+                target_weights,
+                current_weights=current_weights,
+                current_ts=current_ts,
+                policy_event_rows=policy_event_rows,
+                reason_code="reduce_only",
+            )
+        if state.strategy_freeze_buys:
+            target_weights = _apply_strategy_reduce_only_targets(
+                target_weights,
+                current_weights=current_weights,
+                current_ts=current_ts,
+                policy_event_rows=policy_event_rows,
+                reason_code="strategy_freeze_buys",
+            )
 
     all_weight_symbols = set(current_weights) | set(target_weights)
     max_drift_pct = max(
@@ -1192,6 +1381,277 @@ def _schedule_rebalance_targets(
     return target_weights
 
 
+def _activate_strategy_control(
+    state: PolicyRuntimeState,
+    policy: Any,
+    *,
+    bar_index: int,
+    cooldown_bars: int,
+    require_approval: bool,
+) -> None:
+    if cooldown_bars > 0:
+        cooldown_until = bar_index + cooldown_bars
+        if state.strategy_cooldown_until_index is None:
+            state.strategy_cooldown_until_index = cooldown_until
+        else:
+            state.strategy_cooldown_until_index = max(state.strategy_cooldown_until_index, cooldown_until)
+    if require_approval or bool(getattr(getattr(policy, "reentry", None), "requireApproval", False)):
+        state.strategy_approval_required = True
+        state.strategy_approval_emitted = False
+
+
+def _apply_strategy_vix_spike_halt(
+    policy: Any,
+    *,
+    state: PolicyRuntimeState,
+    regime_row: dict[str, Any] | None,
+    snapshot: pd.DataFrame | None,
+    current_ts: datetime,
+    bar_index: int,
+    policy_event_rows: list[dict[str, Any]],
+) -> bool:
+    halt = getattr(policy, "vixSpikeHalt", None)
+    if halt is None:
+        return False
+    observed_vix = _context_number(
+        regime_row,
+        snapshot,
+        "vix_spot_close",
+        "vixSpotClose",
+        "vix_spot",
+        "vixSpot",
+        "vix",
+    )
+    if observed_vix is None:
+        return False
+    threshold = float(halt.threshold)
+    if observed_vix < threshold:
+        state.strategy_vix_spike_streak = 0
+        return False
+
+    observed_streak = _context_number(
+        regime_row,
+        snapshot,
+        "vix_gt_32_streak",
+        "vixGt32Streak",
+        "vix_spike_streak",
+        "vixSpikeStreak",
+    )
+    if observed_streak is None:
+        state.strategy_vix_spike_streak += 1
+    else:
+        state.strategy_vix_spike_streak = int(observed_streak)
+    if state.strategy_vix_spike_streak < int(halt.streakBars):
+        return False
+
+    state.strategy_freeze_buys = True
+    _activate_strategy_control(
+        state,
+        policy,
+        bar_index=bar_index,
+        cooldown_bars=int(halt.cooldownBars),
+        require_approval=False,
+    )
+    _record_policy_event(
+        policy_event_rows,
+        ts=current_ts,
+        scope=str(policy.scope),
+        policy_type="strategy_risk",
+        decision="blocked",
+        reason_code="vix_spike_halt",
+        observed_value=float(observed_vix),
+        threshold_value=threshold,
+        action="freeze_buys",
+        details={
+            "streakBars": int(state.strategy_vix_spike_streak),
+            "requiredStreakBars": int(halt.streakBars),
+            "cooldownBars": int(halt.cooldownBars),
+        },
+    )
+    return True
+
+
+def _apply_strategy_data_quality_gates(
+    policy: Any,
+    *,
+    state: PolicyRuntimeState,
+    snapshot: pd.DataFrame | None,
+    current_ts: datetime,
+    bar_index: int,
+    policy_event_rows: list[dict[str, Any]],
+) -> bool:
+    gates = getattr(policy, "dataQualityGates", None)
+    if gates is None:
+        return False
+
+    violations: list[dict[str, Any]] = []
+    quote_age = _snapshot_number(
+        snapshot,
+        ("quote_age_seconds", "quoteAgeSeconds", "quote_age", "quoteAge"),
+        reducer="max",
+    )
+    if gates.maxQuoteAgeSeconds is not None and quote_age is not None:
+        threshold = float(gates.maxQuoteAgeSeconds)
+        if quote_age > threshold:
+            violations.append({"field": "quoteAgeSeconds", "observed": quote_age, "threshold": threshold})
+
+    security_master_age = _snapshot_number(
+        snapshot,
+        ("security_master_age_seconds", "securityMasterAgeSeconds"),
+        reducer="max",
+    )
+    if gates.maxSecurityMasterAgeSeconds is not None and security_master_age is not None:
+        threshold = float(gates.maxSecurityMasterAgeSeconds)
+        if security_master_age > threshold:
+            violations.append({"field": "securityMasterAgeSeconds", "observed": security_master_age, "threshold": threshold})
+
+    vendor_quorum = _snapshot_number(snapshot, ("vendor_quorum", "vendorQuorum"), reducer="min")
+    if gates.minVendorQuorum is not None and vendor_quorum is not None:
+        threshold = float(gates.minVendorQuorum)
+        if vendor_quorum < threshold:
+            violations.append({"field": "vendorQuorum", "observed": vendor_quorum, "threshold": threshold})
+
+    coverage = _snapshot_number(snapshot, ("coverage_pct", "coveragePct"), reducer="min")
+    if gates.minCoveragePct is not None and coverage is not None:
+        threshold = float(gates.minCoveragePct)
+        if coverage < threshold:
+            violations.append({"field": "coveragePct", "observed": coverage, "threshold": threshold})
+
+    identity_values = _snapshot_bool_values(snapshot, "symbol_identity_locked", "symbolIdentityLocked")
+    if bool(gates.requireSymbolIdentityLock) and identity_values is not None and not all(identity_values):
+        violations.append({"field": "symbolIdentityLocked", "observed": False, "threshold": True})
+
+    statuses = _snapshot_text_values(snapshot, "adjustment_status", "adjustmentStatus")
+    required_statuses = {str(value).strip().lower() for value in gates.requiredAdjustmentStatuses if str(value).strip()}
+    if statuses is not None and required_statuses:
+        invalid_statuses = sorted(status for status in statuses if status not in required_statuses)
+        if invalid_statuses:
+            violations.append(
+                {
+                    "field": "adjustmentStatus",
+                    "observed": invalid_statuses,
+                    "threshold": sorted(required_statuses),
+                }
+            )
+
+    corporate_action_unresolved = _snapshot_bool_values(
+        snapshot,
+        "corporate_action_unresolved",
+        "corporateActionUnresolved",
+    )
+    if gates.corporateActionPolicy == "freeze" and corporate_action_unresolved and any(corporate_action_unresolved):
+        violations.append({"field": "corporateActionUnresolved", "observed": True, "threshold": False})
+
+    if not violations:
+        return False
+
+    state.strategy_freeze_buys = True
+    _activate_strategy_control(
+        state,
+        policy,
+        bar_index=bar_index,
+        cooldown_bars=int(getattr(policy.reentry, "cooldownBars", 0) or 0),
+        require_approval=bool(getattr(policy.reentry, "requireApproval", False)),
+    )
+    first_violation = violations[0]
+    _record_policy_event(
+        policy_event_rows,
+        ts=current_ts,
+        scope=str(policy.scope),
+        policy_type="strategy_risk",
+        decision="blocked",
+        reason_code="data_quality_gate",
+        observed_value=_maybe_float(first_violation.get("observed")),
+        threshold_value=_maybe_float(first_violation.get("threshold")),
+        action="freeze_buys",
+        details={"violations": violations},
+    )
+    return True
+
+
+def _risk_overlay_rules(overlays: Any) -> Iterable[tuple[str, Any]]:
+    for overlay_type in ("regime", "event", "liquidityStress", "correlationShock", "dataQuality"):
+        for rule in getattr(overlays, overlay_type, []) or []:
+            yield overlay_type, rule
+
+
+def _risk_overlay_trigger_matches(
+    trigger: str,
+    *,
+    regime_row: dict[str, Any] | None,
+    snapshot: pd.DataFrame | None,
+) -> bool:
+    if "=" not in trigger:
+        return False
+    field_name, expected = (part.strip().lower() for part in trigger.split("=", 1))
+    if field_name == "regime":
+        return expected in _active_regime_codes_from_row(regime_row)
+    if expected in {"true", "false"}:
+        observed = _context_bool(regime_row, snapshot, field_name)
+        return observed is (expected == "true")
+    return expected in _context_text_values(regime_row, snapshot, field_name)
+
+
+def _apply_strategy_risk_overlays(
+    policy: Any,
+    *,
+    state: PolicyRuntimeState,
+    regime_row: dict[str, Any] | None,
+    snapshot: pd.DataFrame | None,
+    current_ts: datetime,
+    bar_index: int,
+    policy_event_rows: list[dict[str, Any]],
+) -> bool:
+    overlays = getattr(policy, "overlays", None)
+    if overlays is None:
+        return False
+
+    record_events = bool(getattr(getattr(policy, "audit", None), "recordTriggeredOverlays", True))
+    blocked = False
+    for overlay_type, rule in _risk_overlay_rules(overlays):
+        if not bool(getattr(rule, "enabled", True)):
+            continue
+        trigger = str(rule.trigger)
+        if not _risk_overlay_trigger_matches(trigger, regime_row=regime_row, snapshot=snapshot):
+            continue
+
+        action = str(rule.action)
+        if action == "reduce_exposure":
+            reduction = float(getattr(rule, "exposureReductionPct", None) or 0.0) / 100.0
+            state.strategy_exposure_multiplier = max(0.0, state.strategy_exposure_multiplier * (1.0 - reduction))
+            blocked = True
+        elif action == "liquidate":
+            state.strategy_exposure_multiplier = 0.0
+            state.strategy_freeze_buys = True
+            blocked = True
+        elif action in {"freeze_buys", "block_new_orders", "reduce_only"}:
+            state.strategy_freeze_buys = True
+            blocked = True
+
+        if action != "warn":
+            _activate_strategy_control(
+                state,
+                policy,
+                bar_index=bar_index,
+                cooldown_bars=int(getattr(rule, "cooldownBars", 0) or 0),
+                require_approval=bool(getattr(rule, "requireApproval", False)),
+            )
+        if record_events:
+            _record_policy_event(
+                policy_event_rows,
+                ts=current_ts,
+                scope=str(policy.scope),
+                policy_type="risk_overlay",
+                decision="observed" if action == "warn" else "applied",
+                reason_code="risk_overlay_triggered",
+                policy_id=str(rule.id),
+                observed_value=None,
+                action=action,
+                details={"overlayType": overlay_type, "trigger": trigger},
+            )
+    return blocked
+
+
 def _apply_strategy_risk_policy(
     policy: Any,
     *,
@@ -1201,6 +1661,8 @@ def _apply_strategy_risk_policy(
     bar_index: int,
     policy_event_rows: list[dict[str, Any]],
     timeseries_rows: list[dict[str, Any]] | None = None,
+    snapshot: pd.DataFrame | None = None,
+    regime_row: dict[str, Any] | None = None,
 ) -> None:
     if policy is None or not bool(policy.enabled) or close_equity <= 0:
         return
@@ -1275,6 +1737,41 @@ def _apply_strategy_risk_policy(
         )
         return
     if stop_loss_triggered:
+        return
+
+    pretrade_control_active = _apply_strategy_vix_spike_halt(
+        policy,
+        state=state,
+        regime_row=regime_row,
+        snapshot=snapshot,
+        current_ts=current_ts,
+        bar_index=bar_index,
+        policy_event_rows=policy_event_rows,
+    )
+    pretrade_control_active = (
+        _apply_strategy_data_quality_gates(
+            policy,
+            state=state,
+            snapshot=snapshot,
+            current_ts=current_ts,
+            bar_index=bar_index,
+            policy_event_rows=policy_event_rows,
+        )
+        or pretrade_control_active
+    )
+    pretrade_control_active = (
+        _apply_strategy_risk_overlays(
+            policy,
+            state=state,
+            regime_row=regime_row,
+            snapshot=snapshot,
+            current_ts=current_ts,
+            bar_index=bar_index,
+            policy_event_rows=policy_event_rows,
+        )
+        or pretrade_control_active
+    )
+    if pretrade_control_active:
         return
 
     strategy_volatility = policy.strategyVolatilityTolerance
@@ -2426,6 +2923,8 @@ def execute_backtest_run(
                     bar_index=bar_index,
                     policy_event_rows=policy_event_rows,
                     timeseries_rows=timeseries_rows,
+                    snapshot=snapshot,
+                    regime_row=regime_row,
                 )
 
             if index < len(session_schedule) - 1:

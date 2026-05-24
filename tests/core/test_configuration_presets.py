@@ -96,6 +96,16 @@ EXPECTED_RISK_POLICY_PRESET_NAMES = [
     "sleeve_volatility_guard",
     "data_quality_quarantine",
     "stress_de_risk_mode",
+    "rp_research_micro_observe_only",
+    "rp_paper_momentum_breakout_guarded",
+    "rp_core_quality_compounder_defensive",
+    "rp_liquidity_constrained_smid_defensive",
+    "rp_catalyst_event_quarantine",
+    "rp_correlation_shock_deconcentrator",
+    "rp_market_neutral_factor_tight",
+    "rp_defined_risk_options_pilot",
+    "rp_sleeve_volatility_quarantine",
+    "rp_stress_reduce_only_capital_preservation",
 ]
 
 EXPECTED_EXIT_RULE_SET_PRESET_NAMES = [
@@ -234,6 +244,13 @@ def _strategy_preset_config(name: str) -> dict[str, Any]:
     raise AssertionError(f"Missing strategy preset {name}")
 
 
+def _risk_policy_preset_config(name: str) -> dict[str, Any]:
+    for preset in RISK_POLICY_PRESETS:
+        if preset.name == name:
+            return preset.config
+    raise AssertionError(f"Missing risk policy preset {name}")
+
+
 def _ranking_factor(config: dict[str, Any], factor_name: str) -> dict[str, Any]:
     for group in config["groups"]:
         for factor in group["factors"]:
@@ -275,7 +292,7 @@ def test_risk_policy_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RISK_POLICY_PRESETS]
 
     assert names == EXPECTED_RISK_POLICY_PRESET_NAMES
-    assert len(names) == 12
+    assert len(names) == 22
     assert len(set(names)) == len(names)
 
 
@@ -523,6 +540,46 @@ def test_risk_policy_presets_use_static_supported_complete_control_values() -> N
             isinstance(value, str) and ("${" in value or "}" in value)
             for value in _walk(policy)
         ), preset.name
+
+
+def test_diversified_risk_policy_presets_cover_distinct_control_surfaces() -> None:
+    research = _risk_policy_preset_config("rp_research_micro_observe_only")["policy"]
+    momentum = _risk_policy_preset_config("rp_paper_momentum_breakout_guarded")
+    core = _risk_policy_preset_config("rp_core_quality_compounder_defensive")["policy"]
+    smid = _risk_policy_preset_config("rp_liquidity_constrained_smid_defensive")
+    catalyst = _risk_policy_preset_config("rp_catalyst_event_quarantine")
+    deconcentrator = _risk_policy_preset_config("rp_correlation_shock_deconcentrator")
+    market_neutral = _risk_policy_preset_config("rp_market_neutral_factor_tight")["policy"]
+    options = _risk_policy_preset_config("rp_defined_risk_options_pilot")
+    sleeve = _risk_policy_preset_config("rp_sleeve_volatility_quarantine")["policy"]
+    stress = _risk_policy_preset_config("rp_stress_reduce_only_capital_preservation")
+
+    assert research["exposureLimits"]["maxGrossExposurePct"] == 40
+    assert research["dataQualityGates"]["maxQuoteAgeSeconds"] == 300
+    assert momentum["policy"]["strategyVolatilityTolerance"] == {
+        "metric": "realized_vol_20d",
+        "maxPct": 30,
+    }
+    assert momentum["regimeGate"] == {"blockedRegimes": ["high_volatility", "liquidity_stress"]}
+    assert core["exposureLimits"]["maxCorrelatedClusterPct"] == 38
+    assert core["strategyVolatilityTolerance"] == {"metric": "realized_vol_60d", "maxPct": 22}
+    assert smid["policy"]["liquidityLimits"]["maxAdvParticipationPct"] == 2.5
+    assert smid["regimeGate"] == {"blockedRegimes": ["liquidity_stress"]}
+    assert catalyst["regimeGate"] == {"blockedRegimes": ["liquidity_stress", "unclassified"]}
+    assert deconcentrator["policy"]["exposureLimits"]["maxThemePct"] == 20
+    assert deconcentrator["policy"]["exposureLimits"]["maxFactorBetaAbs"] == 0.35
+    assert market_neutral["exposureLimits"]["maxNetExposurePct"] == 30
+    assert market_neutral["tradingPermissions"]["allowedSides"] == ["long", "short"]
+    assert options["policy"]["tradingPermissions"]["allowedAssetClasses"] == ["equity", "option"]
+    assert options["policy"]["tradingPermissions"]["optionsMode"] == "defined_risk_only"
+    assert options["policy"]["strategyVolatilityTolerance"] == {
+        "metric": "realized_vol_20d",
+        "maxPct": 18,
+    }
+    assert sleeve["scope"] == "sleeve"
+    assert sleeve["strategyVolatilityTolerance"] == {"metric": "realized_vol_20d", "maxPct": 18}
+    assert stress["policy"]["tradingPermissions"]["reduceOnly"] is True
+    assert stress["regimeGate"] == {"blockedRegimes": ["high_volatility", "liquidity_stress", "unclassified"]}
 
 
 def test_ranking_schema_presets_use_static_supported_factor_values() -> None:

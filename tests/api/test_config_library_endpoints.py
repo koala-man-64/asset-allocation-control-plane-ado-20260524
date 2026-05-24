@@ -6,6 +6,7 @@ from api.service.app import create_app
 from core.config_library_repository import ConfigLibraryRepository
 from tests.api._client import get_test_client
 
+
 @pytest.mark.asyncio
 async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
@@ -63,6 +64,156 @@ async def test_save_risk_policy_persists_strategy_risk_policy_wrapper(monkeypatc
         "streakBars": 2,
         "cooldownBars": 2,
     }
+
+
+@pytest.mark.asyncio
+async def test_save_risk_policy_accepts_defined_risk_options_with_realized_vol_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    captured: dict[str, object] = {}
+
+    def fake_save(self, family_key, *, name, config, description="", **metadata):  # type: ignore[no-untyped-def]
+        captured.update({"family": family_key, "name": name, "config": config, "metadata": metadata})
+        return {"name": name, "version": 1, "description": description, "config": config}
+
+    monkeypatch.setattr(ConfigLibraryRepository, "save_config", fake_save)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/risk-policies/",
+            json={
+                "name": "defined-risk-options",
+                "intendedUse": "validation",
+                "config": {
+                    "policy": {
+                        "strategyVolatilityTolerance": {
+                            "metric": "realized_vol_20d",
+                            "maxPct": 18,
+                        },
+                        "tradingPermissions": {
+                            "allowedSides": ["long"],
+                            "allowedAssetClasses": ["equity", "option"],
+                            "optionsMode": "defined_risk_only",
+                        },
+                    },
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    assert captured["family"] == "riskPolicy"
+    assert captured["config"]["policy"]["strategyVolatilityTolerance"] == {
+        "metric": "realized_vol_20d",
+        "maxPct": 18.0,
+    }
+    assert captured["config"]["policy"]["tradingPermissions"]["optionsMode"] == "defined_risk_only"
+
+
+@pytest.mark.parametrize(
+    ("config", "expected_snippet"),
+    [
+        (
+            {"regimeGate": {"blockedRegimes": ["bad_regime"]}, "policy": {}},
+            "bad_regime",
+        ),
+        (
+            {"policy": {"unknownControl": True}},
+            "unknownControl",
+        ),
+        (
+            {
+                "policy": {
+                    "stopLoss": {"thresholdPct": 8},
+                    "exposureLimits": {"drawdownReducePct": 7, "drawdownBlockPct": 12},
+                },
+            },
+            "reduce_exposure stop-loss",
+        ),
+        (
+            {
+                "policy": {
+                    "exposureLimits": {"drawdownReducePct": 8, "drawdownBlockPct": 6},
+                },
+            },
+            "drawdownBlockPct must be greater than or equal to drawdownReducePct",
+        ),
+        (
+            {
+                "policy": {
+                    "exposureLimits": {"dailyLossLimitPct": 5, "weeklyLossLimitPct": 3},
+                },
+            },
+            "weeklyLossLimitPct must be greater than or equal to dailyLossLimitPct",
+        ),
+        (
+            {
+                "policy": {
+                    "tradingPermissions": {
+                        "allowedSides": ["long", "short"],
+                        "allowedAssetClasses": ["equity"],
+                        "requireBorrowLocate": False,
+                    },
+                },
+            },
+            "borrow/locate enforcement",
+        ),
+        (
+            {
+                "policy": {
+                    "tradingPermissions": {
+                        "allowedSides": ["long"],
+                        "allowedAssetClasses": ["equity"],
+                        "optionsMode": "defined_risk_only",
+                    },
+                },
+            },
+            "option in allowedAssetClasses",
+        ),
+        (
+            {
+                "policy": {
+                    "overlays": {
+                        "regime": [{"id": "duplicate", "trigger": "regime=high_volatility", "action": "warn"}],
+                        "event": [
+                            {"id": "duplicate", "trigger": "earnings_window=true", "action": "block_new_orders"}
+                        ],
+                    },
+                },
+            },
+            "Duplicate risk overlay id 'duplicate'",
+        ),
+        (
+            {
+                "policy": {
+                    "strategyVolatilityTolerance": {
+                        "metric": "atr_14d_pct_of_close",
+                        "maxPct": 8,
+                    },
+                },
+            },
+            "strategyVolatilityTolerance.metric only supports realized_vol_20d or realized_vol_60d",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_save_risk_policy_rejects_invalid_reusable_controls(
+    config: dict[str, object],
+    expected_snippet: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/risk-policies/",
+            json={"name": "bad-risk-policy", "config": config},
+        )
+
+    assert response.status_code == 422
+    assert expected_snippet in response.text
 
 
 @pytest.mark.asyncio

@@ -19,6 +19,16 @@ def test_complete_risk_policy_presets_validate_against_contract() -> None:
         "sleeve_volatility_guard": "core_diversified_long",
         "data_quality_quarantine": "stress_de_risk_mode",
         "stress_de_risk_mode": "stress_de_risk_mode",
+        "rp_research_micro_observe_only": "research_observe_only",
+        "rp_paper_momentum_breakout_guarded": "paper_controlled_pilot",
+        "rp_core_quality_compounder_defensive": "core_diversified_long",
+        "rp_liquidity_constrained_smid_defensive": "liquidity_constrained_smid",
+        "rp_catalyst_event_quarantine": "catalyst_event_guarded",
+        "rp_correlation_shock_deconcentrator": "core_diversified_long",
+        "rp_market_neutral_factor_tight": "balanced_long_short",
+        "rp_defined_risk_options_pilot": "paper_controlled_pilot",
+        "rp_sleeve_volatility_quarantine": "core_diversified_long",
+        "rp_stress_reduce_only_capital_preservation": "stress_de_risk_mode",
     }
 
     assert set(RISK_POLICIES) == set(expected_modes)

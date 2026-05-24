@@ -42,6 +42,52 @@ class RiskPolicyConfigModel(BaseModel):
     regimeGate: RegimeGate | None = None
     policy: StrategyRiskPolicy
 
+    @model_validator(mode="after")
+    def validate_reusable_policy_controls(self) -> "RiskPolicyConfigModel":
+        exposure_limits = self.policy.exposureLimits
+        stop_loss = self.policy.stopLoss
+        if exposure_limits is not None:
+            drawdown_reduce = exposure_limits.drawdownReducePct
+            drawdown_block = exposure_limits.drawdownBlockPct
+            if drawdown_reduce is not None and drawdown_block is not None and drawdown_block < drawdown_reduce:
+                raise ValueError("exposureLimits.drawdownBlockPct must be greater than or equal to drawdownReducePct.")
+            daily_loss = exposure_limits.dailyLossLimitPct
+            weekly_loss = exposure_limits.weeklyLossLimitPct
+            if daily_loss is not None and weekly_loss is not None and weekly_loss < daily_loss:
+                raise ValueError("exposureLimits.weeklyLossLimitPct must be greater than or equal to dailyLossLimitPct.")
+            if (
+                stop_loss is not None
+                and stop_loss.enabled
+                and drawdown_reduce is not None
+                and abs(float(stop_loss.thresholdPct) - float(drawdown_reduce)) > 1e-9
+            ):
+                raise ValueError("stopLoss.thresholdPct must match exposureLimits.drawdownReducePct.")
+
+        trading_permissions = self.policy.tradingPermissions
+        if trading_permissions is not None:
+            allowed_sides = set(trading_permissions.allowedSides or [])
+            if "short" in allowed_sides and not trading_permissions.requireBorrowLocate:
+                raise ValueError("tradingPermissions.requireBorrowLocate is required when short is an allowed side.")
+            allowed_asset_classes = set(trading_permissions.allowedAssetClasses or [])
+            if trading_permissions.optionsMode != "blocked" and "option" not in allowed_asset_classes:
+                raise ValueError("tradingPermissions.allowedAssetClasses must include option when optionsMode is enabled.")
+
+        overlays = self.policy.overlays
+        if overlays is not None:
+            seen_overlay_ids: set[str] = set()
+            for rules in (
+                overlays.regime,
+                overlays.event,
+                overlays.liquidityStress,
+                overlays.correlationShock,
+                overlays.dataQuality,
+            ):
+                for rule in rules or []:
+                    if rule.id in seen_overlay_ids:
+                        raise ValueError(f"Duplicate risk overlay id '{rule.id}'.")
+                    seen_overlay_ids.add(rule.id)
+        return self
+
 
 class RebalancePolicyConfigModel(RebalancePolicy):
     @model_validator(mode="after")
