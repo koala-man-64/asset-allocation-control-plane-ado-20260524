@@ -169,7 +169,7 @@ async def test_list_ranking_schemas_returns_repo_rows(monkeypatch: pytest.Monkey
                 "thesis": "Composite quality factor basket.",
                 "whatToMonitor": ["coverage"],
                 "updatedAt": "2026-03-08T00:00:00Z",
-                "config": {"groups": [], "regimeGate": {"blockedRegimes": ["high_volatility"]}},
+                "config": _valid_ranking_config(),
             }
         ],
     )
@@ -192,6 +192,16 @@ async def test_list_ranking_schemas_returns_repo_rows(monkeypatch: pytest.Monkey
             "whatToMonitor": ["coverage"],
             "updatedAt": "2026-03-08T00:00:00Z",
             "legacyRegimeGate": {"blockedRegimes": ["high_volatility"]},
+            "schemaProfile": {
+                "groupCount": 1,
+                "factorCount": 1,
+                "groupNames": ["quality"],
+                "sourceTables": ["market_data"],
+                "factorColumns": ["market_data.return_20d"],
+                "transformTypes": [],
+                "directionCounts": {"desc": 1},
+                "missingPolicyCounts": {"exclude": 1},
+            },
         }
     ]
 
@@ -259,8 +269,95 @@ async def test_get_ranking_schema_detail_returns_library_envelope(monkeypatch: p
     body = response.json()
     assert body["rankingSchema"]["usageCount"] == 4
     assert body["rankingSchema"]["legacyRegimeGate"] == {"blockedRegimes": ["high_volatility"]}
+    assert body["rankingSchema"]["schemaProfile"] == {
+        "groupCount": 1,
+        "factorCount": 1,
+        "groupNames": ["quality"],
+        "sourceTables": ["market_data"],
+        "factorColumns": ["market_data.return_20d"],
+        "transformTypes": [],
+        "directionCounts": {"desc": 1},
+        "missingPolicyCounts": {"exclude": 1},
+    }
     assert "regimeGate" not in body["activeRevision"]["config"]
     assert body["revisions"][0]["configHash"] == "abc123"
+
+
+@pytest.mark.asyncio
+async def test_get_ranking_schema_detail_skips_invalid_historical_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    monkeypatch.setattr(
+        RankingRepository,
+        "get_ranking_schema",
+        lambda self, name: {
+            "name": name,
+            "description": "Composite quality factor basket.",
+            "version": 3,
+            "archived": False,
+            "usageCount": 4,
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Favor persistent quality and trend.",
+            "whatToMonitor": ["coverage"],
+            "updatedAt": "2026-03-08T00:00:00Z",
+            "config": _valid_ranking_config(),
+        },
+    )
+    monkeypatch.setattr(
+        RankingRepository,
+        "get_ranking_schema_revision",
+        lambda self, name, version=None: {
+            "name": name,
+            "version": 3,
+            "description": "Composite quality factor basket.",
+            "status": "active",
+            "intendedUse": "validation",
+            "thesis": "Favor persistent quality and trend.",
+            "whatToMonitor": ["coverage"],
+            "configHash": "abc123",
+            "createdAt": "2026-03-08T00:00:00Z",
+            "config": _valid_ranking_config(),
+        },
+    )
+    monkeypatch.setattr(
+        RankingRepository,
+        "list_ranking_schema_revisions",
+        lambda self, name: [
+            {
+                "name": name,
+                "version": 3,
+                "description": "Composite quality factor basket.",
+                "status": "active",
+                "intendedUse": "validation",
+                "thesis": "Favor persistent quality and trend.",
+                "whatToMonitor": ["coverage"],
+                "configHash": "abc123",
+                "createdAt": "2026-03-08T00:00:00Z",
+                "config": _valid_ranking_config(),
+            },
+            {
+                "name": name,
+                "version": 2,
+                "description": "Broken legacy revision.",
+                "status": "active",
+                "intendedUse": "validation",
+                "configHash": "broken",
+                "createdAt": "2026-03-07T00:00:00Z",
+                "config": {"groups": [], "overallTransforms": []},
+            },
+        ],
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.get("/api/rankings/quality/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["activeRevision"]["configHash"] == "abc123"
+    assert [revision["configHash"] for revision in body["revisions"]] == ["abc123"]
 
 
 @pytest.mark.asyncio

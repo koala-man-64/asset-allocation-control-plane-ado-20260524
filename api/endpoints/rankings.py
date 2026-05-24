@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import date, datetime
 from typing import Any, List, Literal
 
@@ -9,7 +10,7 @@ from asset_allocation_contracts.strategy import (
     RankingSchemaDraftGenerationResponse,
 )
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from api.service.dependencies import get_ai_relay_gateway, require_ai_relay_access, validate_auth
 from api.service.openai_responses_gateway import AiRelayGatewayError
@@ -47,6 +48,17 @@ class RankingCatalogResponse(BaseModel):
     tables: list[RankingCatalogTableResponse]
 
 
+class RankingSchemaProfileResponse(BaseModel):
+    groupCount: int = Field(default=0, ge=0)
+    factorCount: int = Field(default=0, ge=0)
+    groupNames: list[str] = Field(default_factory=list)
+    sourceTables: list[str] = Field(default_factory=list)
+    factorColumns: list[str] = Field(default_factory=list)
+    transformTypes: list[str] = Field(default_factory=list)
+    directionCounts: dict[str, int] = Field(default_factory=dict)
+    missingPolicyCounts: dict[str, int] = Field(default_factory=dict)
+
+
 class RankingSchemaSummaryResponse(BaseModel):
     name: str
     description: str = ""
@@ -59,6 +71,7 @@ class RankingSchemaSummaryResponse(BaseModel):
     whatToMonitor: list[str] = Field(default_factory=list)
     updatedAt: datetime | None = None
     legacyRegimeGate: dict[str, Any] | None = None
+    schemaProfile: RankingSchemaProfileResponse | None = None
 
 
 class RankingSchemaRevisionResponse(BaseModel):
@@ -165,6 +178,64 @@ def _build_summary_response(schema: dict[str, Any]) -> RankingSchemaSummaryRespo
         ],
         updatedAt=schema.get("updatedAt") or schema.get("updated_at"),
         legacyRegimeGate=legacy_ranking_regime_gate_payload(config),
+        schemaProfile=_build_schema_profile(schema),
+    )
+
+
+def _unique_strings(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    unique: list[str] = []
+    for value in values:
+        normalized = str(value or "").strip()
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        unique.append(normalized)
+    return unique
+
+
+def _build_schema_profile(schema: dict[str, Any]) -> RankingSchemaProfileResponse:
+    try:
+        config = RankingSchemaConfig.model_validate(
+            normalize_ranking_schema_config_payload(schema.get("config") or {})
+        )
+    except (TypeError, ValueError, ValidationError) as exc:
+        logger.warning(
+            "Unable to derive ranking schema profile for %s v%s: %s",
+            schema.get("name"),
+            schema.get("version"),
+            exc,
+        )
+        return RankingSchemaProfileResponse()
+
+    group_names: list[str] = []
+    source_tables: list[str] = []
+    factor_columns: list[str] = []
+    transform_types: list[str] = []
+    direction_counts: Counter[str] = Counter()
+    missing_policy_counts: Counter[str] = Counter()
+
+    for group in config.groups:
+        group_names.append(group.name)
+        transform_types.extend(str(transform.type) for transform in group.transforms)
+        for factor in group.factors:
+            source_tables.append(factor.table)
+            factor_columns.append(f"{factor.table}.{factor.column}")
+            transform_types.extend(str(transform.type) for transform in factor.transforms)
+            direction_counts[str(factor.direction)] += 1
+            missing_policy_counts[str(factor.missingValuePolicy)] += 1
+
+    transform_types.extend(str(transform.type) for transform in config.overallTransforms)
+
+    return RankingSchemaProfileResponse(
+        groupCount=len(config.groups),
+        factorCount=sum(len(group.factors) for group in config.groups),
+        groupNames=_unique_strings(group_names),
+        sourceTables=_unique_strings(source_tables),
+        factorColumns=_unique_strings(factor_columns),
+        transformTypes=_unique_strings(transform_types),
+        directionCounts=dict(direction_counts),
+        missingPolicyCounts=dict(missing_policy_counts),
     )
 
 
@@ -173,7 +244,9 @@ def _build_revision_response(schema: dict[str, Any]) -> RankingSchemaRevisionRes
         name=str(schema.get("name") or ""),
         version=int(schema.get("version") or 1),
         description=str(schema.get("description") or ""),
-        config=RankingSchemaConfig.model_validate(normalize_ranking_schema_config_payload(schema.get("config") or {})),
+        config=RankingSchemaConfig.model_validate(
+            normalize_ranking_schema_config_payload(schema.get("config") or {})
+        ),
         status=str(schema.get("status") or "active"),
         intendedUse=str(schema.get("intendedUse") or "research"),
         thesis=str(schema.get("thesis") or ""),
@@ -181,8 +254,33 @@ def _build_revision_response(schema: dict[str, Any]) -> RankingSchemaRevisionRes
             str(item).strip() for item in (schema.get("whatToMonitor") or []) if str(item).strip()
         ],
         configHash=schema.get("configHash") or schema.get("config_hash"),
-        createdAt=schema.get("publishedAt") or schema.get("published_at") or schema.get("createdAt") or schema.get("created_at"),
+        createdAt=(
+            schema.get("publishedAt")
+            or schema.get("published_at")
+            or schema.get("createdAt")
+            or schema.get("created_at")
+        ),
     )
+
+
+def _try_build_revision_response(
+    schema: dict[str, Any],
+    *,
+    schema_name: str,
+    context: str,
+) -> RankingSchemaRevisionResponse | None:
+    try:
+        return _build_revision_response(schema)
+    except (TypeError, ValueError, ValidationError) as exc:
+        logger.warning(
+            "Skipping invalid ranking schema revision for %s during %s: row=%s version=%s error=%s",
+            schema_name,
+            context,
+            schema.get("id") or schema.get("revisionId") or schema.get("revision_id"),
+            schema.get("version"),
+            exc,
+        )
+        return None
 
 
 def _build_library_detail_response(repo: RankingRepository, name: str) -> RankingSchemaDetailResponse:
@@ -191,10 +289,39 @@ def _build_library_detail_response(repo: RankingRepository, name: str) -> Rankin
         raise HTTPException(status_code=404, detail=f"Ranking schema '{name}' not found")
     active_revision = repo.get_ranking_schema_revision(name)
     revisions = repo.list_ranking_schema_revisions(name)
+    active_response = (
+        _try_build_revision_response(active_revision, schema_name=name, context="active revision")
+        if active_revision
+        else None
+    )
+    if active_revision and active_response is None:
+        active_response = _try_build_revision_response(
+            schema,
+            schema_name=name,
+            context="current schema fallback",
+        )
+        if active_response is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Ranking schema '{name}' active revision contains invalid config data.",
+            )
+
+    revision_responses = [
+        response
+        for revision in revisions
+        if (
+            response := _try_build_revision_response(
+                revision,
+                schema_name=name,
+                context="revision history",
+            )
+        )
+        is not None
+    ]
     return RankingSchemaDetailResponse(
         rankingSchema=_build_summary_response(schema),
-        activeRevision=_build_revision_response(active_revision) if active_revision else None,
-        revisions=[_build_revision_response(revision) for revision in revisions],
+        activeRevision=active_response,
+        revisions=revision_responses,
     )
 
 
@@ -281,7 +408,13 @@ async def get_ranking_schema_revision(name: str, version: int, request: Request)
     schema = repo.get_ranking_schema_revision(name, version=version)
     if not schema:
         raise HTTPException(status_code=404, detail=f"Ranking schema '{name}' version {version} not found")
-    return _build_revision_response(schema)
+    response = _try_build_revision_response(schema, schema_name=name, context=f"requested version {version}")
+    if response is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Ranking schema '{name}' version {version} contains invalid config data.",
+        )
+    return response
 
 
 @router.post("/")

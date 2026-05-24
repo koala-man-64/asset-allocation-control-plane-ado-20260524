@@ -20347,6 +20347,66 @@
         "title": "RankingSchemaPreset",
         "type": "object"
       },
+      "RankingSchemaProfileResponse": {
+        "properties": {
+          "directionCounts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Directioncounts",
+            "type": "object"
+          },
+          "factorColumns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Factorcolumns",
+            "type": "array"
+          },
+          "factorCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Factorcount",
+            "type": "integer"
+          },
+          "groupCount": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Groupcount",
+            "type": "integer"
+          },
+          "groupNames": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Groupnames",
+            "type": "array"
+          },
+          "missingPolicyCounts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Missingpolicycounts",
+            "type": "object"
+          },
+          "sourceTables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sourcetables",
+            "type": "array"
+          },
+          "transformTypes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Transformtypes",
+            "type": "array"
+          }
+        },
+        "title": "RankingSchemaProfileResponse",
+        "type": "object"
+      },
       "RankingSchemaRevisionResponse": {
         "properties": {
           "config": {
@@ -20466,6 +20526,16 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "schemaProfile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RankingSchemaProfileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "default": "active",
