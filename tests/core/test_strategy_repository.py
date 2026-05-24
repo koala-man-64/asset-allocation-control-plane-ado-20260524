@@ -414,7 +414,7 @@ def test_save_strategy_round_trips_structured_policy_fields(monkeypatch) -> None
 def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_results=[
-            ("quality-ranking", 7, "Ranking", {"universeConfigName": "large-cap-quality"}),
+            ("quality-ranking", 7, "Ranking", {"groups": []}),
             ("large-cap-quality", 5, "Universe", {"source": "postgres_gold"}),
             ("observe-default", 2, "Regime policy", {"modelName": "default-regime", "modelVersion": 3, "mode": "observe_only"}),
             (
@@ -458,6 +458,7 @@ def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> N
     repo.save_strategy(
         name="momentum",
         config={
+            "universeConfigName": "large-cap-quality",
             "rankingSchemaName": "quality-ranking",
             "regimePolicyConfigName": "observe-default",
             "riskPolicyName": "balanced-risk",
@@ -488,7 +489,7 @@ def test_save_strategy_resolves_pinned_configuration_libraries(monkeypatch) -> N
 def test_save_strategy_resolves_component_refs_and_dual_writes_legacy_fields(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_results=[
-            ("quality-ranking", 7, "Ranking", {"universeConfigName": "large-cap-quality"}),
+            ("quality-ranking", 7, "Ranking", {"groups": []}),
             ("large-cap-quality", 5, "Universe", {"source": "postgres_gold"}),
             ("observe-default", 2, "Regime policy", {"modelName": "default-regime", "modelVersion": 3, "mode": "observe_only"}),
             (
@@ -568,7 +569,7 @@ def test_save_strategy_resolves_component_refs_and_dual_writes_legacy_fields(mon
 def test_save_strategy_pins_risk_profile_revision(monkeypatch) -> None:
     cursor = _FakeCursor(
         fetchone_results=[
-            ("quality-ranking", 4, "Ranking", {"universeConfigName": "large-cap-quality"}),
+            ("quality-ranking", 4, "Ranking", {"groups": []}),
             ("large-cap-quality", 9, "Universe", {"source": "postgres_gold"}),
             (3,),
             (6,),

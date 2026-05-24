@@ -356,7 +356,6 @@ def _resolve_strategy_universe(
     dsn: str,
     *,
     strategy_config: StrategyConfig,
-    fallback_universe: UniverseDefinition,
 ) -> UniverseDefinition:
     if strategy_config.universe is not None:
         return strategy_config.universe
@@ -372,7 +371,7 @@ def _resolve_strategy_universe(
         )
         if record:
             return UniverseDefinition.model_validate(record.get("config") or {})
-    return fallback_universe
+    raise ValueError("Strategy config must reference componentRefs.universe, universeConfigName, or inline universe.")
 
 
 def resolve_backtest_definition(
@@ -465,24 +464,29 @@ def resolve_backtest_definition_from_config(
     resolved_universe_name = str(
         universe_name
         or (universe_ref.name if universe_ref else None)
-        or ranking_record.get("config", {}).get("universeConfigName")
-        or ranking_schema.universeConfigName
+        or strategy_config.universeConfigName
         or ""
     ).strip() or None
     resolved_universe_version = universe_version or (universe_ref.version if universe_ref else None)
-    if not resolved_universe_name:
-        raise ValueError(f"Ranking schema '{resolved_ranking_schema_name}' does not reference a universe config.")
-
-    universe_record = universe_repo.get_universe_config_revision(resolved_universe_name, resolved_universe_version)
-    if not universe_record:
+    universe_record = (
+        universe_repo.get_universe_config_revision(resolved_universe_name, resolved_universe_version)
+        if resolved_universe_name
+        else None
+    )
+    if resolved_universe_name and not universe_record:
         raise ValueError(f"Universe config '{resolved_universe_name}' not found.")
 
-    ranking_universe = UniverseDefinition.model_validate(universe_record.get("config") or {})
-    strategy_universe = _resolve_strategy_universe(
-        dsn,
-        strategy_config=strategy_config,
-        fallback_universe=ranking_universe,
-    )
+    try:
+        strategy_universe = _resolve_strategy_universe(
+            dsn,
+            strategy_config=strategy_config,
+        )
+    except ValueError:
+        if not universe_record:
+            raise
+        strategy_universe = UniverseDefinition.model_validate(universe_record.get("config") or {})
+
+    ranking_universe = strategy_universe
     resolved_regime_name, resolved_regime_version, resolved_regime_config = _resolve_regime_revision(
         dsn,
         strategy_config=strategy_config,
@@ -499,7 +503,7 @@ def resolve_backtest_definition_from_config(
         ranking_schema_version=int(ranking_record["version"]),
         ranking_schema=ranking_schema,
         ranking_universe_name=resolved_universe_name,
-        ranking_universe_version=int(universe_record["version"]),
+        ranking_universe_version=(int(universe_record["version"]) if universe_record else None),
         ranking_universe=ranking_universe,
         regime_model_name=resolved_regime_name,
         regime_model_version=resolved_regime_version,
@@ -508,9 +512,8 @@ def resolve_backtest_definition_from_config(
 
 
 def _required_columns(definition: ResolvedBacktestDefinition) -> dict[str, set[str]]:
-    required = ranking_service._collect_required_columns(
+    required = ranking_service._collect_ranking_execution_required_columns(
         definition.strategy_universe,
-        definition.ranking_universe,
         definition.ranking_schema,
     )
     required.setdefault(_PRICE_TABLE, set()).update(_PRICE_COLUMNS)
@@ -616,7 +619,6 @@ def _score_snapshot(
         return pd.DataFrame(columns=["symbol", "score", "ordinal", "selected", "target_weight", "rebalance_ts"])
     filtered = snapshot[
         ranking_service._evaluate_universe_mask(snapshot, definition.strategy_universe.root)
-        & ranking_service._evaluate_universe_mask(snapshot, definition.ranking_universe.root)
     ].copy()
     if filtered.empty:
         return pd.DataFrame(columns=["symbol", "score", "ordinal", "selected", "target_weight", "rebalance_ts"])

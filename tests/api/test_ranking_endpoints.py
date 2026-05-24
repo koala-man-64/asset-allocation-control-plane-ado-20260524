@@ -36,7 +36,28 @@ def _ranking_catalog() -> dict:
     }
 
 
-def _generated_ranking_response(*, universe: str = "us-large-liquid", column: str = "return_126d") -> str:
+def _generated_ranking_response(*, column: str = "return_126d") -> str:
+    config = {
+        "groups": [
+            {
+                "name": "momentum",
+                "weight": 1,
+                "factors": [
+                    {
+                        "name": column,
+                        "table": "market_data",
+                        "column": column,
+                        "weight": 1,
+                        "direction": "desc",
+                        "missingValuePolicy": "zero",
+                        "transforms": [{"type": "percentile_rank", "params": {}}],
+                    }
+                ],
+                "transforms": [],
+            }
+        ],
+        "overallTransforms": [],
+    }
     return json.dumps(
         {
             "draft": {
@@ -49,28 +70,7 @@ def _generated_ranking_response(*, universe: str = "us-large-liquid", column: st
                     "thesis": "Rank liquid equities by medium-term momentum.",
                     "whatToMonitor": ["Factor coverage"],
                 },
-                "config": {
-                    "universeConfigName": universe,
-                    "groups": [
-                        {
-                            "name": "momentum",
-                            "weight": 1,
-                            "factors": [
-                                {
-                                    "name": column,
-                                    "table": "market_data",
-                                    "column": column,
-                                    "weight": 1,
-                                    "direction": "desc",
-                                    "missingValuePolicy": "zero",
-                                    "transforms": [{"type": "percentile_rank", "params": {}}],
-                                }
-                            ],
-                            "transforms": [],
-                        }
-                    ],
-                    "overallTransforms": [],
-                },
+                "config": config,
             },
             "explanation": "Mapped the request to governed momentum factors.",
             "assumptions": ["Using return_126d for medium-term momentum."],
@@ -91,7 +91,6 @@ def _generated_ranking_response(*, universe: str = "us-large-liquid", column: st
 
 def _valid_ranking_config() -> dict:
     return {
-        "universeConfigName": "us-large-liquid",
         "groups": [
             {
                 "name": "quality",
@@ -342,12 +341,14 @@ async def test_generate_ranking_draft_returns_valid_unsaved_draft(monkeypatch: p
     body = response.json()
     assert body["draft"]["identity"]["status"] == "draft"
     assert body["draft"]["identity"]["version"] == 1
-    assert body["draft"]["config"]["universeConfigName"] == "us-large-liquid"
+    assert "universeConfigName" not in body["draft"]["config"]
     assert body["fieldsUsed"][0]["column"] == "return_126d"
     assert body["unmappedSignals"] == ["quality"]
     assert body["preview"]["rows"][0]["symbol"] == "AAPL"
     assert fake_gateway.calls[0]["text_format"]["type"] == "json_schema"
     assert fake_gateway.calls[0]["text_format"]["strict"] is True
+    config_schema = fake_gateway.calls[0]["text_format"]["schema"]["properties"]["draft"]["properties"]["config"]
+    assert "universeConfigName" not in config_schema["properties"]
 
 
 @pytest.mark.asyncio
@@ -421,7 +422,7 @@ async def test_generate_ranking_draft_ignores_unknown_legacy_universe_hint(monke
     _patch_generation_dependencies(monkeypatch)
     app = create_app()
     _install_ai_auth(monkeypatch, app)
-    app.state.ai_relay_gateway = _FakeRankingDraftGateway(_generated_ranking_response(universe="missing-universe"))
+    app.state.ai_relay_gateway = _FakeRankingDraftGateway(_generated_ranking_response())
 
     async with get_test_client(app) as client:
         response = await client.post(
@@ -431,7 +432,7 @@ async def test_generate_ranking_draft_ignores_unknown_legacy_universe_hint(monke
         )
 
     assert response.status_code == 200
-    assert response.json()["draft"]["config"]["universeConfigName"] == "missing-universe"
+    assert "universeConfigName" not in response.json()["draft"]["config"]
 
 
 @pytest.mark.asyncio
@@ -489,7 +490,6 @@ async def test_preview_rankings_accepts_draft_schema(monkeypatch: pytest.MonkeyP
         "strategyName": "mom-spy-res",
         "asOfDate": "2026-03-08",
         "schema": {
-            "universeConfigName": "large-cap-quality",
             "groups": [
                 {
                     "name": "quality",
@@ -570,11 +570,6 @@ async def test_save_ranking_schema_accepts_missing_legacy_universe_reference(mon
 @pytest.mark.asyncio
 async def test_save_ranking_schema_persists_metadata_without_regime_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
-    monkeypatch.setattr(
-        UniverseRepository,
-        "get_universe_config",
-        lambda self, name: {"name": name, "version": 1},
-    )
     captured: dict[str, object] = {}
 
     def fake_save(self, **kwargs):  # type: ignore[no-untyped-def]
@@ -591,7 +586,6 @@ async def test_save_ranking_schema_persists_metadata_without_regime_gate(monkeyp
         "thesis": "Favor quality with controlled turnover.",
         "whatToMonitor": ["coverage", "turnover"],
         "config": {
-            "universeConfigName": "us-large-liquid",
             "groups": [
                 {
                     "name": "quality",
@@ -628,13 +622,53 @@ async def test_save_ranking_schema_persists_metadata_without_regime_gate(monkeyp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_universe_value", ["us-large-liquid", None])
+async def test_save_ranking_schema_rejects_legacy_universe_reference(
+    monkeypatch: pytest.MonkeyPatch, legacy_universe_value: str | None
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    payload = {
+        "name": "quality",
+        "description": "Quality composite",
+        "config": {
+            "universeConfigName": legacy_universe_value,
+            "groups": [
+                {
+                    "name": "quality",
+                    "weight": 1,
+                    "factors": [
+                        {
+                            "name": "f1",
+                            "table": "market_data",
+                            "column": "return_20d",
+                            "weight": 1,
+                            "direction": "desc",
+                            "missingValuePolicy": "exclude",
+                            "transforms": [],
+                        }
+                    ],
+                    "transforms": [],
+                }
+            ],
+            "overallTransforms": [],
+        },
+    }
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/rankings/", json=payload)
+
+    assert response.status_code == 422
+    assert "universeConfigName" in response.text
+
+
+@pytest.mark.asyncio
 async def test_save_ranking_schema_rejects_regime_gate_authoring(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
     payload = {
         "name": "quality",
         "description": "Quality composite",
         "config": {
-            "universeConfigName": "us-large-liquid",
             "regimeGate": {"blockedRegimes": ["high_volatility"]},
             "groups": [
                 {

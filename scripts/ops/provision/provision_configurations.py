@@ -233,7 +233,6 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
     ranking_repo = RankingRepository(dsn)
     strategy_repo = StrategyRepository(dsn)
     config_library_repo = ConfigLibraryRepository(dsn)
-    provisioned_universe_names: set[str] = set()
     results: list[dict[str, Any]] = []
     for preset in iter_presets(requested_families):
         if preset.family == "universe":
@@ -243,7 +242,6 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
                 description=preset.description,
                 config=normalized_config,
             )
-            provisioned_universe_names.add(preset.name)
         elif preset.family == "rankingSchema":
             normalized_config = RankingSchemaConfig.model_validate(
                 normalize_ranking_schema_config_payload(preset.config)
@@ -252,13 +250,6 @@ def provision_preset_configurations(dsn: str, families: list[str] | None = None)
                 exclude_none=True,
             )
             _assert_ranking_schema_factor_refs_supported(preset.name, normalized_config)
-            universe_config_name = str(normalized_config.get("universeConfigName") or "")
-            if universe_config_name and universe_config_name not in provisioned_universe_names:
-                if universe_repo.get_universe_config(universe_config_name) is None:
-                    raise ValueError(
-                        f"Ranking schema preset '{preset.name}' references missing universe "
-                        f"config '{universe_config_name}'. Provision the universe family first."
-                    )
             saved = ranking_repo.create_ranking_schema_if_missing(
                 name=preset.name,
                 description=preset.description,

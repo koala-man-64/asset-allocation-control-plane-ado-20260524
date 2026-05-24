@@ -460,7 +460,6 @@ def test_compute_strategy_rankings_for_screener_handles_default_universe_key_col
     )
     ranking_schema = RankingSchemaConfig.model_validate(
         {
-            "universeConfigName": "diagnostic-consensus-confidence",
             "groups": [
                 {
                     "name": "liquidity",

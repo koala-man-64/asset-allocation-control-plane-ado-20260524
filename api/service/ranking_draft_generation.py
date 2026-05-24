@@ -59,9 +59,6 @@ _GENERATION_SCHEMA: dict[str, Any] = {
                     "additionalProperties": False,
                     "required": ["groups", "overallTransforms"],
                     "properties": {
-                        "universeConfigName": {
-                            "anyOf": [{"type": "string", "minLength": 1, "maxLength": 128}, {"type": "null"}]
-                        },
                         "groups": {
                             "type": "array",
                             "minItems": 1,
@@ -254,7 +251,7 @@ def _build_generation_prompt(
         "Return only JSON that matches the provided structured output schema.\n"
         "Rules:\n"
         "- draft.identity.status must be draft and draft.identity.version must be 1.\n"
-        "- draft.config.universeConfigName is a deprecated legacy field; prefer null unless a legacy compatibility value is explicitly required.\n"
+        "- draft.config must not include universeConfigName; universes are strategy-owned.\n"
         "- Use only factor table/column pairs from availableRankingCatalog.\n"
         "- Put requested signals that cannot be mapped to catalog fields in unmappedSignals; do not invent fields.\n"
         "- Use positive weights, unique group names, and unique factor names inside each group.\n"
@@ -304,6 +301,20 @@ def _validate_ranking_draft_response(
     catalog: dict[str, Any],
     universes: list[dict[str, Any]],
 ) -> None:
+    config_fields = getattr(response.draft.config, "model_fields_set", set())
+    if "universeConfigName" in config_fields:
+        raise RankingDraftGenerationValidationError(
+            "Ranking draft config must not include universeConfigName; strategy configs own universes."
+        )
+    config_payload = (
+        response.draft.config.model_dump(exclude_none=True)
+        if hasattr(response.draft.config, "model_dump")
+        else dict(response.draft.config or {})
+    )
+    if "universeConfigName" in config_payload:
+        raise RankingDraftGenerationValidationError(
+            "Ranking draft config must not include universeConfigName; strategy configs own universes."
+        )
     config = RankingSchemaConfig.model_validate(response.draft.config)
 
     catalog_fields = _catalog_field_map(catalog)

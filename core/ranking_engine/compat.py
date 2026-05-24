@@ -5,7 +5,11 @@ from typing import Any
 
 
 def normalize_ranking_schema_config_payload(value: Any) -> dict[str, Any]:
+    if _contains_legacy_universe_config_name(value):
+        raise ValueError("Ranking schema config must not include universeConfigName; strategy configs own universes.")
     payload = _ranking_schema_config_payload(value)
+    if "universeConfigName" in payload:
+        raise ValueError("Ranking schema config must not include universeConfigName; strategy configs own universes.")
     payload.pop("regimeGate", None)
     return payload
 
@@ -30,3 +34,17 @@ def _ranking_schema_config_payload(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         return json.loads(json.dumps(value))
     return dict(value or {})
+
+
+def _contains_legacy_universe_config_name(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        loaded = json.loads(value)
+        return isinstance(loaded, dict) and "universeConfigName" in loaded
+    if isinstance(value, dict):
+        return "universeConfigName" in value
+    fields_set = getattr(value, "model_fields_set", set())
+    if "universeConfigName" in fields_set:
+        return True
+    return False

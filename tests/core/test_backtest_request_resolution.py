@@ -71,7 +71,6 @@ def _sample_definition(*, strategy_name: str | None = "mom-spy-res", strategy_ve
         ranking_schema_version=7,
         ranking_schema=RankingSchemaConfig.model_validate(
             {
-                "universeConfigName": "large-cap-quality",
                 "groups": [
                     {
                         "name": "quality",
@@ -148,7 +147,6 @@ def _spy_benchmark_definition() -> ResolvedBacktestDefinition:
         ranking_schema_version=1,
         ranking_schema=RankingSchemaConfig.model_validate(
             {
-                "universeConfigName": "u00_spy_benchmark",
                 "groups": [
                     {
                         "name": "identity",

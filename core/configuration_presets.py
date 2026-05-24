@@ -412,17 +412,11 @@ def _ranking_group(
 
 
 def _ranking_schema(
-    groups: list[dict[str, Any]] | str,
-    legacy_groups: list[dict[str, Any]] | None = None,
+    groups: list[dict[str, Any]],
     *,
-    universe_config_name: str = "u01_us_liquid_core",
     overall_transforms: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    if isinstance(groups, str):
-        universe_config_name = groups
-        groups = list(legacy_groups or [])
     return {
-        "universeConfigName": universe_config_name,
         "groups": groups,
         "overallTransforms": list(overall_transforms or _percentile_rank()),
     }
@@ -1808,7 +1802,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u00_spy_benchmark",
         ),
     ),
     PresetConfiguration(
@@ -1960,7 +1953,7 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
             monitor="ADV capacity, rank decay, slippage sensitivity, sector crowding, and false breakouts.",
             caveat="Capacity filtering improves implementability, not alpha proof; model-risk validation must compare it with the broad rank.",
         ),
-        config=_ranking_schema(_qmom_breakout_ranking_groups(), universe_config_name="u02_us_high_capacity"),
+        config=_ranking_schema(_qmom_breakout_ranking_groups()),
     ),
     PresetConfiguration(
         family="rankingSchema",
@@ -1973,7 +1966,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
             caveat="This is a daily after-close approximation of a discretionary setup. Intraday pivot fidelity requires a separate execution engine.",
         ),
         config=_ranking_schema(
-            "u21_runner_pre_breakout_candidates",
             [
                 _ranking_group(
                     "setup_proximity",
@@ -2017,7 +2009,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
             caveat="This is not a tradable short strategy preset; shared StrategyConfig v1 still requires longOnly=true.",
         ),
         config=_ranking_schema(
-            "u24_qmom_failed_breakout_short_candidates",
             [
                 _ranking_group(
                     "failure_confirmation",
@@ -2705,7 +2696,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u22_quiver_alt_data_research",
         ),
     ),
     PresetConfiguration(
@@ -2757,7 +2747,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u23_quiver_high_liquidity_event_research",
         ),
     ),
     PresetConfiguration(
@@ -2809,7 +2798,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u22_quiver_alt_data_research",
         ),
     ),
     PresetConfiguration(
@@ -2871,7 +2859,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u23_quiver_high_liquidity_event_research",
         ),
     ),
     PresetConfiguration(
@@ -2923,7 +2910,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u22_quiver_alt_data_research",
         ),
     ),
     PresetConfiguration(
@@ -2984,7 +2970,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u23_quiver_high_liquidity_event_research",
         ),
     ),
     PresetConfiguration(
@@ -3044,7 +3029,6 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ],
-            universe_config_name="u22_quiver_alt_data_research",
         ),
     ),
     PresetConfiguration(

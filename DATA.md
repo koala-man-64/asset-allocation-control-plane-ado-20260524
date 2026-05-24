@@ -76,7 +76,6 @@ Each row stores one named ranking schema plus a versioned `config` payload. Revi
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `universeConfigName` | string | Optional legacy ranking-universe reference kept for backward compatibility. Ranking previews, materialization, and refresh use the selected strategy universe instead. |
 | `groups` | array of `RankingGroup` | Required array of weighted groups. |
 | `overallTransforms` | array of `RankingTransform` | Ordered transforms applied after weighted group aggregation. |
 

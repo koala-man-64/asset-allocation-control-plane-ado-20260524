@@ -123,7 +123,6 @@ def _sample_definition() -> ResolvedBacktestDefinition:
         ranking_schema_version=7,
         ranking_schema=RankingSchemaConfig.model_validate(
             {
-                "universeConfigName": "large-cap-quality",
                 "groups": [
                     {
                         "name": "quality",

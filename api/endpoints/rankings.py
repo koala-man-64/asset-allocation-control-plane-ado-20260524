@@ -219,7 +219,7 @@ async def get_ranking_catalog(request: Request) -> RankingCatalogResponse:
         raise HTTPException(status_code=500, detail=f"Failed to load ranking catalog: {exc}") from exc
 
 
-@router.post("/generate-draft", response_model=RankingSchemaDraftGenerationResponse)
+@router.post("/generate-draft", response_model=RankingSchemaDraftGenerationResponse, response_model_exclude_none=True)
 async def generate_ranking_draft(
     payload: RankingSchemaDraftGenerationRequest,
     request: Request,
@@ -267,14 +267,14 @@ async def generate_ranking_draft(
         raise HTTPException(status_code=500, detail="Failed to generate ranking draft.") from exc
 
 
-@router.get("/{name}/detail", response_model=RankingSchemaDetailResponse)
+@router.get("/{name}/detail", response_model=RankingSchemaDetailResponse, response_model_exclude_none=True)
 async def get_ranking_schema_detail(name: str, request: Request) -> RankingSchemaDetailResponse:
     validate_auth(request)
     repo = RankingRepository(_require_postgres_dsn(request))
     return _build_library_detail_response(repo, name)
 
 
-@router.get("/{name}/revisions/{version}", response_model=RankingSchemaRevisionResponse)
+@router.get("/{name}/revisions/{version}", response_model=RankingSchemaRevisionResponse, response_model_exclude_none=True)
 async def get_ranking_schema_revision(name: str, version: int, request: Request) -> RankingSchemaRevisionResponse:
     validate_auth(request)
     repo = RankingRepository(_require_postgres_dsn(request))
@@ -290,6 +290,18 @@ async def save_ranking_schema(payload: RankingSchemaUpsertRequest, request: Requ
     dsn = _require_postgres_dsn(request)
     repo = RankingRepository(dsn)
     try:
+        config_fields = getattr(payload.config, "model_fields_set", set())
+        if "universeConfigName" in config_fields:
+            raise HTTPException(
+                status_code=422,
+                detail="Ranking schema config must not include universeConfigName; strategy configs own universes.",
+            )
+        config = payload.config.model_dump(exclude_none=True)
+        if "universeConfigName" in config:
+            raise HTTPException(
+                status_code=422,
+                detail="Ranking schema config must not include universeConfigName; strategy configs own universes.",
+            )
         saved = repo.save_ranking_schema(
             name=payload.name,
             description=payload.description,
@@ -297,13 +309,15 @@ async def save_ranking_schema(payload: RankingSchemaUpsertRequest, request: Requ
             intended_use=payload.intendedUse,
             thesis=payload.thesis,
             what_to_monitor=payload.whatToMonitor,
-            config=payload.config.model_dump(exclude_none=True),
+            config=config,
         )
         return {
             "status": "success",
             "message": f"Ranking schema '{payload.name}' saved successfully",
             "version": int(saved["version"]),
         }
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("Failed to save ranking schema '%s'.", payload.name)
         raise HTTPException(status_code=500, detail=str(exc)) from exc

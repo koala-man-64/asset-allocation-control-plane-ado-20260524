@@ -379,12 +379,10 @@ def test_exit_rule_set_presets_validate_against_exit_rule_set_config() -> None:
 
 
 def test_ranking_schema_presets_validate_against_ranking_schema_config() -> None:
-    known_universes = {preset.name for preset in UNIVERSE_PRESETS}
-
     for preset in _all_ranking_schema_presets():
         assert preset.family == "rankingSchema"
+        assert "universeConfigName" not in preset.config
         validated = RankingSchemaConfig.model_validate(preset.config)
-        assert validated.universeConfigName in known_universes
         assert validated.groups
         assert validated.overallTransforms
 
@@ -687,7 +685,7 @@ def test_ranking_schema_presets_use_static_supported_factor_values() -> None:
 
     for preset in _all_ranking_schema_presets():
         config = preset.config
-        assert set(config) == {"universeConfigName", "groups", "overallTransforms"}
+        assert set(config) == {"groups", "overallTransforms"}
         for group in config["groups"]:
             assert group["weight"] > 0
             for factor in group["factors"]:
@@ -734,7 +732,6 @@ def test_spy_benchmark_presets_define_single_symbol_buy_hold_baseline() -> None:
     assert symbol_field.schema == "core"
     assert symbol_field.table == "symbols"
     assert symbol_field.column == "symbol"
-    assert ranking.universeConfigName == "u00_spy_benchmark"
     assert [(factor.table, factor.column) for group in ranking.groups for factor in group.factors] == [
         ("market_data", "close")
     ]
@@ -862,8 +859,8 @@ def test_qullamaggie_high_capacity_variant_reuses_qmom_fields_with_capacity_univ
     broad = _ranking_preset_config("research_qullamaggie_qmom_breakout")
     capacity = _ranking_preset_config("research_qullamaggie_qmom_high_capacity_breakout")
 
-    assert broad["universeConfigName"] == "u01_us_liquid_core"
-    assert capacity["universeConfigName"] == "u02_us_high_capacity"
+    assert "universeConfigName" not in broad
+    assert "universeConfigName" not in capacity
     assert capacity["groups"] == broad["groups"]
 
 
@@ -929,7 +926,7 @@ def test_qmom_failed_breakout_short_candidates_stay_ranking_only_until_contract_
         for factor in group["factors"]
     }
 
-    assert ranking["universeConfigName"] == "u24_qmom_failed_breakout_short_candidates"
+    assert "universeConfigName" not in ranking
     assert any(
         clause.field == "runner.failed_breakout_1d" and clause.operator == "eq" and clause.value == 1
         for clause in universe.root.clauses
@@ -995,7 +992,7 @@ def test_runner_pre_breakout_coil_scores_proximity_without_rewarding_breakouts()
     distance_55d = _ranking_factor(config, "runner_distance_to_55d_high_pct")
     breakout_flag = _ranking_factor(config, "qmom_breakout_close_above_20d_high")
 
-    assert config["universeConfigName"] == "u21_runner_pre_breakout_candidates"
+    assert "universeConfigName" not in config
     assert [transform["type"] for transform in distance_20d["transforms"]] == ["abs", "minmax", "negate"]
     assert [transform["type"] for transform in distance_55d["transforms"]] == ["abs", "minmax", "negate"]
     assert breakout_flag["direction"] == "asc"

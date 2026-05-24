@@ -1,6 +1,6 @@
 # Ranking Materialization
 
-Ranking materialization turns a saved strategy configuration plus a saved ranking schema into a strategy-specific platinum table in Postgres. Strategies and ranking schemas each resolve their own saved universe configuration, and the materializer ranks only the symbol/date rows that satisfy both universes.
+Ranking materialization turns a saved strategy configuration plus a saved ranking schema into a strategy-specific platinum table in Postgres. The strategy owns universe selection; the ranking schema contributes only factor groups and transforms.
 
 ## Control Plane Objects
 
@@ -9,11 +9,10 @@ Ranking materialization turns a saved strategy configuration plus a saved rankin
   - stores `config.rankingSchemaName`
   - stores `output_table_name`
 - `core.universe_configs`
-  - stores reusable universe definitions referenced by strategies and ranking schemas
+  - stores reusable universe definitions referenced by strategies
 - `core.universe_config_revisions`
   - stores immutable saved universe revisions
 - `core.ranking_schemas`
-  - stores `config.universeConfigName`
   - stores the active schema definition
 - `core.ranking_schema_revisions`
   - stores immutable saved revisions
@@ -73,7 +72,7 @@ Behavior:
 - If `RANKING_STRATEGY_NAME` is set, only that strategy is materialized.
 - If it is omitted, the worker scans saved strategies and materializes each strategy that references an existing ranking schema.
 - If no date range is provided, the worker derives a best-effort full range from the referenced gold tables.
-- Universe configs cannot be deleted while they are still referenced by saved strategies or ranking schemas.
+- Universe configs cannot be deleted while they are still referenced by saved strategies.
 
 ## Verification
 

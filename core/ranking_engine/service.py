@@ -324,16 +324,6 @@ def _resolve_strategy_universe(dsn: str, strategy_config: StrategyConfig) -> Uni
     return universe_service._normalize_universe_definition(universe.get("config") or {})
 
 
-def _resolve_ranking_universe(dsn: str, ranking_schema: RankingSchemaConfig) -> UniverseDefinition:
-    if not ranking_schema.universeConfigName:
-        raise ValueError("Ranking schema config must reference universeConfigName.")
-    repo = UniverseRepository(dsn)
-    universe = repo.get_universe_config(ranking_schema.universeConfigName)
-    if not universe:
-        raise ValueError(f"Universe config '{ranking_schema.universeConfigName}' not found.")
-    return universe_service._normalize_universe_definition(universe.get("config") or {})
-
-
 def _merge_required_column_sets(*column_sets: dict[str, set[str]] | None) -> dict[str, set[str]]:
     merged: dict[str, set[str]] = {}
     for column_set in column_sets:
@@ -365,20 +355,6 @@ def _collect_ranking_execution_required_columns(
 ) -> dict[str, set[str]]:
     return _merge_required_column_sets(
         _collect_strategy_universe_required_columns(strategy_universe),
-        _collect_factor_required_columns(ranking_schema),
-    )
-
-
-def _collect_required_columns(
-    strategy_universe: UniverseDefinition | None,
-    ranking_universe: UniverseDefinition,
-    ranking_schema: RankingSchemaConfig,
-) -> dict[str, set[str]]:
-    ranking_universe_required: dict[str, set[str]] = {}
-    _collect_universe_columns(ranking_universe.root, ranking_universe_required)
-    return _merge_required_column_sets(
-        _collect_strategy_universe_required_columns(strategy_universe),
-        ranking_universe_required,
         _collect_factor_required_columns(ranking_schema),
     )
 

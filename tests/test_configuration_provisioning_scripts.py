@@ -49,6 +49,8 @@ def test_configuration_provisioner_python_helper_fails_fast_on_missing_universe_
     assert "create_ranking_schema_if_missing" in text
     assert "create_strategy_if_missing" in text
     assert "_assert_ranking_schema_factor_refs_supported" in text
+    assert "universe_config_name = str(normalized_config.get(\"universeConfigName\") or \"\")" not in text
+    assert "references missing universe" not in text
     assert "create_config_if_missing" in text
     assert "rankingSchema" in text
     assert "strategy" in text

@@ -169,6 +169,28 @@ def test_intraday_refresh_domains_migration_scopes_watchlists_status_and_claims(
     assert "idx_core_intraday_refresh_batches_status_domain_created" in text
 
 
+def test_drop_ranking_schema_universe_config_name_migration_is_scoped_jsonb_cleanup() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0063_drop_ranking_schema_universe_config_name.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "BEGIN;" in text
+    assert "COMMIT;" in text
+    assert "UPDATE core.ranking_schemas" in text
+    assert "UPDATE core.ranking_schema_revisions" in text
+    assert "config = config - 'universeConfigName'" in text
+    assert "config ? 'universeConfigName'" in text
+    assert "UPDATE core.strategies" not in text
+    assert "UPDATE core.strategy_revisions" not in text
+
+
 def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_renames() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0019_gold_postgres_sync.sql"
