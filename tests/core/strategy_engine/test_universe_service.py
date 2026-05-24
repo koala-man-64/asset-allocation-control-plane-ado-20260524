@@ -7,6 +7,19 @@ import pytest
 from core.strategy_engine import universe as universe_service
 
 
+_RUNNER_FIELD_COLUMNS = {
+    "runner.distance_to_20d_high_pct": "runner_distance_to_20d_high_pct",
+    "runner.distance_to_55d_high_pct": "runner_distance_to_55d_high_pct",
+    "runner.base_age_days": "runner_base_age_days",
+    "runner.volume_dryup_10d_50d": "runner_volume_dryup_10d_50d",
+    "runner.close_location_value": "runner_close_location_value",
+    "runner.range_expansion_atr": "runner_range_expansion_atr",
+    "runner.days_since_breakout": "runner_days_since_breakout",
+    "runner.breakout_hold_1d": "runner_breakout_hold_1d",
+    "runner.failed_breakout_1d": "runner_failed_breakout_1d",
+}
+
+
 @dataclass
 class _FakeConn:
     def __enter__(self) -> "_FakeConn":
@@ -148,6 +161,46 @@ def test_security_symbol_field_resolves_against_core_symbols_symbol() -> None:
     assert field.table == "symbols"
     assert field.column == "symbol"
     assert field.operators == ("eq", "ne", "in", "not_in", "is_null", "is_not_null")
+
+
+def test_runner_fields_resolve_to_published_gold_market_columns() -> None:
+    for field_id, column_name in _RUNNER_FIELD_COLUMNS.items():
+        field = universe_service.UNIVERSE_FIELD_MAP[field_id]
+
+        assert field.schema == "gold"
+        assert field.table == "market_data"
+        assert field.column == column_name
+
+
+def test_list_gold_universe_catalog_returns_runner_fields(monkeypatch) -> None:
+    rows = [
+        ("gold", "market_data", "symbol", "text", "text"),
+        ("gold", "market_data", "date", "date", "date"),
+        *[
+            ("gold", "market_data", column_name, "double precision", "float8")
+            for column_name in _RUNNER_FIELD_COLUMNS.values()
+        ],
+    ]
+    specs = universe_service._build_table_specs(rows)
+
+    monkeypatch.setattr(universe_service, "_load_gold_table_specs", lambda _dsn: specs)
+    catalog = universe_service.list_gold_universe_catalog("postgresql://test")
+
+    fields_by_id = {field["id"]: field for field in catalog["fields"]}
+    assert _RUNNER_FIELD_COLUMNS.keys() <= fields_by_id.keys()
+    assert fields_by_id["runner.base_age_days"]["valueKind"] == "number"
+    assert fields_by_id["runner.breakout_hold_1d"]["operators"] == [
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "in",
+        "not_in",
+        "is_null",
+        "is_not_null",
+    ]
 
 
 def test_list_gold_universe_catalog_returns_alternative_data_fields(monkeypatch) -> None:
