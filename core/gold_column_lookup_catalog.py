@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-from asset_allocation_runtime_common.market_data.gold_sync_contracts import get_sync_config
 SUPPORTED_GOLD_LOOKUP_TABLES: Tuple[str, ...] = (
     "market_data",
     "finance_data",
@@ -244,6 +243,8 @@ REGIME_TABLE_COLUMNS: Dict[str, Tuple[str, ...]] = {
 
 
 def expected_gold_lookup_columns() -> Dict[str, Tuple[str, ...]]:
+    from asset_allocation_runtime_common.market_data.gold_sync_contracts import get_sync_config
+
     return {
         "market_data": tuple(get_sync_config("market").columns),
         "finance_data": tuple(get_sync_config("finance").columns),
