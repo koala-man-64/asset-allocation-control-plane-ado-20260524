@@ -191,6 +191,33 @@ def test_drop_ranking_schema_universe_config_name_migration_is_scoped_jsonb_clea
     assert "UPDATE core.strategy_revisions" not in text
 
 
+def test_generated_strategy_provenance_migration_enforces_one_record_per_revision() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root
+        / "deploy"
+        / "sql"
+        / "postgres"
+        / "migrations"
+        / "0064_generated_strategy_provenance.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS core.generated_strategy_provenance" in text
+    assert "generation_request_id TEXT NOT NULL" in text
+    assert "prompt_fingerprint TEXT NOT NULL" in text
+    assert "prompt_summary TEXT NOT NULL" in text
+    assert "source_context JSONB NOT NULL DEFAULT '[]'::jsonb" in text
+    assert "output_fingerprint TEXT NOT NULL" in text
+    assert "assumptions JSONB NOT NULL DEFAULT '[]'::jsonb" in text
+    assert "warnings JSONB NOT NULL DEFAULT '[]'::jsonb" in text
+    assert "unresolved_requirements JSONB NOT NULL DEFAULT '[]'::jsonb" in text
+    assert "FOREIGN KEY (strategy_name, strategy_version)" in text
+    assert "REFERENCES core.strategy_revisions(strategy_name, version)" in text
+    assert "UNIQUE (strategy_name, strategy_version)" in text
+    assert "idx_core_generated_strategy_provenance_generation_request" in text
+
+
 def test_gold_sync_migration_rebuilds_incompatible_gold_tables_without_backup_renames() -> None:
     repo_root = _repo_root()
     migration = repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0019_gold_postgres_sync.sql"

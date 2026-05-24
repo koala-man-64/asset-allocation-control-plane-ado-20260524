@@ -8976,6 +8976,241 @@
         "title": "FreshnessStatus",
         "type": "object"
       },
+      "GeneratedStrategyBacktestHandoff": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "const": "POST",
+            "default": "POST",
+            "title": "Method",
+            "type": "string"
+          },
+          "runPath": {
+            "default": "/api/backtests/runs",
+            "minLength": 1,
+            "title": "Runpath",
+            "type": "string"
+          },
+          "strategyRef": {
+            "$ref": "#/components/schemas/GeneratedStrategyBacktestStrategyRef"
+          },
+          "validationPath": {
+            "default": "/api/backtests/validation",
+            "minLength": 1,
+            "title": "Validationpath",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategyRef"
+        ],
+        "title": "GeneratedStrategyBacktestHandoff",
+        "type": "object"
+      },
+      "GeneratedStrategyBacktestStrategyRef": {
+        "additionalProperties": false,
+        "properties": {
+          "strategyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategyname",
+            "type": "string"
+          },
+          "strategyVersion": {
+            "minimum": 1.0,
+            "title": "Strategyversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "strategyName",
+          "strategyVersion"
+        ],
+        "title": "GeneratedStrategyBacktestStrategyRef",
+        "type": "object"
+      },
+      "GeneratedStrategyProvenance": {
+        "additionalProperties": false,
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "title": "Generatedat",
+            "type": "string"
+          },
+          "generationRequestId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Generationrequestid",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "outputFingerprint": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Outputfingerprint",
+            "type": "string"
+          },
+          "promptFingerprint": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Promptfingerprint",
+            "type": "string"
+          },
+          "promptSummary": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Promptsummary",
+            "type": "string"
+          },
+          "sourceContext": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Sourcecontext",
+            "type": "array"
+          },
+          "unresolvedRequirements": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Unresolvedrequirements",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generationRequestId",
+          "promptFingerprint",
+          "promptSummary",
+          "model",
+          "generatedAt",
+          "outputFingerprint"
+        ],
+        "title": "GeneratedStrategyProvenance",
+        "type": "object"
+      },
+      "GeneratedStrategySaveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/StrategyConfig-Input"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/GeneratedStrategyProvenance"
+          }
+        },
+        "required": [
+          "name",
+          "config",
+          "provenance"
+        ],
+        "title": "GeneratedStrategySaveRequest",
+        "type": "object"
+      },
+      "GeneratedStrategySaveResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "backtestHandoff": {
+            "$ref": "#/components/schemas/GeneratedStrategyBacktestHandoff"
+          },
+          "message": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/GeneratedStrategyProvenance"
+          },
+          "provenanceId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Provenanceid",
+            "type": "string"
+          },
+          "provenanceStatus": {
+            "const": "recorded",
+            "default": "recorded",
+            "title": "Provenancestatus",
+            "type": "string"
+          },
+          "reviewStatus": {
+            "default": "pending_review",
+            "enum": [
+              "pending_review",
+              "reviewed",
+              "rejected"
+            ],
+            "title": "Reviewstatus",
+            "type": "string"
+          },
+          "status": {
+            "const": "saved",
+            "default": "saved",
+            "title": "Status",
+            "type": "string"
+          },
+          "strategyName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategyname",
+            "type": "string"
+          },
+          "strategyRef": {
+            "$ref": "#/components/schemas/GeneratedStrategyBacktestStrategyRef"
+          },
+          "strategyVersion": {
+            "minimum": 1.0,
+            "title": "Strategyversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message",
+          "strategyName",
+          "strategyVersion",
+          "strategyRef",
+          "provenanceId",
+          "provenance",
+          "backtestHandoff"
+        ],
+        "title": "GeneratedStrategySaveResponse",
+        "type": "object"
+      },
       "GoldColumnLookupRecord": {
         "properties": {
           "calculation_dependencies": {
@@ -19843,6 +20078,20 @@
             },
             "title": "Overalltransforms",
             "type": "array"
+          },
+          "universeConfigName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Legacy optional ranking-universe reference. Strategy-owned universe selection drives ranking execution and refresh.",
+            "title": "Universeconfigname"
           }
         },
         "required": [
@@ -19868,6 +20117,20 @@
             },
             "title": "Overalltransforms",
             "type": "array"
+          },
+          "universeConfigName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Legacy optional ranking-universe reference. Strategy-owned universe selection drives ranking execution and refresh.",
+            "title": "Universeconfigname"
           }
         },
         "required": [
@@ -19999,6 +20262,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated legacy hint for ranking-schema universe selection. Strategy-owned universe selection drives ranking execution.",
             "title": "Universeconfignamehint"
           }
         },
@@ -23520,7 +23784,7 @@
             "title": "Sort",
             "type": "string"
           },
-          "universe_name": {
+          "strategy_name": {
             "anyOf": [
               {
                 "maxLength": 128,
@@ -23530,19 +23794,7 @@
                 "type": "null"
               }
             ],
-            "title": "Universe Name"
-          },
-          "universe_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Universe Version"
+            "title": "Strategy Name"
           }
         },
         "title": "StockScreenerRequest",
@@ -53130,6 +53382,48 @@
           }
         },
         "summary": "Save Strategy",
+        "tags": [
+          "Strategies"
+        ]
+      }
+    },
+    "/api/strategies/generated": {
+      "post": {
+        "description": "Save a reviewed generated strategy draft and return an explicit backtest handoff.",
+        "operationId": "save_generated_strategy_api_strategies_generated_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeneratedStrategySaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratedStrategySaveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Generated Strategy",
         "tags": [
           "Strategies"
         ]

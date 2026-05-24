@@ -656,6 +656,50 @@ def test_save_strategy_persists_weighted_regime_playbook_refs(monkeypatch) -> No
     }
 
 
+def test_save_strategy_records_generated_provenance_for_saved_revision(monkeypatch) -> None:
+    cursor = _FakeCursor(fetchone_results=[(5,)])
+    monkeypatch.setattr(
+        "core.strategy_repository.connect",
+        lambda _dsn: _FakeConnection(cursor),
+    )
+
+    repo = StrategyRepository("postgresql://user:pass@localhost/db")
+    result = repo.save_strategy(
+        name="generated-quality-momentum",
+        config={"universe": _inline_universe()},
+        strategy_type="configured",
+        description="Generated draft",
+        generated_provenance={
+            "generationRequestId": "genreq-123",
+            "promptFingerprint": "sha256:prompt-abcdef1234567890",
+            "promptSummary": "Redacted summary of the requested strategy.",
+            "sourceContext": ["strategy workspace draft"],
+            "model": "strategy-draft-v1",
+            "generatedAt": "2026-05-24T12:00:00Z",
+            "outputFingerprint": "sha256:output-abcdef1234567890",
+            "assumptions": ["monthly rebalance"],
+            "warnings": ["Review liquidity filters before backtest."],
+            "unresolvedRequirements": ["Confirm benchmark."],
+        },
+        actor="operator@example.com",
+    )
+
+    provenance_sql, provenance_params = cursor.execute_calls[-1]
+    assert "INSERT INTO core.generated_strategy_provenance" in provenance_sql
+    assert provenance_params is not None
+    assert result["version"] == 5
+    assert result["provenance_id"] == provenance_params[0]
+    assert provenance_params[1] == "generated-quality-momentum"
+    assert provenance_params[2] == 5
+    assert provenance_params[3] == "genreq-123"
+    assert provenance_params[4] == "sha256:prompt-abcdef1234567890"
+    assert provenance_params[5] == "Redacted summary of the requested strategy."
+    assert json.loads(provenance_params[6]) == ["strategy workspace draft"]
+    assert provenance_params[7] == "strategy-draft-v1"
+    assert provenance_params[9] == "sha256:output-abcdef1234567890"
+    assert provenance_params[13] == "operator@example.com"
+
+
 def test_save_strategy_rejects_regime_playbook_without_regime_source(monkeypatch) -> None:
     cursor = _FakeCursor()
     monkeypatch.setattr(

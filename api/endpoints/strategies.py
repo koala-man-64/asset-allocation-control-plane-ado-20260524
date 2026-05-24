@@ -2,9 +2,16 @@ import logging
 from datetime import datetime
 from typing import Any, List
 
+from asset_allocation_contracts.strategy import (
+    GeneratedStrategyBacktestHandoff,
+    GeneratedStrategyBacktestStrategyRef,
+    GeneratedStrategySaveRequest,
+    GeneratedStrategySaveResponse,
+)
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from api.service.auth import AuthContext
 from api.openapi_models import StrategyConfigOutput, UniversePreviewResponse
 from api.service.dependencies import validate_auth
 
@@ -112,6 +119,48 @@ def _require_postgres_dsn(request: Request) -> str:
     return dsn
 
 
+def _actor_from_auth(auth_context: AuthContext) -> str:
+    if auth_context.subject and auth_context.subject.strip():
+        return auth_context.subject.strip()
+    claims = auth_context.claims if isinstance(auth_context.claims, dict) else {}
+    for key in ("preferred_username", "email", "name", "oid", "sub"):
+        value = str(claims.get(key) or "").strip()
+        if value:
+            return value
+    return auth_context.source or auth_context.mode
+
+
+def _saved_strategy_version(repo: StrategyRepository, name: str, save_result: dict[str, Any] | None) -> int:
+    if save_result and save_result.get("version") is not None:
+        return int(save_result["version"])
+    revision = repo.get_strategy_revision(name)
+    if not revision or revision.get("version") is None:
+        raise ValueError(f"Saved strategy revision for '{name}' could not be resolved.")
+    return int(revision["version"])
+
+
+def _build_generated_strategy_response(
+    *,
+    request_payload: GeneratedStrategySaveRequest,
+    strategy_version: int,
+    provenance_id: str,
+) -> GeneratedStrategySaveResponse:
+    strategy_ref = GeneratedStrategyBacktestStrategyRef(
+        strategyName=request_payload.name,
+        strategyVersion=strategy_version,
+    )
+    handoff = GeneratedStrategyBacktestHandoff(strategyRef=strategy_ref)
+    return GeneratedStrategySaveResponse(
+        message="Generated strategy saved for review.",
+        strategyName=request_payload.name,
+        strategyVersion=strategy_version,
+        strategyRef=strategy_ref,
+        provenanceId=provenance_id,
+        provenance=request_payload.provenance,
+        backtestHandoff=handoff,
+    )
+
+
 @router.get("/", response_model=List[StrategySummaryResponse])
 async def list_strategies(request: Request) -> List[dict[str, Any]]:
     """
@@ -163,6 +212,54 @@ async def preview_universe(payload: UniversePreviewRequest, request: Request) ->
     except Exception as exc:
         logger.exception("Universe preview failed.")
         raise HTTPException(status_code=500, detail=f"Failed to preview universe: {exc}") from exc
+
+
+@router.post("/generated", response_model=GeneratedStrategySaveResponse)
+async def save_generated_strategy(
+    payload: GeneratedStrategySaveRequest,
+    request: Request,
+) -> GeneratedStrategySaveResponse:
+    """
+    Save a reviewed generated strategy draft and return an explicit backtest handoff.
+    """
+    auth_context = validate_auth(request)
+    dsn = _require_postgres_dsn(request)
+    repo = StrategyRepository(dsn)
+
+    try:
+        normalized_config = _normalize_strategy_config(dsn, payload.config)
+        save_result = repo.save_strategy(
+            name=payload.name,
+            config=normalized_config,
+            strategy_type="configured",
+            description=payload.description or "",
+            generated_provenance=payload.provenance.model_dump(mode="json"),
+            actor=_actor_from_auth(auth_context),
+        )
+        strategy_version = _saved_strategy_version(repo, payload.name, save_result)
+        provenance_id = str(save_result.get("provenance_id") or "").strip() if save_result else ""
+        if not provenance_id:
+            raise ValueError(f"Generated strategy provenance id for '{payload.name}' could not be resolved.")
+        response = _build_generated_strategy_response(
+            request_payload=payload,
+            strategy_version=strategy_version,
+            provenance_id=provenance_id,
+        )
+        logger.info(
+            "Generated strategy draft saved: strategy=%s version=%s provenance_id=%s actor=%s",
+            response.strategyName,
+            response.strategyVersion,
+            response.provenanceId,
+            _actor_from_auth(auth_context),
+        )
+        return response
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Generated strategy save failed: strategy=%s", payload.name)
+        raise HTTPException(status_code=500, detail=f"Failed to save generated strategy: {exc}") from exc
 
 
 @router.get("/{name}/detail", response_model=StrategyDetailResponse)

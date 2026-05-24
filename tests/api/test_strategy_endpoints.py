@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from api.endpoints import strategies as strategy_endpoints
@@ -26,6 +28,43 @@ def _sample_universe_payload() -> dict:
             ],
         },
     }
+
+
+def _generated_strategy_payload() -> dict:
+    return {
+        "name": "generated-quality-momentum",
+        "description": "Human-reviewed generated draft.",
+        "config": {
+            "universeConfigName": "large-cap-quality",
+            "rebalance": "monthly",
+            "longOnly": True,
+            "topN": 20,
+            "lookbackWindow": 63,
+            "holdingPeriod": 21,
+            "costModel": "default",
+            "intrabarConflictPolicy": "stop_first",
+            "exits": [],
+        },
+        "provenance": {
+            "generationRequestId": "genreq-123",
+            "promptFingerprint": "sha256:prompt-abcdef1234567890",
+            "promptSummary": "Redacted summary of the requested strategy.",
+            "sourceContext": ["strategy workspace draft"],
+            "model": "strategy-draft-v1",
+            "generatedAt": "2026-05-24T12:00:00Z",
+            "outputFingerprint": "sha256:output-abcdef1234567890",
+            "assumptions": ["monthly rebalance"],
+            "warnings": ["Review liquidity filters before backtest."],
+            "unresolvedRequirements": ["Confirm benchmark."],
+        },
+    }
+
+
+def _set_test_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "POSTGRES_DSN",
+        "postgresql://" + "test" + ":" + "test" + "@localhost:5432/asset_allocation",
+    )
 
 
 @pytest.mark.asyncio
@@ -77,6 +116,120 @@ async def test_save_strategy_persists_universe_reference(monkeypatch: pytest.Mon
     assert captured["strategy_type"] == "configured"
     assert captured["description"] == "Structured universe strategy"
     assert captured["config"] == {**payload["config"], "regimeGates": {}}
+
+
+@pytest.mark.asyncio
+async def test_save_generated_strategy_persists_provenance_and_returns_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_test_postgres(monkeypatch)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        StrategyRepository,
+        "save_strategy",
+        lambda self, **kwargs: captured.update(kwargs)
+        or {"version": 7, "provenance_id": "generated-quality-momentum:7:abcdef1234567890"},
+    )
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {"name": name, "config": _sample_universe_payload()},
+    )
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/generated", json=_generated_strategy_payload())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert captured["name"] == "generated-quality-momentum"
+    assert captured["strategy_type"] == "configured"
+    assert captured["description"] == "Human-reviewed generated draft."
+    assert captured["actor"] == "anonymous"
+    provenance = captured["generated_provenance"]
+    assert isinstance(provenance, dict)
+    assert provenance["generationRequestId"] == "genreq-123"
+    assert provenance["promptFingerprint"] == "sha256:prompt-abcdef1234567890"
+    assert body["strategyVersion"] == 7
+    assert body["strategyRef"] == {"strategyName": "generated-quality-momentum", "strategyVersion": 7}
+    assert body["provenanceStatus"] == "recorded"
+    assert body["reviewStatus"] == "pending_review"
+    assert body["backtestHandoff"]["strategyRef"] == body["strategyRef"]
+    assert body["backtestHandoff"]["validationPath"] == "/api/backtests/validation"
+    assert body["backtestHandoff"]["runPath"] == "/api/backtests/runs"
+
+
+@pytest.mark.asyncio
+async def test_save_generated_strategy_rejects_invalid_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_test_postgres(monkeypatch)
+    monkeypatch.setattr(UniverseRepository, "get_universe_config", lambda self, name: None)
+
+    payload = _generated_strategy_payload()
+    payload["config"]["universeConfigName"] = "missing-universe"
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/generated", json=payload)
+
+    assert response.status_code == 400
+    assert "Universe config 'missing-universe' not found." in response.text
+
+
+@pytest.mark.asyncio
+async def test_save_generated_strategy_rejects_invalid_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_test_postgres(monkeypatch)
+
+    payload = _generated_strategy_payload()
+    payload["provenance"]["promptFingerprint"] = "too-short"
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/generated", json=payload)
+
+    assert response.status_code == 422
+    assert "promptFingerprint" in response.text
+
+
+@pytest.mark.asyncio
+async def test_save_generated_strategy_requires_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("POSTGRES_DSN", raising=False)
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post("/api/strategies/generated", json=_generated_strategy_payload())
+
+    assert response.status_code == 503
+    assert "Postgres is required" in response.text
+
+
+@pytest.mark.asyncio
+async def test_save_generated_strategy_does_not_log_prompt_summary(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_test_postgres(monkeypatch)
+    monkeypatch.setattr(
+        UniverseRepository,
+        "get_universe_config",
+        lambda self, name: {"name": name, "config": _sample_universe_payload()},
+    )
+    monkeypatch.setattr(
+        StrategyRepository,
+        "save_strategy",
+        lambda self, **kwargs: (_ for _ in ()).throw(RuntimeError("database unavailable")),
+    )
+    payload = _generated_strategy_payload()
+    summary = "DO-NOT-LOG" + "-GENERATED-SUMMARY"
+    payload["provenance"]["promptSummary"] = summary
+
+    app = create_app()
+    with caplog.at_level(logging.ERROR, logger=strategy_endpoints.logger.name):
+        async with get_test_client(app) as client:
+            response = await client.post("/api/strategies/generated", json=payload)
+
+    assert response.status_code == 500
+    assert summary not in caplog.text
+    assert "generated-quality-momentum" in caplog.text
 
 
 @pytest.mark.asyncio

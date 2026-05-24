@@ -219,6 +219,68 @@ def _resolve_revision(
     return dict(zip(["name", "version", "description", "config"], row))
 
 
+def _generated_provenance_id(strategy_name: str, strategy_version: int, generation_request_id: str) -> str:
+    seed = f"{strategy_name}:{strategy_version}:{generation_request_id}"
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+    normalized_name = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "-" for ch in strategy_name.strip())
+    return f"{normalized_name[:80]}:{strategy_version}:{digest}"
+
+
+def _insert_generated_strategy_provenance(
+    cur: Any,
+    *,
+    strategy_name: str,
+    strategy_version: int,
+    provenance: Dict[str, Any],
+    actor: str | None,
+) -> str:
+    generation_request_id = str(provenance.get("generationRequestId") or "").strip()
+    provenance_id = _generated_provenance_id(strategy_name, strategy_version, generation_request_id)
+    cur.execute(
+        """
+        INSERT INTO core.generated_strategy_provenance (
+            provenance_id,
+            strategy_name,
+            strategy_version,
+            generation_request_id,
+            prompt_fingerprint,
+            prompt_summary,
+            source_context,
+            model,
+            generated_at,
+            output_fingerprint,
+            assumptions,
+            warnings,
+            unresolved_requirements,
+            actor,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s,
+            %s::jsonb, %s::jsonb, %s::jsonb, %s, NOW(), NOW()
+        )
+        """,
+        (
+            provenance_id,
+            strategy_name,
+            strategy_version,
+            generation_request_id,
+            str(provenance.get("promptFingerprint") or "").strip(),
+            str(provenance.get("promptSummary") or "").strip(),
+            json.dumps(provenance.get("sourceContext") or []),
+            str(provenance.get("model") or "").strip(),
+            provenance.get("generatedAt"),
+            str(provenance.get("outputFingerprint") or "").strip(),
+            json.dumps(provenance.get("assumptions") or []),
+            json.dumps(provenance.get("warnings") or []),
+            json.dumps(provenance.get("unresolvedRequirements") or []),
+            actor,
+        ),
+    )
+    return provenance_id
+
+
 class StrategyRepository:
     def __init__(self, dsn: Optional[str] = None):
         self.dsn = dsn or os.environ.get("POSTGRES_DSN")
@@ -277,7 +339,16 @@ class StrategyRepository:
             logger.error(f"Failed to fetch strategy detail '{name}': {e}")
             raise
 
-    def save_strategy(self, name: str, config: Dict, strategy_type: str = "configured", description: str = "") -> None:
+    def save_strategy(
+        self,
+        name: str,
+        config: Dict,
+        strategy_type: str = "configured",
+        description: str = "",
+        *,
+        generated_provenance: Dict[str, Any] | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
         """
         Upserts a strategy configuration.
         """
@@ -560,6 +631,20 @@ class StrategyRepository:
                             config_hash,
                         ),
                     )
+                    provenance_id = None
+                    if generated_provenance is not None:
+                        provenance_id = _insert_generated_strategy_provenance(
+                            cur,
+                            strategy_name=name,
+                            strategy_version=next_version,
+                            provenance=generated_provenance,
+                            actor=actor,
+                        )
+                    return {
+                        "name": name,
+                        "version": next_version,
+                        "provenance_id": provenance_id,
+                    }
         except Exception as e:
             logger.error(f"Failed to save strategy '{name}': {e}")
             raise
