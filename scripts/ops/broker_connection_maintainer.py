@@ -1,4 +1,4 @@
-"""Continuous broker authentication/session maintenance worker."""
+"""Broker authentication/session maintenance worker."""
 
 from __future__ import annotations
 
@@ -83,8 +83,14 @@ def _build_maintainer() -> tuple[BrokerConnectionMaintainer, int]:
     )
     registry = BrokerConnectionAdapterRegistry(
         [
-            ETradeConnectionAdapter(etrade_gateway),
-            SchwabConnectionAdapter(schwab_gateway),
+            ETradeConnectionAdapter(
+                etrade_gateway,
+                refresh_window_seconds=maintainer_settings.refresh_window_seconds,
+            ),
+            SchwabConnectionAdapter(
+                schwab_gateway,
+                refresh_window_seconds=maintainer_settings.refresh_window_seconds,
+            ),
             StaticCredentialConnectionAdapter(
                 provider_slug="alpaca",
                 configured_by_environment={

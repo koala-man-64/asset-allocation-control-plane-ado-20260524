@@ -175,6 +175,9 @@ stages:
                       export API_AUTH_SESSION_MODE="${API_AUTH_SESSION_MODE:-bearer}"
                       export API_OIDC_JWKS_URL="${API_OIDC_JWKS_URL:-}"
                       export API_OIDC_REQUIRED_SCOPES="${API_OIDC_REQUIRED_SCOPES:-}"
+                      export BROKER_CONNECTION_MAINTAINER_JOB_NAME="${BROKER_CONNECTION_MAINTAINER_JOB_NAME:-asset-allocation-broker-connection-maintainer}"
+                      export BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION="${BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION:-0 10 * * *}"
+                      export BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS="${BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS:-86400}"
                       export ALPACA_REQUIRED_ROLES="${ALPACA_REQUIRED_ROLES:-}"
                       export ETRADE_TOKEN_STORE_CONTAINER="${ETRADE_TOKEN_STORE_CONTAINER:-etrade-oauth}"
                       export ETRADE_TOKEN_STORE_BLOB_NAME="${ETRADE_TOKEN_STORE_BLOB_NAME:-tokens.json}"
@@ -263,6 +266,29 @@ stages:
                             --yaml "${manifest_path}"
                         fi
                       }
+                      deploy_containerapp_job_from_yaml() {
+                        local job_name="$1"
+                        local manifest_path="$2"
+                        local legacy_app_name
+                        local existing_name
+                        legacy_app_name="$(az containerapp show --name "${job_name}" --resource-group "${RESOURCE_GROUP}" --query name -o tsv 2>/dev/null || true)"
+                        if [ -n "${legacy_app_name}" ]; then
+                          echo "Legacy Container App ${job_name} still exists in ${RESOURCE_GROUP}; remove or migrate it before deploying the scheduled Container Apps Job." >&2
+                          exit 1
+                        fi
+                        existing_name="$(az containerapp job show --name "${job_name}" --resource-group "${RESOURCE_GROUP}" --query name -o tsv 2>/dev/null || true)"
+                        if [ -z "${existing_name}" ]; then
+                          az containerapp job create \
+                            --name "${job_name}" \
+                            --resource-group "${RESOURCE_GROUP}" \
+                            --yaml "${manifest_path}"
+                        else
+                          az containerapp job update \
+                            --name "${job_name}" \
+                            --resource-group "${RESOURCE_GROUP}" \
+                            --yaml "${manifest_path}"
+                        fi
+                      }
                       release_pipeline_name="${RESOURCES_PIPELINE_CONTROLPLANERELEASE_DEFINITIONNAME:-asset-allocation-control-plane-release}"
                       release_run_id="${RESOURCES_PIPELINE_CONTROLPLANERELEASE_RUNID:-}"
                       release_run_number="${RESOURCES_PIPELINE_CONTROLPLANERELEASE_RUNNAME:-}"
@@ -290,6 +316,17 @@ stages:
                         local resource_id
                         resource_id="$(az containerapp show --name "${app_name}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
                         : "${resource_id:?Failed to resolve Azure resource id for ${app_name}.}"
+                        az tag update \
+                          --resource-id "${resource_id}" \
+                          --operation Merge \
+                          --tags "${provenance_tags[@]}" \
+                          --only-show-errors
+                      }
+                      apply_containerapp_job_provenance_tags() {
+                        local job_name="$1"
+                        local resource_id
+                        resource_id="$(az containerapp job show --name "${job_name}" --resource-group "${RESOURCE_GROUP}" --query id -o tsv)"
+                        : "${resource_id:?Failed to resolve Azure resource id for ${job_name}.}"
                         az tag update \
                           --resource-id "${resource_id}" \
                           --operation Merge \
@@ -328,6 +365,20 @@ stages:
                         --output "${rendered_manifest_path}"
                       deploy_containerapp_from_yaml "${API_APP_NAME}" "${rendered_manifest_path}" false
                       apply_containerapp_provenance_tags "${API_APP_NAME}"
+                      broker_maintainer_manifest_path="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/job_broker_connection_maintainer.rendered.yaml"
+                      python scripts/automation/render_control_plane_manifest.py \
+                        --template deploy/job_broker_connection_maintainer.yaml \
+                        --output "${broker_maintainer_manifest_path}"
+                      deploy_containerapp_job_from_yaml "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}" "${broker_maintainer_manifest_path}"
+                      apply_containerapp_job_provenance_tags "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}"
+                      broker_maintainer_trigger_type="$(az containerapp job show --name "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.triggerType" -o tsv)"
+                      test "${broker_maintainer_trigger_type}" = "Schedule"
+                      broker_maintainer_cron="$(az containerapp job show --name "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.configuration.scheduleTriggerConfig.cronExpression" -o tsv)"
+                      test "${broker_maintainer_cron}" = "${BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION}"
+                      broker_maintainer_command_has_once="$(az containerapp job show --name "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}" --resource-group "${RESOURCE_GROUP}" --query "contains(properties.template.containers[0].command, '--once')" -o tsv)"
+                      test "${broker_maintainer_command_has_once}" = "true"
+                      broker_maintainer_image="$(az containerapp job show --name "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
+                      test "${broker_maintainer_image}" = "${IMAGE_DIGEST}"
                       actual_image="$(az containerapp show --name "${API_APP_NAME}" --resource-group "${RESOURCE_GROUP}" --query "properties.template.containers[0].image" -o tsv)"
                       test "${actual_image}" = "${IMAGE_DIGEST}"
                       api_revision_pair="$(wait_for_containerapp_revision "${API_APP_NAME}")"
@@ -369,6 +420,10 @@ stages:
                       export DEPLOY_INGRESS_EXTERNAL="${ingress_external}"
                       export DEPLOY_FQDN="${fqdn}"
                       export DEPLOY_SMOKE_MODE="${smoke_mode}"
+                      export DEPLOY_BROKER_MAINTAINER_JOB_NAME="${BROKER_CONNECTION_MAINTAINER_JOB_NAME}"
+                      export DEPLOY_BROKER_MAINTAINER_TRIGGER_TYPE="${broker_maintainer_trigger_type}"
+                      export DEPLOY_BROKER_MAINTAINER_CRON="${broker_maintainer_cron}"
+                      export DEPLOY_BROKER_MAINTAINER_IMAGE="${broker_maintainer_image}"
                       export DEPLOY_RELEASE_PIPELINE="${release_pipeline_name}"
                       export DEPLOY_RELEASE_RUN_ID="${release_run_id}"
                       export DEPLOY_RELEASE_RUN_NUMBER="${release_run_number}"
@@ -407,6 +462,10 @@ stages:
                           "ingress_external": os.environ["DEPLOY_INGRESS_EXTERNAL"],
                           "fqdn": os.environ.get("DEPLOY_FQDN") or "",
                           "smoke_mode": os.environ["DEPLOY_SMOKE_MODE"],
+                          "broker_maintainer_job_name": os.environ["DEPLOY_BROKER_MAINTAINER_JOB_NAME"],
+                          "broker_maintainer_trigger_type": os.environ["DEPLOY_BROKER_MAINTAINER_TRIGGER_TYPE"],
+                          "broker_maintainer_cron": os.environ["DEPLOY_BROKER_MAINTAINER_CRON"],
+                          "broker_maintainer_image": os.environ["DEPLOY_BROKER_MAINTAINER_IMAGE"],
                       }
                       Path("artifacts/deploy-support/deploy-provenance.json").write_text(
                           json.dumps(payload, indent=2) + "\n",

@@ -1,15 +1,25 @@
 location: East US
-name: ${BROKER_CONNECTION_MAINTAINER_APP_NAME}
-type: Microsoft.App/containerApps
+name: ${BROKER_CONNECTION_MAINTAINER_JOB_NAME}
+type: Microsoft.App/jobs
 identity:
   type: UserAssigned
   userAssignedIdentities:
     "${ACR_PULL_IDENTITY_RESOURCE_ID}": {}
     "${API_RUNTIME_IDENTITY_RESOURCE_ID}": {}
 properties:
-  managedEnvironmentId: ${CONTAINER_APPS_ENVIRONMENT_ID}
   configuration:
-    activeRevisionsMode: Single
+    triggerType: Schedule
+    scheduleTriggerConfig:
+      cronExpression: "${BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION}"
+      parallelism: 1
+      replicaCompletionCount: 1
+    replicaRetryLimit: 1
+    identitySettings:
+    - identity: "${ACR_PULL_IDENTITY_RESOURCE_ID}"
+      lifecycle: None
+    - identity: "${API_RUNTIME_IDENTITY_RESOURCE_ID}"
+      lifecycle: Main
+    replicaTimeout: 600
     registries:
     - server: ${ACR_LOGIN_SERVER}
       identity: "${ACR_PULL_IDENTITY_RESOURCE_ID}"
@@ -46,6 +56,7 @@ properties:
       value: "${KALSHI_LIVE_PRIVATE_KEY_PEM}"
     - name: notifications-acs-connection-string
       value: "${NOTIFICATIONS_ACS_CONNECTION_STRING}"
+  environmentId: ${CONTAINER_APPS_ENVIRONMENT_ID}
   template:
     serviceAccountName: ${SERVICE_ACCOUNT_NAME}
     containers:
@@ -56,7 +67,10 @@ properties:
       - python
       - -m
       - scripts.ops.broker_connection_maintainer
+      - --once
       env:
+      - name: BROKER_CONNECTION_MAINTAINER_JOB_NAME
+        value: "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}"
       - name: AZURE_STORAGE_ACCOUNT_NAME
         value: "${AZURE_STORAGE_ACCOUNT_NAME}"
       - name: AZURE_CLIENT_ID
@@ -69,8 +83,8 @@ properties:
         value: "${API_PUBLIC_BASE_URL}"
       - name: BROKER_CONNECTION_AUTH_LINK_BASE_URL
         value: "${BROKER_CONNECTION_AUTH_LINK_BASE_URL}"
-      - name: BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS
-        value: "${BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS}"
+      - name: BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS
+        value: "${BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS}"
       - name: BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS
         value: "${BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS}"
       - name: BROKER_CONNECTION_MAINTAINER_BATCH_SIZE
@@ -172,6 +186,4 @@ properties:
       resources:
         cpu: 0.5
         memory: 1.0Gi
-    scale:
-      minReplicas: 1
-      maxReplicas: 1
+  workloadProfileName: Consumption

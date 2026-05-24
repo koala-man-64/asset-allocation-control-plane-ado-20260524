@@ -282,6 +282,7 @@ def create_app() -> FastAPI:
                 schwab_gateway=app.state.schwab_gateway,
                 alpaca_gateway=app.state.alpaca_gateway,
                 kalshi_gateway=app.state.kalshi_gateway,
+                refresh_window_seconds=maintainer_settings.refresh_window_seconds,
             )
             return BrokerAuthLandingService(
                 registry=registry,

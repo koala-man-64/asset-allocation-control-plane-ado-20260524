@@ -44,7 +44,7 @@ def test_deploy_root_contains_only_api_yaml_manifests() -> None:
     assert manifest_names == {
         "app_api.yaml",
         "app_api_public.yaml",
-        "app_broker_connection_maintainer.yaml",
+        "job_broker_connection_maintainer.yaml",
     }
 
 
@@ -223,7 +223,7 @@ def test_dedicated_oauth_callback_manifest_is_retired() -> None:
     repo_root = _repo_root()
     assert not (repo_root / "deploy" / ("app_" + "oauth_" + "callback.yaml")).exists()
 
-    for manifest_name in ("app_api.yaml", "app_broker_connection_maintainer.yaml"):
+    for manifest_name in ("app_api.yaml", "job_broker_connection_maintainer.yaml"):
         doc = _load_yaml(repo_root / "deploy" / manifest_name)
         container = doc["properties"]["template"]["containers"][0]
         assert "api.service." + "oauth_" + "callback_app:app" not in str(container)
@@ -231,25 +231,34 @@ def test_dedicated_oauth_callback_manifest_is_retired() -> None:
         assert {"ETRADE_CALLBACK_URL", "SCHWAB_APP_CALLBACK_URL"} <= env_names
 
 
-def test_broker_connection_maintainer_manifest_has_no_ingress_and_uses_worker_command() -> None:
+def test_broker_connection_maintainer_manifest_is_daily_scheduled_job() -> None:
     repo_root = _repo_root()
-    doc = _load_yaml(repo_root / "deploy" / "app_broker_connection_maintainer.yaml")
+    doc = _load_yaml(repo_root / "deploy" / "job_broker_connection_maintainer.yaml")
 
-    assert doc["name"] == "${BROKER_CONNECTION_MAINTAINER_APP_NAME}"
-    assert "ingress" not in doc["properties"]["configuration"]
-    assert doc["properties"]["template"]["scale"] == {"minReplicas": 1, "maxReplicas": 1}
+    assert doc["type"] == "Microsoft.App/jobs"
+    assert doc["name"] == "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}"
+    configuration = doc["properties"]["configuration"]
+    assert configuration["triggerType"] == "Schedule"
+    assert configuration["scheduleTriggerConfig"] == {
+        "cronExpression": "${BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION}",
+        "parallelism": 1,
+        "replicaCompletionCount": 1,
+    }
+    assert "ingress" not in configuration
+    assert "scale" not in doc["properties"]["template"]
 
     container = doc["properties"]["template"]["containers"][0]
     assert container["name"] == "asset-allocation-broker-connection-maintainer"
-    assert container["command"] == ["python", "-m", "scripts.ops.broker_connection_maintainer"]
+    assert container["command"] == ["python", "-m", "scripts.ops.broker_connection_maintainer", "--once"]
     env_names = {entry["name"] for entry in container["env"]}
     assert {
+        "BROKER_CONNECTION_MAINTAINER_JOB_NAME",
         "POSTGRES_DSN",
         "AZURE_STORAGE_ACCOUNT_NAME",
         "AZURE_CLIENT_ID",
         "API_PUBLIC_BASE_URL",
         "BROKER_CONNECTION_AUTH_LINK_BASE_URL",
-        "BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS",
+        "BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS",
         "BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS",
         "BROKER_CONNECTION_MAINTAINER_BATCH_SIZE",
         "BROKER_CONNECTION_NOTIFY_TO",
@@ -281,4 +290,5 @@ def test_broker_connection_maintainer_manifest_has_no_ingress_and_uses_worker_co
     } <= env_names
     assert "ETRADE_ENABLED" not in env_names
     assert "SCHWAB_ENABLED" not in env_names
+    assert "BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS" not in env_names
     assert "BROKER_CONNECTION_MAINTAINER_ENABLED" not in env_names

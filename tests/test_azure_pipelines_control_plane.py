@@ -201,20 +201,25 @@ def test_azure_deploy_does_not_apply_public_oauth_callback_manifest() -> None:
         assert retired_token not in deploy
 
 
-def test_azure_deploy_does_not_apply_broker_connection_maintainer_manifest() -> None:
+def test_azure_deploy_applies_broker_connection_maintainer_scheduled_job_manifest() -> None:
     deploy = read("azure-pipelines/deploy-prod.yml")
 
-    retired_tokens = (
-        "BROKER_CONNECTION_MAINTAINER_APP_NAME",
-        "deploy/app_broker_connection_maintainer.yaml",
-        "app_broker_connection_maintainer.rendered.yaml",
-        "broker_maintainer_",
-        "DEPLOY_BROKER_MAINTAINER_",
-        '"broker_maintainer_image"',
-        '"broker_maintainer_ingress"',
-    )
-    for retired_token in retired_tokens:
-        assert retired_token not in deploy
+    assert "BROKER_CONNECTION_MAINTAINER_APP_NAME" not in deploy
+    assert "deploy/app_broker_connection_maintainer.yaml" not in deploy
+    assert "app_broker_connection_maintainer.rendered.yaml" not in deploy
+    assert 'export BROKER_CONNECTION_MAINTAINER_JOB_NAME="${BROKER_CONNECTION_MAINTAINER_JOB_NAME:-asset-allocation-broker-connection-maintainer}"' in deploy
+    assert 'export BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION="${BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION:-0 10 * * *}"' in deploy
+    assert 'export BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS="${BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS:-86400}"' in deploy
+    assert "deploy_containerapp_job_from_yaml()" in deploy
+    assert "az containerapp job create \\" in deploy
+    assert "az containerapp job update \\" in deploy
+    assert "az containerapp show --name \"${job_name}\"" in deploy
+    assert "Legacy Container App ${job_name} still exists" in deploy
+    assert "--template deploy/job_broker_connection_maintainer.yaml" in deploy
+    assert 'deploy_containerapp_job_from_yaml "${BROKER_CONNECTION_MAINTAINER_JOB_NAME}" "${broker_maintainer_manifest_path}"' in deploy
+    assert 'test "${broker_maintainer_trigger_type}" = "Schedule"' in deploy
+    assert 'test "${broker_maintainer_cron}" = "${BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION}"' in deploy
+    assert "contains(properties.template.containers[0].command, '--once')" in deploy
 
 
 def test_azure_deploy_stamps_container_app_release_provenance_tags() -> None:

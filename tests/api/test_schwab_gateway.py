@@ -18,10 +18,11 @@ from schwab.token_store import StoredTokens
 
 
 class _FakeSchwabClient:
-    def __init__(self, *, fail_first_account_numbers: bool = True) -> None:
+    def __init__(self, *, fail_first_account_numbers: bool = True, refresh_error: Exception | None = None) -> None:
         self.calls: list[tuple[str, object]] = []
         self.account_number_attempts = 0
         self.fail_first_account_numbers = fail_first_account_numbers
+        self.refresh_error = refresh_error
         self.place_error: Exception | None = None
 
     def close(self) -> None:
@@ -45,6 +46,8 @@ class _FakeSchwabClient:
 
     def refresh_access_token(self, refresh_token: str | None = None) -> SchwabOAuthTokens:
         self.calls.append(("refresh_access_token", refresh_token))
+        if self.refresh_error is not None:
+            raise self.refresh_error
         return SchwabOAuthTokens(
             access_token="refreshed-access",
             refresh_token=refresh_token or "",
@@ -76,7 +79,6 @@ class _FakeSchwabClient:
 
 def _settings(**overrides) -> SchwabSettings:
     values = {
-        "trading_enabled": True,
         "callback_url": "https://api.example.com/api/providers/schwab/connect/callback",
         "client_id": "client-id",
         "client_secret": "client-secret",
@@ -288,6 +290,67 @@ def test_read_refreshes_near_expiry_before_calling_schwab() -> None:
     ]
     assert token_store.stored is not None
     assert token_store.stored.access_token == "refreshed-access"
+
+
+def test_maintenance_refreshes_access_token_inside_configured_window() -> None:
+    client = _FakeSchwabClient(fail_first_account_numbers=False)
+    token_store = _FakeTokenStore(_stored_tokens(obtained_at=datetime.now(UTC), expires_in=3600))
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=token_store,
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
+
+    refreshed = gateway.refresh_access_token_for_maintenance(
+        refresh_window_seconds=86_400,
+        subject="broker-connection-maintainer",
+    )
+
+    assert refreshed is True
+    assert client.calls == [("refresh_access_token", "refresh-token")]
+    assert token_store.stored is not None
+    assert token_store.stored.access_token == "refreshed-access"
+
+
+def test_maintenance_skips_schwab_refresh_outside_configured_window() -> None:
+    client = _FakeSchwabClient(fail_first_account_numbers=False)
+    token_store = _FakeTokenStore(_stored_tokens(obtained_at=datetime.now(UTC), expires_in=172_800))
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=token_store,
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
+
+    refreshed = gateway.refresh_access_token_for_maintenance(
+        refresh_window_seconds=86_400,
+        subject="broker-connection-maintainer",
+    )
+
+    assert refreshed is False
+    assert client.calls == []
+
+
+def test_maintenance_maps_rejected_schwab_refresh_to_reconnect_required() -> None:
+    client = _FakeSchwabClient(
+        fail_first_account_numbers=False,
+        refresh_error=SchwabAuthError("expired refresh"),
+    )
+    gateway = SchwabGateway(  # type: ignore[arg-type]
+        _settings(),
+        client=client,
+        token_store=_FakeTokenStore(_stored_tokens(obtained_at=datetime.now(UTC), expires_in=3600)),
+        pending_authorizations=InMemorySchwabPendingAuthorizationRepository(),
+    )
+
+    with pytest.raises(SchwabGatewaySessionExpiredError, match="Reconnect required"):
+        gateway.refresh_access_token_for_maintenance(
+            refresh_window_seconds=86_400,
+            subject="broker-connection-maintainer",
+        )
+
+    assert [call[0] for call in client.calls] == ["refresh_access_token", "build_authorization_url"]
 
 
 def test_write_maps_network_unknowns_to_ambiguous_outcome() -> None:

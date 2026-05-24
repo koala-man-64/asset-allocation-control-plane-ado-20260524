@@ -79,7 +79,7 @@ Browser callback flow:
 
 Broker connection maintainer email flow:
 
-1. The no-ingress broker connection maintainer detects an expired or missing E*TRADE session for a configured account.
+1. The daily broker connection maintainer job detects an expired, near-expiry, or missing E*TRADE session for a configured account.
 2. It creates a hashed auth request in `BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER` / `BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME`.
 3. It emails a control-plane landing link: `/api/providers/etrade/connect/authorize/{auth_request_id}`.
 4. The landing page redirects to E*TRADE only after the operator clicks Continue.

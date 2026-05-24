@@ -18,10 +18,11 @@ from api.service.alpaca_gateway import AlpacaGateway
 from api.service.etrade_gateway import ETradeGateway
 from api.service.kalshi_gateway import KalshiGateway
 from api.service.notification_delivery import NotificationDeliveryClient
-from api.service.schwab_gateway import SchwabGateway
+from api.service.schwab_gateway import SchwabGateway, SchwabGatewaySessionExpiredError
 from api.service.settings import ServiceSettings
 from core.blob_storage import BlobStorageClient
 from core.trade_desk_repository import TradeAccountRecord, TradeDeskRepository
+from etrade_provider.errors import ETradeSessionExpiredError
 from schwab.errors import SchwabError
 
 logger = logging.getLogger("asset-allocation.broker_connection_maintainer")
@@ -41,6 +42,8 @@ ConnectionStatus = Literal[
 
 DEFAULT_MAINTENANCE_CONTAINER = "broker-connection-maintainer"
 DEFAULT_MAINTENANCE_BLOB_NAME = "state.json"
+DEFAULT_MAINTAINER_INTERVAL_SECONDS = 86_400
+DEFAULT_MAINTAINER_REFRESH_WINDOW_SECONDS = 86_400
 MAINTENANCE_SCHEMA_VERSION = 1
 
 
@@ -72,6 +75,18 @@ def _parse_datetime(value: object) -> datetime | None:
     return _coerce_utc(parsed)
 
 
+def _refresh_due_within_window(
+    token_expires_at: datetime | None,
+    *,
+    now: datetime,
+    refresh_window_seconds: int,
+) -> bool:
+    if token_expires_at is None:
+        return False
+    window_seconds = max(0, int(refresh_window_seconds))
+    return _coerce_utc(token_expires_at) <= _coerce_utc(now) + timedelta(seconds=window_seconds)
+
+
 def _hash_auth_request_id(value: str) -> str:
     return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
@@ -98,7 +113,8 @@ def _provider_display_name(provider: str) -> str:
 
 @dataclass(frozen=True)
 class BrokerConnectionMaintainerSettings:
-    interval_seconds: int = 60
+    interval_seconds: int = DEFAULT_MAINTAINER_INTERVAL_SECONDS
+    refresh_window_seconds: int = DEFAULT_MAINTAINER_REFRESH_WINDOW_SECONDS
     auth_email_throttle_seconds: int = 900
     batch_size: int = 500
     notify_to: str | None = None
@@ -474,7 +490,21 @@ class BrokerConnectionMaintainer:
             if inspection.auth_required or not inspection.connected:
                 outcome = self._start_auth_and_email(adapter, scope, now=now)
                 return self._record_outcome(outcome, now=now)
+            if not (
+                inspection.refresh_due
+                or _refresh_due_within_window(
+                    inspection.token_expires_at,
+                    now=now,
+                    refresh_window_seconds=self._settings.refresh_window_seconds,
+                )
+            ):
+                return self._record_outcome(
+                    MaintenanceOutcome(scope=scope, status="connected", message="Broker session is connected; refresh is not due."),
+                    now=now,
+                )
             outcome = adapter.maintain_connection(scope)
+            if outcome.status == "auth_required":
+                outcome = self._start_auth_and_email(adapter, scope, now=now)
             return self._record_outcome(outcome, now=now)
         except Exception as exc:
             logger.warning(
@@ -702,8 +732,14 @@ class ETradeConnectionAdapter:
     supports_background_refresh = True
     requires_human_authorization = True
 
-    def __init__(self, gateway: ETradeGateway) -> None:
+    def __init__(
+        self,
+        gateway: ETradeGateway,
+        *,
+        refresh_window_seconds: int = DEFAULT_MAINTAINER_REFRESH_WINDOW_SECONDS,
+    ) -> None:
         self._gateway = gateway
+        self._refresh_window_seconds = refresh_window_seconds
 
     def list_connection_scopes(self, accounts: Iterable[TradeAccountRecord]) -> list[ConnectionScope]:
         by_env: dict[str, list[str]] = {}
@@ -716,12 +752,16 @@ class ETradeConnectionAdapter:
 
     def inspect_connection(self, scope: ConnectionScope) -> ConnectionInspection:
         state = self._gateway.get_session_state(environment=scope.environment)
+        time_to_expiry = state.get("time_to_expiry_seconds")
+        refresh_due = bool(state.get("idle_renew_due")) or (
+            isinstance(time_to_expiry, int) and time_to_expiry <= self._refresh_window_seconds
+        )
         return ConnectionInspection(
             scope=scope,
             configured=bool(state.get("configured")),
             connected=bool(state.get("connected")),
             auth_required=not bool(state.get("connected")),
-            refresh_due=bool(state.get("idle_renew_due")),
+            refresh_due=refresh_due,
             pending_connect=bool(state.get("pending_connect")),
             token_expires_at=_parse_datetime(state.get("token_expires_at")),
             reason=None if state.get("configured") else f"E*TRADE {scope.environment} credentials are not configured.",
@@ -732,8 +772,15 @@ class ETradeConnectionAdapter:
         if not inspection.connected:
             return MaintenanceOutcome(scope=scope, status="auth_required", message="E*TRADE authorization is required.")
         if inspection.refresh_due:
-            self._gateway.list_accounts(environment=scope.environment, subject="broker-connection-maintainer")
-            return MaintenanceOutcome(scope=scope, status="refreshed", message="E*TRADE idle session renewed.")
+            try:
+                renewed = self._gateway.renew_session_for_maintenance(
+                    environment=scope.environment,
+                    refresh_window_seconds=self._refresh_window_seconds,
+                )
+            except ETradeSessionExpiredError:
+                return MaintenanceOutcome(scope=scope, status="auth_required", message="E*TRADE authorization is required.")
+            if renewed:
+                return MaintenanceOutcome(scope=scope, status="refreshed", message="E*TRADE session renewed.")
         return MaintenanceOutcome(scope=scope, status="connected", message="E*TRADE session is connected.")
 
     def start_auth(self, scope: ConnectionScope, *, callback_url: str | None, landing_url: str) -> AuthRequest:
@@ -776,8 +823,14 @@ class SchwabConnectionAdapter:
     supports_background_refresh = True
     requires_human_authorization = True
 
-    def __init__(self, gateway: SchwabGateway) -> None:
+    def __init__(
+        self,
+        gateway: SchwabGateway,
+        *,
+        refresh_window_seconds: int = DEFAULT_MAINTAINER_REFRESH_WINDOW_SECONDS,
+    ) -> None:
         self._gateway = gateway
+        self._refresh_window_seconds = refresh_window_seconds
 
     def list_connection_scopes(self, accounts: Iterable[TradeAccountRecord]) -> list[ConnectionScope]:
         account_ids = sorted(record.account.accountId for record in accounts)
@@ -785,13 +838,23 @@ class SchwabConnectionAdapter:
 
     def inspect_connection(self, scope: ConnectionScope) -> ConnectionInspection:
         state = self._gateway.get_session_state()
+        token_expires_at = _parse_datetime(state.get("token_expires_at"))
+        refresh_due = bool(state.get("connected")) and (
+            not bool(state.get("has_access_token"))
+            or _refresh_due_within_window(
+                token_expires_at,
+                now=utc_now(),
+                refresh_window_seconds=self._refresh_window_seconds,
+            )
+        )
         return ConnectionInspection(
             scope=scope,
             configured=bool(state.get("configured")),
             connected=bool(state.get("connected")),
             auth_required=not bool(state.get("connected")),
+            refresh_due=refresh_due,
             pending_connect=bool(state.get("pending_connect")),
-            token_expires_at=_parse_datetime(state.get("token_expires_at")),
+            token_expires_at=token_expires_at,
             reason=None if state.get("configured") else "Schwab credentials are not configured.",
         )
 
@@ -800,9 +863,16 @@ class SchwabConnectionAdapter:
         if not inspection.connected:
             return MaintenanceOutcome(scope=scope, status="auth_required", message="Schwab authorization is required.")
         try:
-            self._gateway.get_account_numbers(subject="broker-connection-maintainer")
+            refreshed = self._gateway.refresh_access_token_for_maintenance(
+                refresh_window_seconds=self._refresh_window_seconds,
+                subject="broker-connection-maintainer",
+            )
+        except SchwabGatewaySessionExpiredError:
+            return MaintenanceOutcome(scope=scope, status="auth_required", message="Schwab authorization is required.")
         except SchwabError as exc:
-            raise RuntimeError("Schwab connection refresh/read failed.") from exc
+            raise RuntimeError("Schwab connection refresh failed.") from exc
+        if refreshed:
+            return MaintenanceOutcome(scope=scope, status="refreshed", message="Schwab access token refreshed.")
         return MaintenanceOutcome(scope=scope, status="connected", message="Schwab session is connected.")
 
     def start_auth(self, scope: ConnectionScope, *, callback_url: str | None, landing_url: str) -> AuthRequest:
@@ -895,12 +965,13 @@ def build_broker_connection_registry(
     schwab_gateway: SchwabGateway,
     alpaca_gateway: AlpacaGateway | None = None,
     kalshi_gateway: KalshiGateway | None = None,
+    refresh_window_seconds: int = DEFAULT_MAINTAINER_REFRESH_WINDOW_SECONDS,
 ) -> BrokerConnectionAdapterRegistry:
     del alpaca_gateway, kalshi_gateway
     return BrokerConnectionAdapterRegistry(
         [
-            ETradeConnectionAdapter(etrade_gateway),
-            SchwabConnectionAdapter(schwab_gateway),
+            ETradeConnectionAdapter(etrade_gateway, refresh_window_seconds=refresh_window_seconds),
+            SchwabConnectionAdapter(schwab_gateway, refresh_window_seconds=refresh_window_seconds),
             StaticCredentialConnectionAdapter(
                 provider_slug="alpaca",
                 configured_by_environment={
@@ -964,7 +1035,18 @@ def broker_connection_maintainer_settings_from_env(
         else "BROKER_CONNECTION_AUTH_EMAIL_THROTTLE_SECONDS"
     )
     return BrokerConnectionMaintainerSettings(
-        interval_seconds=_int_env("BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS", 60, 15, 86_400),
+        interval_seconds=_int_env(
+            "BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS",
+            DEFAULT_MAINTAINER_INTERVAL_SECONDS,
+            15,
+            86_400,
+        ),
+        refresh_window_seconds=_int_env(
+            "BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS",
+            DEFAULT_MAINTAINER_REFRESH_WINDOW_SECONDS,
+            60,
+            604_800,
+        ),
         auth_email_throttle_seconds=_int_env(throttle_env_name, 900, 60, 86_400),
         batch_size=_int_env("BROKER_CONNECTION_MAINTAINER_BATCH_SIZE", 500, 1, 10_000),
         notify_to=(

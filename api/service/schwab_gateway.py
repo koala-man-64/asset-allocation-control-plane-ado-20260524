@@ -194,6 +194,34 @@ class SchwabGateway:
             call=lambda access_token: self._client.get_account_numbers(access_token=access_token),
         )
 
+    def refresh_access_token_for_maintenance(
+        self,
+        *,
+        refresh_window_seconds: int,
+        subject: Optional[str],
+    ) -> bool:
+        now = _utc_now()
+        if self._pending_authorizations is not None:
+            self._pending_authorizations.expire(now=now)
+
+        stored = self._load_stored_tokens()
+        if stored is None or not stored.refresh_token:
+            self._raise_reconnect_required("No active Schwab broker session exists. Connect first.", subject=subject)
+
+        refresh_window = timedelta(seconds=max(0, int(refresh_window_seconds)))
+        if stored.access_token and stored.access_expires_at > now + refresh_window:
+            return False
+
+        try:
+            self._refresh_access_token()
+        except SchwabAuthError:
+            self._clear_access_token()
+            self._raise_reconnect_required(
+                "Schwab rejected the refreshed broker session. Reconnect required.",
+                subject=subject,
+            )
+        return True
+
     def get_accounts(self, *, subject: Optional[str], fields: Optional[str] = None) -> Any:
         params = {"fields": fields} if fields else None
         return self._execute_read(

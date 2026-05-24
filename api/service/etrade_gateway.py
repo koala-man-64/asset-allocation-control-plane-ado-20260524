@@ -570,6 +570,46 @@ class ETradeGateway:
             ),
         )
 
+    def renew_session_for_maintenance(
+        self,
+        *,
+        environment: str,
+        refresh_window_seconds: int,
+    ) -> bool:
+        env = _normalize_environment(environment)
+        now = _utc_now()
+        session = self._session_state(env, now=now)
+        if session is None:
+            raise ETradeSessionExpiredError("No active E*TRADE broker session exists. Connect first.")
+
+        idle_seconds = (now - session.last_activity_at).total_seconds()
+        time_to_expiry_seconds = (session.expires_at - now).total_seconds()
+        needs_renew = (
+            idle_seconds >= self._settings.idle_renew_seconds
+            or time_to_expiry_seconds <= max(0, int(refresh_window_seconds))
+        )
+        if not needs_renew:
+            return False
+
+        if time_to_expiry_seconds <= self._settings.session_expiry_guard_seconds:
+            self._clear_session(env)
+            raise ETradeSessionExpiredError(
+                "The E*TRADE broker session is too close to midnight Eastern expiry to renew. Reconnect required."
+            )
+        try:
+            self._client_for(env).renew_access_token(
+                access_token=session.access_token,
+                access_token_secret=session.access_token_secret,
+            )
+        except ETradeApiError as exc:
+            self._clear_session(env)
+            raise ETradeSessionExpiredError(
+                "Failed to renew the E*TRADE broker session. Reconnect required."
+            ) from exc
+        renewed_at = _utc_now()
+        self._save_session(replace(session, last_activity_at=renewed_at, renewed_at=renewed_at), now=renewed_at)
+        return True
+
     def get_balance(
         self,
         *,

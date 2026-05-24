@@ -241,9 +241,11 @@ PYTHON_PACKAGE_INDEX_URL,secret,feed,secret_store,true,Optional primary Python p
 PYTHON_PACKAGE_EXTRA_INDEX_URL,secret,feed,secret_store,true,Optional extra Python package index used by CI and release workflows when private package publication is enabled.
 ASSET_ALLOCATION_API_SCOPE,deploy_var,variable,deploy_config,true,OAuth scope used by gateway clients when authenticating to the Asset Allocation API via managed identity. Provisioned by provision_entra_oidc.ps1.
 ENTRA_OPERATOR_USER_OBJECT_ID,deploy_var,variable,deploy_config,true,Azure AD object ID of the operator user assigned application roles during Entra OIDC provisioning. Provisioned by provision_entra_oidc.ps1.
-BROKER_CONNECTION_MAINTAINER_APP_NAME,deploy_var,variable,deploy_config,true,Container App name for the no-ingress broker connection maintainer worker.
+BROKER_CONNECTION_MAINTAINER_JOB_NAME,deploy_var,variable,deploy_config,true,Container Apps Job name for the broker connection maintainer.
+BROKER_CONNECTION_MAINTAINER_CRON_EXPRESSION,deploy_var,variable,deploy_config,true,UTC cron expression for the broker connection maintainer scheduled job.
 BROKER_CONNECTION_AUTH_LINK_BASE_URL,deploy_var,variable,deploy_config,true,Public origin used in broker reauthorization emails. Should point to the public UI origin.
-BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS,deploy_var,variable,deploy_config,true,Polling interval for the broker connection maintainer worker.
+BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS,deploy_var,variable,deploy_config,true,Local loop fallback interval when running the broker connection maintainer without --once.
+BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS,deploy_var,variable,deploy_config,true,Provider session/access-token expiry window that triggers maintainer refresh or reauthorization.
 BROKER_CONNECTION_MAINTAINER_EMAIL_THROTTLE_SECONDS,deploy_var,variable,deploy_config,true,Minimum seconds between reauthorization emails for the same broker credential scope.
 BROKER_CONNECTION_MAINTAINER_BATCH_SIZE,deploy_var,variable,deploy_config,true,Maximum enabled trade accounts discovered per maintainer cycle.
 BROKER_CONNECTION_NOTIFY_TO,deploy_var,variable,deploy_config,true,Operator email recipient for broker reauthorization links.

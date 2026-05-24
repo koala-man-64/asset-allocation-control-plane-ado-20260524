@@ -755,3 +755,71 @@ def test_gateway_blocks_preview_when_session_is_near_midnight_expiry(monkeypatch
                 "all_or_none": False,
             },
         )
+
+
+def test_maintenance_renews_session_inside_24_hour_expiry_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 4, 19, 18, 0, tzinfo=UTC)
+    monkeypatch.setattr(etrade_gateway_module, "_utc_now", lambda: now)
+
+    gateway, client = _gateway(idle_renew_seconds=7200, session_expiry_guard_seconds=300)
+    _seed_session(
+        gateway,
+        now=now,
+        expires_at=now + timedelta(hours=23),
+        last_activity_at=now - timedelta(minutes=15),
+    )
+
+    renewed = gateway.renew_session_for_maintenance(
+        environment="sandbox",
+        refresh_window_seconds=86_400,
+    )
+
+    session = gateway.get_session_state(environment="sandbox")
+    assert renewed is True
+    assert client.renew_calls == 1
+    assert session["renewed_at"] == "2026-04-19T18:00:00Z"
+
+
+def test_maintenance_skips_etrade_renewal_outside_refresh_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 4, 19, 18, 0, tzinfo=UTC)
+    monkeypatch.setattr(etrade_gateway_module, "_utc_now", lambda: now)
+
+    gateway, client = _gateway(idle_renew_seconds=7200, session_expiry_guard_seconds=300)
+    _seed_session(
+        gateway,
+        now=now,
+        expires_at=now + timedelta(days=2),
+        last_activity_at=now - timedelta(minutes=15),
+    )
+
+    renewed = gateway.renew_session_for_maintenance(
+        environment="sandbox",
+        refresh_window_seconds=86_400,
+    )
+
+    assert renewed is False
+    assert client.renew_calls == 0
+
+
+def test_maintenance_requires_etrade_reauth_when_session_is_inside_expiry_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 4, 20, 3, 56, tzinfo=UTC)
+    monkeypatch.setattr(etrade_gateway_module, "_utc_now", lambda: now)
+
+    gateway, client = _gateway(idle_renew_seconds=7200, session_expiry_guard_seconds=300)
+    _seed_session(
+        gateway,
+        now=now,
+        expires_at=now + timedelta(seconds=240),
+        last_activity_at=now - timedelta(minutes=15),
+    )
+
+    with pytest.raises(ETradeSessionExpiredError, match="Reconnect required"):
+        gateway.renew_session_for_maintenance(
+            environment="sandbox",
+            refresh_window_seconds=86_400,
+        )
+
+    assert client.renew_calls == 0
+    assert gateway.get_session_state(environment="sandbox")["connected"] is False

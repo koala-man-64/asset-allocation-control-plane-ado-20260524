@@ -24,6 +24,7 @@ from api.service.broker_connection_maintainer import (
     MaintenanceOutcome,
     MaintenanceState,
     StaticCredentialConnectionAdapter,
+    broker_connection_maintainer_settings_from_env,
 )
 from core.trade_desk_repository import TradeAccountRecord
 
@@ -133,6 +134,37 @@ class _HumanAuthAdapter:
         return {"connected": False}
 
 
+class _ConnectedRefreshAdapter(_HumanAuthAdapter):
+    def __init__(
+        self,
+        *,
+        refresh_due: bool = False,
+        token_expires_at: datetime | None = None,
+        outcome_status: str = "refreshed",
+    ) -> None:
+        super().__init__()
+        self.refresh_due = refresh_due
+        self.token_expires_at = token_expires_at
+        self.outcome_status = outcome_status
+        self.maintain_calls = 0
+
+    def inspect_connection(self, scope: ConnectionScope) -> ConnectionInspection:
+        return ConnectionInspection(
+            scope=scope,
+            configured=True,
+            connected=True,
+            auth_required=False,
+            refresh_due=self.refresh_due,
+            token_expires_at=self.token_expires_at,
+        )
+
+    def maintain_connection(self, scope: ConnectionScope) -> MaintenanceOutcome:
+        self.maintain_calls += 1
+        if self.outcome_status == "auth_required":
+            return MaintenanceOutcome(scope=scope, status="auth_required", message="Authorization is required.")
+        return MaintenanceOutcome(scope=scope, status="refreshed", message="Session refreshed.")
+
+
 def test_registry_dedupes_by_provider_scope_and_reports_unsupported_provider() -> None:
     registry = BrokerConnectionAdapterRegistry(
         [
@@ -218,6 +250,93 @@ def test_maintainer_throttles_reauthorization_email_per_scope() -> None:
     assert first[0].status == "auth_email_sent"
     assert second[0].status == "auth_email_suppressed"
     assert len(notifier.emails) == 1
+
+
+def test_maintainer_skips_connected_session_when_refresh_is_not_due() -> None:
+    store = _Store()
+    notifier = _Notifier()
+    adapter = _ConnectedRefreshAdapter(token_expires_at=_now() + timedelta(days=2))
+    maintainer = BrokerConnectionMaintainer(
+        repository=_Repo([_account("acct-1", provider="etrade", environment="sandbox")]),  # type: ignore[arg-type]
+        registry=BrokerConnectionAdapterRegistry([adapter]),
+        state_store=store,  # type: ignore[arg-type]
+        notifier=notifier,  # type: ignore[arg-type]
+        settings=BrokerConnectionMaintainerSettings(refresh_window_seconds=86_400),
+        now=_now,
+    )
+
+    outcomes = maintainer.run_once()
+
+    assert [outcome.status for outcome in outcomes] == ["connected"]
+    assert adapter.maintain_calls == 0
+    assert notifier.emails == []
+
+
+def test_maintainer_refreshes_connected_session_inside_refresh_window() -> None:
+    store = _Store()
+    notifier = _Notifier()
+    adapter = _ConnectedRefreshAdapter(token_expires_at=_now() + timedelta(hours=23))
+    maintainer = BrokerConnectionMaintainer(
+        repository=_Repo([_account("acct-1", provider="etrade", environment="sandbox")]),  # type: ignore[arg-type]
+        registry=BrokerConnectionAdapterRegistry([adapter]),
+        state_store=store,  # type: ignore[arg-type]
+        notifier=notifier,  # type: ignore[arg-type]
+        settings=BrokerConnectionMaintainerSettings(refresh_window_seconds=86_400),
+        now=_now,
+    )
+
+    outcomes = maintainer.run_once()
+
+    assert [outcome.status for outcome in outcomes] == ["refreshed"]
+    assert adapter.maintain_calls == 1
+    assert notifier.emails == []
+
+
+def test_maintainer_sends_auth_email_when_due_refresh_requires_human_authorization() -> None:
+    store = _Store()
+    notifier = _Notifier()
+    adapter = _ConnectedRefreshAdapter(
+        refresh_due=True,
+        token_expires_at=_now() + timedelta(hours=23),
+        outcome_status="auth_required",
+    )
+    maintainer = BrokerConnectionMaintainer(
+        repository=_Repo([_account("acct-1", provider="etrade", environment="sandbox")]),  # type: ignore[arg-type]
+        registry=BrokerConnectionAdapterRegistry([adapter]),
+        state_store=store,  # type: ignore[arg-type]
+        notifier=notifier,  # type: ignore[arg-type]
+        settings=BrokerConnectionMaintainerSettings(
+            auth_link_base_url="https://callback.example",
+            notify_to="ops@example.com",
+            refresh_window_seconds=86_400,
+        ),
+        now=_now,
+    )
+
+    outcomes = maintainer.run_once()
+
+    assert [outcome.status for outcome in outcomes] == ["auth_email_sent"]
+    assert adapter.maintain_calls == 1
+    assert len(notifier.emails) == 1
+    assert "https://broker.example/authorize" not in notifier.emails[0]["body"]
+
+
+def test_maintainer_settings_default_to_daily_loop_and_24_hour_refresh_window(
+    monkeypatch,
+) -> None:
+    for name in (
+        "BROKER_CONNECTION_MAINTAINER_INTERVAL_SECONDS",
+        "BROKER_CONNECTION_MAINTAINER_REFRESH_WINDOW_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = broker_connection_maintainer_settings_from_env(
+        api_public_base_url="https://callback.example",
+        notifications_app_base_url="https://callback.example",
+    )
+
+    assert settings.interval_seconds == 86_400
+    assert settings.refresh_window_seconds == 86_400
 
 
 def test_landing_service_does_not_resolve_broker_url_until_continue() -> None:
