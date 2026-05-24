@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Dict, Tuple
 
 SUPPORTED_GOLD_LOOKUP_TABLES: Tuple[str, ...] = (
@@ -242,10 +244,27 @@ REGIME_TABLE_COLUMNS: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def expected_gold_lookup_columns() -> Dict[str, Tuple[str, ...]]:
-    from asset_allocation_runtime_common.market_data.gold_sync_contracts import get_sync_config
+def _seed_lookup_columns() -> Dict[str, Tuple[str, ...]]:
+    seed_path = Path(__file__).with_name("metadata") / "gold_column_lookup_seed.json"
+    payload = json.loads(seed_path.read_text(encoding="utf-8"))
+    columns_by_table: dict[str, set[str]] = {}
 
-    return {
+    for entry in payload.get("entries") or []:
+        if not isinstance(entry, dict):
+            continue
+        table_name = str(entry.get("table_name") or "").strip()
+        column_name = str(entry.get("column_name") or "").strip()
+        if not table_name or not column_name or table_name not in SUPPORTED_GOLD_LOOKUP_TABLES:
+            continue
+        columns_by_table.setdefault(table_name, set()).add(column_name)
+
+    return {table_name: tuple(sorted(columns)) for table_name, columns in columns_by_table.items()}
+
+
+def expected_gold_lookup_columns() -> Dict[str, Tuple[str, ...]]:
+    from core.gold_sync_contracts import get_sync_config
+
+    sync_columns = {
         "market_data": tuple(get_sync_config("market").columns),
         "finance_data": tuple(get_sync_config("finance").columns),
         "earnings_data": tuple(get_sync_config("earnings").columns),
@@ -253,4 +272,10 @@ def expected_gold_lookup_columns() -> Dict[str, Tuple[str, ...]]:
         "government_signal_issuer_daily": GOVERNMENT_SIGNAL_ISSUER_DAILY_COLUMNS,
         **QUIVER_TABLE_COLUMNS,
         **REGIME_TABLE_COLUMNS,
+    }
+    seed_columns = _seed_lookup_columns()
+
+    return {
+        table_name: tuple(sorted(set(columns) | set(seed_columns.get(table_name, ()))))
+        for table_name, columns in sync_columns.items()
     }

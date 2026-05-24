@@ -126,11 +126,13 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]]
     assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 123
-    assert len(ranking_names) == 54
+    assert summary["skipped"] == 131
+    assert len(ranking_names) == 56
     assert ranking_names[0] == "benchmark_spy_identity_rank"
     assert "research_qullamaggie_qmom_breakout" in ranking_names
+    assert "research_qullamaggie_qmom_high_capacity_breakout" in ranking_names
     assert "research_runner_pre_breakout_coil" in ranking_names
+    assert "research_qmom_failed_breakout_short_candidates" in ranking_names
     assert "research_runner_day0_ignition" in ranking_names
     assert "research_runner_day1_survivor" in ranking_names
     assert "research_strategy_broken_growth_improving_internals" in ranking_names
@@ -146,6 +148,11 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert ranking_names[-1] == "research_strategy_target_driven_momentum_continuation"
     assert strategy_names == [
         "benchmark_spy_buy_hold",
+        "research_qullamaggie_qmom_breakout_long_strategy",
+        "research_qullamaggie_qmom_capacity_long_strategy",
+        "research_runner_pre_breakout_coil_long_strategy",
+        "research_runner_day0_ignition_long_strategy",
+        "research_runner_day1_survivor_long_strategy",
         "research_quiver_alt_data_confirmation_strategy",
         "research_quiver_contract_quality_strategy",
         "research_quiver_insider_accumulation_strategy",

@@ -428,6 +428,106 @@ def _ranking_schema(
     }
 
 
+def _qmom_breakout_ranking_groups() -> list[dict[str, Any]]:
+    return [
+        _ranking_group(
+            "breakout_confirmation",
+            0.3,
+            [
+                _ranking_factor(
+                    "qmom_breakout_close_above_20d_high",
+                    "market_data",
+                    "qmom_breakout_close_above_20d_high",
+                    weight=0.55,
+                    transforms=_coalesce_zero_percentile(),
+                    missing_policy="zero",
+                ),
+                _ranking_factor(
+                    "qmom_breakout_distance_20d_pct",
+                    "market_data",
+                    "qmom_breakout_distance_20d_pct",
+                    weight=0.45,
+                    transforms=_winsorized_zscore(),
+                ),
+            ],
+        ),
+        _ranking_group(
+            "tightness",
+            0.25,
+            [
+                _ranking_factor(
+                    "qmom_range_contraction_5d_20d",
+                    "market_data",
+                    "qmom_range_contraction_5d_20d",
+                    weight=0.55,
+                    direction="asc",
+                    transforms=_winsorized_zscore(),
+                ),
+                _ranking_factor(
+                    "compression_score",
+                    "market_data",
+                    "compression_score",
+                    weight=0.45,
+                    direction="asc",
+                    transforms=_winsorized_zscore(),
+                ),
+            ],
+        ),
+        _ranking_group(
+            "trend_leadership",
+            0.25,
+            [
+                _ranking_factor(
+                    "qmom_trend_filter",
+                    "market_data",
+                    "qmom_trend_filter",
+                    weight=0.35,
+                    transforms=_coalesce_zero_percentile(),
+                    missing_policy="zero",
+                ),
+                _ranking_factor("return_20d", "market_data", "return_20d", weight=0.3, transforms=_winsorized_zscore()),
+                _ranking_factor("return_60d", "market_data", "return_60d", weight=0.25, transforms=_winsorized_zscore()),
+                _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.1, transforms=_winsorized_zscore()),
+            ],
+        ),
+        _ranking_group(
+            "volume_liquidity",
+            0.2,
+            [
+                _ranking_factor(
+                    "qmom_volume_ratio_1d_50d",
+                    "market_data",
+                    "qmom_volume_ratio_1d_50d",
+                    weight=0.35,
+                    transforms=_winsorized_zscore(),
+                ),
+                _ranking_factor(
+                    "qmom_adr_pct_20d",
+                    "market_data",
+                    "qmom_adr_pct_20d",
+                    weight=0.2,
+                    transforms=_winsorized_zscore(),
+                ),
+                _ranking_factor(
+                    "dollar_volume_20d",
+                    "market_data",
+                    "dollar_volume_20d",
+                    weight=0.3,
+                    transforms=_log_percentile_rank(),
+                ),
+                _ranking_factor(
+                    "liquidity_stress_score",
+                    "market_data",
+                    "liquidity_stress_score",
+                    weight=0.15,
+                    direction="asc",
+                    transforms=_winsorized_zscore(),
+                ),
+            ],
+        ),
+    ]
+
+
 def _ranking_description(*, intent: str, thesis: str, use_only_for: str, monitor: str, caveat: str) -> str:
     return (
         "System preset for research/evaluation, not an approved alpha or trading recommendation. "
@@ -923,6 +1023,24 @@ UNIVERSE_PRESETS: tuple[PresetConfiguration, ...] = (
                 _condition("market.close", "gte", value=10),
                 _condition("market.dollar_volume_20d", "gte", value=75_000_000),
                 _any_observed_date_clause(QUIVER_EVENT_OBSERVED_FIELDS),
+            ]
+        ),
+    ),
+    PresetConfiguration(
+        family="universe",
+        name="u24_qmom_failed_breakout_short_candidates",
+        description="Liquid US failed-breakout candidates for short-side research once strategy contracts support shorts.",
+        config=_universe(
+            [
+                *_live_current_clauses(),
+                *_market_hygiene_clauses(),
+                _condition("security.country", "eq", value="US"),
+                _condition("market.close", "gte", value=10),
+                _condition("market.dollar_volume_20d", "gte", value=50_000_000),
+                _condition("runner.failed_breakout_1d", "eq", value=1),
+                _condition("runner.days_since_breakout", "lte", value=5),
+                _condition("qmom.volume_ratio_1d_50d", "is_not_null"),
+                _condition("qmom.adr_pct_20d", "is_not_null"),
             ]
         ),
     ),
@@ -1830,46 +1948,19 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
             monitor="false breakouts, stale bars, split artifacts, low-float liquidity, volume-spike reversals, and regime dependence.",
             caveat="All QMom fields are end-of-day research features. Same-day discretionary pivot execution requires a separate intraday engine.",
         ),
-        config=_ranking_schema(
-            [
-                _ranking_group(
-                    "breakout_confirmation",
-                    0.3,
-                    [
-                        _ranking_factor("qmom_breakout_close_above_20d_high", "market_data", "qmom_breakout_close_above_20d_high", weight=0.55, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
-                        _ranking_factor("qmom_breakout_distance_20d_pct", "market_data", "qmom_breakout_distance_20d_pct", weight=0.45, transforms=_winsorized_zscore()),
-                    ],
-                ),
-                _ranking_group(
-                    "tightness",
-                    0.25,
-                    [
-                        _ranking_factor("qmom_range_contraction_5d_20d", "market_data", "qmom_range_contraction_5d_20d", weight=0.55, direction="asc", transforms=_winsorized_zscore()),
-                        _ranking_factor("compression_score", "market_data", "compression_score", weight=0.45, direction="asc", transforms=_winsorized_zscore()),
-                    ],
-                ),
-                _ranking_group(
-                    "trend_leadership",
-                    0.25,
-                    [
-                        _ranking_factor("qmom_trend_filter", "market_data", "qmom_trend_filter", weight=0.35, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
-                        _ranking_factor("return_20d", "market_data", "return_20d", weight=0.3, transforms=_winsorized_zscore()),
-                        _ranking_factor("return_60d", "market_data", "return_60d", weight=0.25, transforms=_winsorized_zscore()),
-                        _ranking_factor("trend_50_200", "market_data", "trend_50_200", weight=0.1, transforms=_winsorized_zscore()),
-                    ],
-                ),
-                _ranking_group(
-                    "volume_liquidity",
-                    0.2,
-                    [
-                        _ranking_factor("qmom_volume_ratio_1d_50d", "market_data", "qmom_volume_ratio_1d_50d", weight=0.35, transforms=_winsorized_zscore()),
-                        _ranking_factor("qmom_adr_pct_20d", "market_data", "qmom_adr_pct_20d", weight=0.2, transforms=_winsorized_zscore()),
-                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.3, transforms=_log_percentile_rank()),
-                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.15, direction="asc", transforms=_winsorized_zscore()),
-                    ],
-                ),
-            ]
+        config=_ranking_schema(_qmom_breakout_ranking_groups()),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_qullamaggie_qmom_high_capacity_breakout",
+        description=_ranking_description(
+            intent="Rank Qullamaggie-style breakout candidates inside a high-capacity US liquidity universe.",
+            thesis="The same QMom breakout signal is easier to validate and execute when restricted to higher-dollar-volume names.",
+            use_only_for="Capacity-sensitive research backtests and implementation-readiness comparison against the broader QMom rank.",
+            monitor="ADV capacity, rank decay, slippage sensitivity, sector crowding, and false breakouts.",
+            caveat="Capacity filtering improves implementability, not alpha proof; model-risk validation must compare it with the broad rank.",
         ),
+        config=_ranking_schema(_qmom_breakout_ranking_groups(), universe_config_name="u02_us_high_capacity"),
     ),
     PresetConfiguration(
         family="rankingSchema",
@@ -1913,6 +2004,58 @@ RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
                     ],
                 ),
             ]
+        ),
+    ),
+    PresetConfiguration(
+        family="rankingSchema",
+        name="research_qmom_failed_breakout_short_candidates",
+        description=_ranking_description(
+            intent="Rank liquid failed-breakout candidates for short-side research without creating short positions.",
+            thesis="A recent failed breakout with weak follow-through, heavy volume, and controlled execution risk can identify candidates for later short-side validation.",
+            use_only_for="Short-candidate research screens until StrategyConfig supports non-long-only strategy composition.",
+            monitor="borrow availability, recall risk, squeeze gaps, sector beta, liquidity stress, and false failure labels.",
+            caveat="This is not a tradable short strategy preset; shared StrategyConfig v1 still requires longOnly=true.",
+        ),
+        config=_ranking_schema(
+            "u24_qmom_failed_breakout_short_candidates",
+            [
+                _ranking_group(
+                    "failure_confirmation",
+                    0.35,
+                    [
+                        _ranking_factor("runner_failed_breakout_1d", "market_data", "runner_failed_breakout_1d", weight=0.45, transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("runner_breakout_hold_1d", "market_data", "runner_breakout_hold_1d", weight=0.25, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                        _ranking_factor("runner_days_since_breakout", "market_data", "runner_days_since_breakout", weight=0.3, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "failed_momentum",
+                    0.25,
+                    [
+                        _ranking_factor("return_1d", "market_data", "return_1d", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("return_5d", "market_data", "return_5d", weight=0.25, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_breakout_distance_20d_pct", "market_data", "qmom_breakout_distance_20d_pct", weight=0.4, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+                _ranking_group(
+                    "stress_confirmation",
+                    0.2,
+                    [
+                        _ranking_factor("qmom_volume_ratio_1d_50d", "market_data", "qmom_volume_ratio_1d_50d", weight=0.45, transforms=_winsorized_zscore()),
+                        _ranking_factor("volume_z_20d", "market_data", "volume_z_20d", weight=0.3, transforms=_winsorized_zscore()),
+                        _ranking_factor("qmom_trend_filter", "market_data", "qmom_trend_filter", weight=0.25, direction="asc", transforms=_coalesce_zero_percentile(), missing_policy="zero"),
+                    ],
+                ),
+                _ranking_group(
+                    "borrow_execution_proxy",
+                    0.2,
+                    [
+                        _ranking_factor("dollar_volume_20d", "market_data", "dollar_volume_20d", weight=0.45, transforms=_log_percentile_rank()),
+                        _ranking_factor("liquidity_stress_score", "market_data", "liquidity_stress_score", weight=0.35, direction="asc", transforms=_winsorized_zscore()),
+                        _ranking_factor("gap_atr", "market_data", "gap_atr", weight=0.2, direction="asc", transforms=_winsorized_zscore()),
+                    ],
+                ),
+            ],
         ),
     ),
     PresetConfiguration(
@@ -3225,6 +3368,102 @@ STRATEGY_PRESETS: tuple[PresetConfiguration, ...] = (
             "intrabarConflictPolicy": "stop_first",
             "exits": [],
         },
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_qullamaggie_qmom_breakout_long_strategy",
+        description="Research-only long QMom breakout strategy composition using the broad liquid US universe.",
+        config=_configured_strategy(
+            universe="u01_us_liquid_core",
+            ranking="research_qullamaggie_qmom_breakout",
+            rebalance_policy="rp22_weekly_core_rotation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="weekly",
+            top_n=25,
+            lookback_window=90,
+            holding_period=10,
+        ),
+        intended_use="research",
+        thesis="Observe whether governed QMom breakout ranks retain useful next-cycle leadership in the broad liquid US pool.",
+        what_to_monitor=("false breakouts", "rank decay", "turnover", "regime beta", "slippage"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_qullamaggie_qmom_capacity_long_strategy",
+        description="Research-only long QMom breakout strategy composition for high-capacity liquidity validation.",
+        config=_configured_strategy(
+            universe="u02_us_high_capacity",
+            ranking="research_qullamaggie_qmom_high_capacity_breakout",
+            rebalance_policy="rp07_monthly_capacity_sensitive",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="monthly",
+            top_n=30,
+            lookback_window=90,
+            holding_period=21,
+        ),
+        intended_use="research",
+        thesis="Compare QMom breakout behavior when capacity and turnover are constrained before implementation review.",
+        what_to_monitor=("ADV capacity", "rank monotonicity", "sector crowding", "drawdown", "cost sensitivity"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_runner_pre_breakout_coil_long_strategy",
+        description="Research-only long runner pre-breakout coil strategy composition.",
+        config=_configured_strategy(
+            universe="u21_runner_pre_breakout_candidates",
+            ranking="research_runner_pre_breakout_coil",
+            rebalance_policy="rp21_daily_active_rotation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="daily",
+            top_n=20,
+            lookback_window=63,
+            holding_period=5,
+        ),
+        intended_use="research",
+        thesis="Observe whether near-pivot quiet bases create better watchlist candidates before a breakout appears.",
+        what_to_monitor=("stale bases", "earnings gaps", "rank churn", "failed ignition", "liquidity stress"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_runner_day0_ignition_long_strategy",
+        description="Research-only long runner day-zero ignition strategy composition.",
+        config=_configured_strategy(
+            universe="u01_us_liquid_core",
+            ranking="research_runner_day0_ignition",
+            rebalance_policy="rp21_daily_active_rotation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_40",
+            rebalance="daily",
+            intrabar_conflict_policy="stop_first",
+            top_n=20,
+            lookback_window=63,
+            holding_period=5,
+        ),
+        intended_use="research",
+        thesis="Validate after-close ignition bars separately from pre-breakout candidates and day-one survivors.",
+        what_to_monitor=("gap reversals", "late chase risk", "volume fade", "slippage", "offering or halt risk"),
+    ),
+    PresetConfiguration(
+        family="strategy",
+        name="research_runner_day1_survivor_long_strategy",
+        description="Research-only long runner day-one survivor strategy composition.",
+        config=_configured_strategy(
+            universe="u01_us_liquid_core",
+            ranking="research_runner_day1_survivor",
+            rebalance_policy="rp22_weekly_core_rotation",
+            risk_policy="research_observe_only",
+            exit_policy="exit_research_rank_decay_60",
+            rebalance="weekly",
+            top_n=25,
+            lookback_window=63,
+            holding_period=10,
+        ),
+        intended_use="research",
+        thesis="Test whether breakouts that hold the pivot on the next bar have better follow-through than day-zero spikes.",
+        what_to_monitor=("failed retests", "volume collapse", "rank decay", "drawdown", "turnover"),
     ),
     PresetConfiguration(
         family="strategy",

@@ -55,6 +55,7 @@ EXPECTED_UNIVERSE_PRESET_NAMES = [
     "u21_runner_pre_breakout_candidates",
     "u22_quiver_alt_data_research",
     "u23_quiver_high_liquidity_event_research",
+    "u24_qmom_failed_breakout_short_candidates",
 ]
 
 EXPECTED_REBALANCE_POLICY_PRESET_NAMES = [
@@ -113,7 +114,9 @@ EXPECTED_RANKING_SCHEMA_PRESET_NAMES = [
     "research_cross_sectional_momentum",
     "research_donchian_breakout",
     "research_qullamaggie_qmom_breakout",
+    "research_qullamaggie_qmom_high_capacity_breakout",
     "research_runner_pre_breakout_coil",
+    "research_qmom_failed_breakout_short_candidates",
     "research_runner_day0_ignition",
     "research_runner_day1_survivor",
     "research_pullback_in_uptrend",
@@ -178,6 +181,11 @@ EXPECTED_PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES = [
 
 EXPECTED_STRATEGY_PRESET_NAMES = [
     "benchmark_spy_buy_hold",
+    "research_qullamaggie_qmom_breakout_long_strategy",
+    "research_qullamaggie_qmom_capacity_long_strategy",
+    "research_runner_pre_breakout_coil_long_strategy",
+    "research_runner_day0_ignition_long_strategy",
+    "research_runner_day1_survivor_long_strategy",
     "research_quiver_alt_data_confirmation_strategy",
     "research_quiver_contract_quality_strategy",
     "research_quiver_insider_accumulation_strategy",
@@ -251,7 +259,7 @@ def test_universe_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in UNIVERSE_PRESETS]
 
     assert names == EXPECTED_UNIVERSE_PRESET_NAMES
-    assert len(names) == 24
+    assert len(names) == 25
     assert len(set(names)) == len(names)
 
 
@@ -283,7 +291,7 @@ def test_ranking_schema_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in RANKING_SCHEMA_PRESETS]
 
     assert names == EXPECTED_RANKING_SCHEMA_PRESET_NAMES
-    assert len(names) == 49
+    assert len(names) == 51
     assert len(set(names)) == len(names)
 
 
@@ -308,7 +316,7 @@ def test_strategy_presets_have_expected_unique_names() -> None:
     names = [preset.name for preset in STRATEGY_PRESETS]
 
     assert names == EXPECTED_STRATEGY_PRESET_NAMES
-    assert len(names) == 8
+    assert len(names) == 13
     assert len(set(names)) == len(names)
 
 
@@ -848,6 +856,92 @@ def test_qullamaggie_qmom_preset_uses_atomic_research_fields_not_composite_signa
         "qmom_volume_ratio_1d_50d",
         "qmom_adr_pct_20d",
     } <= factor_names
+
+
+def test_qullamaggie_high_capacity_variant_reuses_qmom_fields_with_capacity_universe() -> None:
+    broad = _ranking_preset_config("research_qullamaggie_qmom_breakout")
+    capacity = _ranking_preset_config("research_qullamaggie_qmom_high_capacity_breakout")
+
+    assert broad["universeConfigName"] == "u01_us_liquid_core"
+    assert capacity["universeConfigName"] == "u02_us_high_capacity"
+    assert capacity["groups"] == broad["groups"]
+
+
+def test_qmom_strategy_variations_compose_reusable_component_configs() -> None:
+    expected_refs = {
+        "research_qullamaggie_qmom_breakout_long_strategy": {
+            "universe": "u01_us_liquid_core",
+            "ranking": "research_qullamaggie_qmom_breakout",
+            "rebalance": "rp22_weekly_core_rotation",
+            "riskPolicy": "research_observe_only",
+            "exitPolicy": "exit_research_rank_decay_40",
+        },
+        "research_qullamaggie_qmom_capacity_long_strategy": {
+            "universe": "u02_us_high_capacity",
+            "ranking": "research_qullamaggie_qmom_high_capacity_breakout",
+            "rebalance": "rp07_monthly_capacity_sensitive",
+            "riskPolicy": "research_observe_only",
+            "exitPolicy": "exit_research_rank_decay_40",
+        },
+        "research_runner_pre_breakout_coil_long_strategy": {
+            "universe": "u21_runner_pre_breakout_candidates",
+            "ranking": "research_runner_pre_breakout_coil",
+            "rebalance": "rp21_daily_active_rotation",
+            "riskPolicy": "research_observe_only",
+            "exitPolicy": "exit_research_rank_decay_40",
+        },
+        "research_runner_day0_ignition_long_strategy": {
+            "universe": "u01_us_liquid_core",
+            "ranking": "research_runner_day0_ignition",
+            "rebalance": "rp21_daily_active_rotation",
+            "riskPolicy": "research_observe_only",
+            "exitPolicy": "exit_research_rank_decay_40",
+        },
+        "research_runner_day1_survivor_long_strategy": {
+            "universe": "u01_us_liquid_core",
+            "ranking": "research_runner_day1_survivor",
+            "rebalance": "rp22_weekly_core_rotation",
+            "riskPolicy": "research_observe_only",
+            "exitPolicy": "exit_research_rank_decay_60",
+        },
+    }
+
+    for strategy_name, refs in expected_refs.items():
+        config = _strategy_preset_config(strategy_name)
+
+        assert config["longOnly"] is True
+        assert {
+            family: ref["name"]
+            for family, ref in config["componentRefs"].items()
+        } == refs
+        assert config["universeConfigName"] == refs["universe"]
+        assert config["rankingSchemaName"] == refs["ranking"]
+        assert config["riskPolicyName"] == refs["riskPolicy"]
+        assert config["exitRuleSetName"] == refs["exitPolicy"]
+
+
+def test_qmom_failed_breakout_short_candidates_stay_ranking_only_until_contract_supports_shorts() -> None:
+    universe = UniverseDefinition.model_validate(_universe_preset_config("u24_qmom_failed_breakout_short_candidates"))
+    ranking = _ranking_preset_config("research_qmom_failed_breakout_short_candidates")
+    factor_names = {
+        factor["name"]
+        for group in ranking["groups"]
+        for factor in group["factors"]
+    }
+
+    assert ranking["universeConfigName"] == "u24_qmom_failed_breakout_short_candidates"
+    assert any(
+        clause.field == "runner.failed_breakout_1d" and clause.operator == "eq" and clause.value == 1
+        for clause in universe.root.clauses
+    )
+    assert {
+        "runner_failed_breakout_1d",
+        "runner_breakout_hold_1d",
+        "runner_days_since_breakout",
+        "qmom_breakout_distance_20d_pct",
+        "qmom_volume_ratio_1d_50d",
+    } <= factor_names
+    assert not any("short" in preset.name for preset in STRATEGY_PRESETS)
 
 
 @pytest.mark.parametrize(
