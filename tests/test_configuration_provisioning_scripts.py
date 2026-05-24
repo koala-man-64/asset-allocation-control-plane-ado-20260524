@@ -126,14 +126,24 @@ def test_configuration_provisioner_defaults_to_all_registered_families(monkeypat
     assert schema_checks == [["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]]
     assert summary["families"] == ["universe", "rankingSchema", "rebalancePolicy", "riskPolicy", "exitRuleSet", "strategy"]
     assert summary["created"] == 0
-    assert summary["skipped"] == 118
-    assert len(ranking_names) == 49
+    assert summary["skipped"] == 123
+    assert len(ranking_names) == 54
     assert ranking_names[0] == "benchmark_spy_identity_rank"
     assert "research_qullamaggie_qmom_breakout" in ranking_names
     assert "research_runner_pre_breakout_coil" in ranking_names
     assert "research_runner_day0_ignition" in ranking_names
     assert "research_runner_day1_survivor" in ranking_names
-    assert ranking_names[-1] == "overlay_cross_domain_defensive_balance_sheet_risk_off"
+    assert "research_strategy_broken_growth_improving_internals" in ranking_names
+    assert "research_strategy_quiet_compounders_pre_rerating" in ranking_names
+    assert "research_strategy_analyst_dispersion_collapse" in ranking_names
+    assert "research_strategy_ai_augmented_deep_value_proxy" in ranking_names
+    assert "research_strategy_target_driven_momentum_continuation" in ranking_names
+    assert "research_strategy_earnings_growth_over_price_growth" not in ranking_names
+    assert "research_strategy_earnings_overreaction_mean_reversion" not in ranking_names
+    assert "research_strategy_volatility_compression_expansion" not in ranking_names
+    assert "research_strategy_target_price_dislocation_mean_reversion" not in ranking_names
+    assert "research_strategy_liquidity_vacuum_rebound" not in ranking_names
+    assert ranking_names[-1] == "research_strategy_target_driven_momentum_continuation"
     assert strategy_names == [
         "benchmark_spy_buy_hold",
         "research_quiver_alt_data_confirmation_strategy",

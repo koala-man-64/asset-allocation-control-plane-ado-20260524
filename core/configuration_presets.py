@@ -3177,6 +3177,31 @@ RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
     ),
 )
 
+# Only research strategies backed by the current gold-factor surface should flow
+# through the normal rankingSchema provisioning path.
+PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES: tuple[str, ...] = (
+    "research_strategy_broken_growth_improving_internals",
+    "research_strategy_quiet_compounders_pre_rerating",
+    "research_strategy_analyst_dispersion_collapse",
+    "research_strategy_ai_augmented_deep_value_proxy",
+    "research_strategy_target_driven_momentum_continuation",
+)
+
+_PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAME_SET = frozenset(
+    PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES
+)
+
+PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = tuple(
+    preset
+    for preset in RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS
+    if preset.name in _PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAME_SET
+)
+
+PROVISIONED_RANKING_SCHEMA_PRESETS: tuple[PresetConfiguration, ...] = (
+    *RANKING_SCHEMA_PRESETS,
+    *PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS,
+)
+
 STRATEGY_PRESETS: tuple[PresetConfiguration, ...] = (
     PresetConfiguration(
         family="strategy",
@@ -3339,7 +3364,7 @@ STRATEGY_PRESETS: tuple[PresetConfiguration, ...] = (
 
 PRESETS_BY_FAMILY: dict[str, tuple[PresetConfiguration, ...]] = {
     "universe": UNIVERSE_PRESETS,
-    "rankingSchema": RANKING_SCHEMA_PRESETS,
+    "rankingSchema": PROVISIONED_RANKING_SCHEMA_PRESETS,
     "rebalancePolicy": REBALANCE_POLICY_PRESETS,
     "riskPolicy": RISK_POLICY_PRESETS,
     "exitRuleSet": EXIT_RULE_SET_PRESETS,

@@ -7,6 +7,8 @@ import pytest
 
 from core.configuration_presets import (
     EXIT_RULE_SET_PRESETS,
+    PROVISIONED_RANKING_SCHEMA_PRESETS,
+    PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS,
     RANKING_SCHEMA_PRESETS,
     REBALANCE_POLICY_PRESETS,
     RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS,
@@ -166,6 +168,14 @@ EXPECTED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES = [
     "research_strategy_liquidity_vacuum_rebound",
 ]
 
+EXPECTED_PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES = [
+    "research_strategy_broken_growth_improving_internals",
+    "research_strategy_quiet_compounders_pre_rerating",
+    "research_strategy_analyst_dispersion_collapse",
+    "research_strategy_ai_augmented_deep_value_proxy",
+    "research_strategy_target_driven_momentum_continuation",
+]
+
 EXPECTED_STRATEGY_PRESET_NAMES = [
     "benchmark_spy_buy_hold",
     "research_quiver_alt_data_confirmation_strategy",
@@ -284,6 +294,14 @@ def test_research_strategy_ranking_schema_presets_have_expected_unique_names() -
     assert len(names) == 10
     assert len(set(names)) == len(names)
     assert all(name.startswith("research_strategy_") for name in names)
+
+
+def test_published_research_strategy_ranking_schema_presets_match_expected_subset() -> None:
+    names = [preset.name for preset in PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESETS]
+
+    assert names == EXPECTED_PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES
+    assert len(names) == 5
+    assert len(set(names)) == len(names)
 
 
 def test_strategy_presets_have_expected_unique_names() -> None:
@@ -959,21 +977,30 @@ def test_earnings_surprise_thresholds_are_decimal_ratios() -> None:
 def test_iter_presets_defaults_to_all_registered_families_and_rejects_unknown_family() -> None:
     assert iter_presets() == (
         *UNIVERSE_PRESETS,
-        *RANKING_SCHEMA_PRESETS,
+        *PROVISIONED_RANKING_SCHEMA_PRESETS,
         *REBALANCE_POLICY_PRESETS,
         *RISK_POLICY_PRESETS,
         *EXIT_RULE_SET_PRESETS,
         *STRATEGY_PRESETS,
     )
-    assert iter_presets(["rankingSchema"]) == RANKING_SCHEMA_PRESETS
+    assert iter_presets(["rankingSchema"]) == PROVISIONED_RANKING_SCHEMA_PRESETS
     assert iter_presets(["strategy"]) == STRATEGY_PRESETS
     assert iter_presets(["rebalancePolicy"]) == REBALANCE_POLICY_PRESETS
     assert iter_presets(["riskPolicy"]) == RISK_POLICY_PRESETS
     assert iter_presets(["exitRuleSet"]) == EXIT_RULE_SET_PRESETS
-    assert not any(
-        preset.name.startswith("research_strategy_")
+    provisioned_research_strategy_names = {
+        preset.name
         for preset in iter_presets(["rankingSchema"])
-    )
+        if preset.name.startswith("research_strategy_")
+    }
+    assert provisioned_research_strategy_names == set(EXPECTED_PUBLISHED_RESEARCH_STRATEGY_RANKING_SCHEMA_PRESET_NAMES)
+    assert not {
+        "research_strategy_earnings_growth_over_price_growth",
+        "research_strategy_earnings_overreaction_mean_reversion",
+        "research_strategy_volatility_compression_expansion",
+        "research_strategy_target_price_dislocation_mean_reversion",
+        "research_strategy_liquidity_vacuum_rebound",
+    } & provisioned_research_strategy_names
 
     with pytest.raises(ValueError, match="Unknown preset configuration family"):
         iter_presets(["universe", "ranking"])
