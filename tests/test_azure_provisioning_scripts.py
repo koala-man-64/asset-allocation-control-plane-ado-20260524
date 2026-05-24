@@ -534,6 +534,23 @@ def test_shared_provisioner_configures_schwab_token_refresh_job() -> None:
     assert "Resolve-ControlPlaneRuntimeImage" in text
 
 
+def test_shared_provisioner_creates_broker_connection_maintainer_state_container() -> None:
+    repo_root = _repo_root()
+    script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert '[string]$BrokerConnectionMaintainerStateContainer = "broker-connection-maintainer"' in text
+    assert '[string]$BrokerConnectionMaintainerStateBlobName = "state.json"' in text
+    assert (
+        '$brokerConnectionMaintainerStateContainer = Get-EnvValue -Key "BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER"'
+        in text
+    )
+    assert "$brokerConnectionMaintainerStateContainer = $BrokerConnectionMaintainerStateContainer" in text
+    assert "$StorageContainers += $brokerConnectionMaintainerStateContainer" in text
+    assert "brokerConnectionMaintainerStateContainer" in text
+    assert "brokerConnectionMaintainerStateBlobName" in text
+
+
 def test_shared_provisioner_supports_parallel_private_runtime_and_network_smoke() -> None:
     repo_root = _repo_root()
     script = repo_root / "scripts" / "ops" / "provision" / "provision_azure.ps1"

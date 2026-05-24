@@ -7,6 +7,8 @@ param(
   [string]$StorageAccountName = "assetallocstorage001",
 
   [string[]]$StorageContainers = @(),
+  [string]$BrokerConnectionMaintainerStateContainer = "broker-connection-maintainer",
+  [string]$BrokerConnectionMaintainerStateBlobName = "state.json",
   [string]$AcrName = "assetallocationacr",
   # User-assigned managed identity used by Container Apps/Jobs to pull from ACR on first create.
   [string]$AcrPullIdentityName = "asset-allocation-acr-pull-mi",
@@ -1660,6 +1662,19 @@ if ($StorageContainers -notcontains $etradeTokenStoreContainer) {
   $StorageContainers += $etradeTokenStoreContainer
 }
 
+$brokerConnectionMaintainerStateContainer = Get-EnvValue -Key "BROKER_CONNECTION_MAINTAINER_STATE_CONTAINER"
+if ([string]::IsNullOrWhiteSpace($brokerConnectionMaintainerStateContainer)) {
+  $brokerConnectionMaintainerStateContainer = $BrokerConnectionMaintainerStateContainer
+}
+if ($StorageContainers -notcontains $brokerConnectionMaintainerStateContainer) {
+  $StorageContainers += $brokerConnectionMaintainerStateContainer
+}
+
+$brokerConnectionMaintainerStateBlobName = Get-EnvValue -Key "BROKER_CONNECTION_MAINTAINER_STATE_BLOB_NAME"
+if ([string]::IsNullOrWhiteSpace($brokerConnectionMaintainerStateBlobName)) {
+  $brokerConnectionMaintainerStateBlobName = $BrokerConnectionMaintainerStateBlobName
+}
+
 function Assert-CommandExists {
   param([Parameter(Mandatory = $true)][string]$Name)
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -2953,6 +2968,8 @@ $outputs = [ordered]@{
   storageAccountName                      = $StorageAccountName
   storageConnectionString                 = if ($EmitSecrets) { $storageConnectionString } else { "<redacted>" }
   storageContainers                       = $StorageContainers
+  brokerConnectionMaintainerStateContainer = $brokerConnectionMaintainerStateContainer
+  brokerConnectionMaintainerStateBlobName = $brokerConnectionMaintainerStateBlobName
   acrName                                 = $AcrName
   acrId                                   = $acrId
   acrLoginServer                          = $acrLoginServer
