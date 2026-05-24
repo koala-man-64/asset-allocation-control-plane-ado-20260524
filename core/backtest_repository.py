@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from asset_allocation_contracts.backtest import BacktestBenchmarkAttribution
 from asset_allocation_runtime_common.foundation.postgres import connect
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,20 @@ def _parse_json(raw: Any) -> dict[str, Any]:
     return {}
 
 
+def _parse_optional_json_object(raw: Any) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    parsed = _parse_json(raw)
+    return parsed or None
+
+
+def _parse_benchmark_attribution(raw: Any) -> dict[str, Any] | None:
+    parsed = _parse_optional_json_object(raw)
+    if parsed is None:
+        return None
+    return BacktestBenchmarkAttribution.model_validate(parsed).model_dump(mode="json")
+
+
 def _hydrate_run_payload(row: tuple[Any, ...] | list[Any]) -> dict[str, Any]:
     payload = dict(zip(_RUN_COLUMNS, row))
     payload["config"] = _parse_json(payload.pop("config_json", None))
@@ -164,6 +179,7 @@ def _map_summary_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "policy_event_count": row[39],
         "requested_residual_cash_weight": row[40],
         "executed_residual_cash_weight": row[41],
+        "benchmarkAttribution": _parse_benchmark_attribution(row[42]),
     }
 
 
@@ -857,7 +873,8 @@ class BacktestRepository:
                         s.data_quality_event_count,
                         s.policy_event_count,
                         s.requested_residual_cash_weight,
-                        s.executed_residual_cash_weight
+                        s.executed_residual_cash_weight,
+                        s.benchmark_attribution_json
                     FROM core.runs AS r
                     LEFT JOIN core.backtest_run_summary AS s
                       ON s.run_id = r.run_id

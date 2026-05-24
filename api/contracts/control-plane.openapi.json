@@ -885,6 +885,100 @@
         "title": "BacktestAttributionSlice",
         "type": "object"
       },
+      "BacktestBenchmarkAttribution": {
+        "additionalProperties": false,
+        "properties": {
+          "attributionMethod": {
+            "const": "simple_total_return",
+            "default": "simple_total_return",
+            "title": "Attributionmethod",
+            "type": "string"
+          },
+          "benchmarkAnnualizedReturn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmarkannualizedreturn"
+          },
+          "benchmarkSymbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Benchmarksymbol",
+            "type": "string"
+          },
+          "benchmarkTotalReturn": {
+            "title": "Benchmarktotalreturn",
+            "type": "number"
+          },
+          "dataQualityStatus": {
+            "const": "complete",
+            "default": "complete",
+            "title": "Dataqualitystatus",
+            "type": "string"
+          },
+          "endTs": {
+            "format": "date-time",
+            "title": "Endts",
+            "type": "string"
+          },
+          "excessAnnualizedReturn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excessannualizedreturn"
+          },
+          "excessTotalReturn": {
+            "title": "Excesstotalreturn",
+            "type": "number"
+          },
+          "observationCount": {
+            "minimum": 1.0,
+            "title": "Observationcount",
+            "type": "integer"
+          },
+          "startTs": {
+            "format": "date-time",
+            "title": "Startts",
+            "type": "string"
+          },
+          "strategyAnnualizedReturn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategyannualizedreturn"
+          },
+          "strategyTotalReturn": {
+            "title": "Strategytotalreturn",
+            "type": "number"
+          }
+        },
+        "required": [
+          "benchmarkSymbol",
+          "strategyTotalReturn",
+          "benchmarkTotalReturn",
+          "excessTotalReturn",
+          "startTs",
+          "endTs",
+          "observationCount"
+        ],
+        "title": "BacktestBenchmarkAttribution",
+        "type": "object"
+      },
       "BacktestClaimRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2857,6 +2951,16 @@
               }
             ],
             "title": "Avg Win Return"
+          },
+          "benchmarkAttribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestBenchmarkAttribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "calmar_ratio": {
             "anyOf": [
@@ -26944,6 +27048,16 @@
               }
             ],
             "title": "Avg Win Return"
+          },
+          "benchmarkAttribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestBenchmarkAttribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "calmar_ratio": {
             "anyOf": [

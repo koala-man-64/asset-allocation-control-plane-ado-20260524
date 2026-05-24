@@ -824,6 +824,9 @@ def _comparison_metrics_payload(
 ) -> list[dict[str, Any]]:
     catalog: dict[str, tuple[str, str, Literal["higher", "lower"]]] = {
         "total_return": ("Net return", "ratio", "higher"),
+        "benchmark_total_return": ("Benchmark return", "ratio", "higher"),
+        "benchmark_excess_total_return": ("Excess return", "ratio", "higher"),
+        "benchmark_observation_count": ("Benchmark observations", "count", "higher"),
         "gross_total_return": ("Gross return", "ratio", "higher"),
         "sharpe_ratio": ("Sharpe", "ratio", "higher"),
         "max_drawdown": ("Max drawdown", "ratio", "higher"),
@@ -833,14 +836,29 @@ def _comparison_metrics_payload(
     metrics: list[dict[str, Any]] = []
     for key in metric_keys:
         label, unit, direction = catalog.get(key, (key, "value", "higher"))
-        values = {run_id: _safe_float(summaries.get(run_id, {}).get(key)) for run_id in run_ids}
+        values = {
+            run_id: _comparison_metric_value(summaries.get(run_id, {}), key)
+            for run_id in run_ids
+        }
         winner_run_id: str | None = None
         numeric_values = {run_id: value for run_id, value in values.items() if value is not None}
-        if alignment == "aligned" and numeric_values:
+        benchmark_metric = key.startswith("benchmark_")
+        benchmark_information_metric = key in {"benchmark_total_return", "benchmark_observation_count"}
+        benchmark_data_complete = not benchmark_metric or len(numeric_values) == len(run_ids)
+        if alignment == "aligned" and numeric_values and benchmark_data_complete and not benchmark_information_metric:
             winner_run_id = (
                 min(numeric_values, key=numeric_values.get)
                 if direction == "lower"
                 else max(numeric_values, key=numeric_values.get)
+            )
+        notes = ""
+        if not winner_run_id:
+            notes = (
+                "No winner selected because benchmark attribution is unavailable for one or more runs."
+                if benchmark_metric and not benchmark_data_complete
+                else "Informational benchmark metric; no winner selected."
+                if benchmark_information_metric
+                else "No winner selected because runs are not fully aligned."
             )
         metrics.append(
             {
@@ -849,10 +867,24 @@ def _comparison_metrics_payload(
                 "unit": unit,
                 "values": values,
                 "winnerRunId": winner_run_id,
-                "notes": "" if winner_run_id else "No winner selected because runs are not fully aligned.",
+                "notes": notes,
             }
         )
     return metrics
+
+
+def _comparison_metric_value(summary: dict[str, Any], key: str) -> float | None:
+    attribution = summary.get("benchmarkAttribution")
+    if not isinstance(attribution, dict):
+        attribution = {}
+    benchmark_keys = {
+        "benchmark_total_return": "benchmarkTotalReturn",
+        "benchmark_excess_total_return": "excessTotalReturn",
+        "benchmark_observation_count": "observationCount",
+    }
+    if key in benchmark_keys:
+        return _safe_float(attribution.get(benchmark_keys[key]))
+    return _safe_float(summary.get(key))
 
 
 def _stream_url(run_id: str) -> str:

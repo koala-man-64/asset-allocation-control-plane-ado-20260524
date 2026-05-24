@@ -733,6 +733,20 @@ async def test_get_summary_returns_postgres_summary(monkeypatch: pytest.MonkeyPa
             "expectancy_return": 0.021,
             "requested_residual_cash_weight": 0.0,
             "executed_residual_cash_weight": 0.15,
+            "benchmarkAttribution": {
+                "benchmarkSymbol": "SPY",
+                "attributionMethod": "simple_total_return",
+                "dataQualityStatus": "complete",
+                "strategyTotalReturn": 0.12,
+                "benchmarkTotalReturn": 0.09,
+                "excessTotalReturn": 0.03,
+                "strategyAnnualizedReturn": 0.5,
+                "benchmarkAnnualizedReturn": 0.4,
+                "excessAnnualizedReturn": 0.1,
+                "startTs": "2026-03-01T14:30:00+00:00",
+                "endTs": "2026-03-08T21:00:00+00:00",
+                "observationCount": 12,
+            },
         },
     )
 
@@ -746,6 +760,8 @@ async def test_get_summary_returns_postgres_summary(monkeypatch: pytest.MonkeyPa
     assert payload["gross_total_return"] == 0.123
     assert payload["closed_positions"] == 7
     assert payload["executed_residual_cash_weight"] == 0.15
+    assert payload["benchmarkAttribution"]["benchmarkSymbol"] == "SPY"
+    assert payload["benchmarkAttribution"]["excessTotalReturn"] == 0.03
     assert payload["metadata"] == {
         "results_schema_version": 4,
         "bar_size": "5m",
@@ -1584,3 +1600,138 @@ async def test_compare_backtest_runs_suppresses_winner_when_execution_settings_d
     assert body["alignment"] == "caveated"
     assert "executionSettings" in body["alignmentWarnings"][0]
     assert body["metrics"][0]["winnerRunId"] is None
+
+
+@pytest.mark.asyncio
+async def test_compare_backtest_runs_includes_benchmark_metrics_and_null_winner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    runs = {
+        "run-base": {
+            "run_id": "run-base",
+            "status": "completed",
+            "submitted_at": datetime(2026, 3, 8, tzinfo=timezone.utc),
+            "results_ready_at": datetime(2026, 3, 8, 0, 10, tzinfo=timezone.utc),
+            "results_schema_version": 9,
+            "start_date": "2026-03-01",
+            "end_date": "2026-03-08",
+            "bar_size": "5m",
+            "strategy_name": "quality-trend",
+            "strategy_version": 4,
+            "config": {"executionSettings": {"benchmarkSymbol": "SPY", "executionModel": "simple_bps"}},
+        },
+        "run-challenger": {
+            "run_id": "run-challenger",
+            "status": "completed",
+            "submitted_at": datetime(2026, 3, 8, tzinfo=timezone.utc),
+            "results_ready_at": datetime(2026, 3, 8, 0, 12, tzinfo=timezone.utc),
+            "results_schema_version": 9,
+            "start_date": "2026-03-01",
+            "end_date": "2026-03-08",
+            "bar_size": "5m",
+            "strategy_name": "quality-trend",
+            "strategy_version": 4,
+            "config": {"executionSettings": {"benchmarkSymbol": "SPY", "executionModel": "simple_bps"}},
+        },
+    }
+    summaries = {
+        "run-base": {
+            "run_id": "run-base",
+            "total_return": 0.10,
+            "benchmarkAttribution": {
+                "benchmarkSymbol": "SPY",
+                "benchmarkTotalReturn": 0.08,
+                "excessTotalReturn": 0.02,
+                "observationCount": 10,
+            },
+        },
+        "run-challenger": {
+            "run_id": "run-challenger",
+            "total_return": 0.12,
+            "benchmarkAttribution": None,
+        },
+    }
+    monkeypatch.setattr(BacktestRepository, "get_run", lambda self, run_id: runs.get(run_id))
+    monkeypatch.setattr(BacktestRepository, "get_summary", lambda self, run_id: summaries.get(run_id))
+
+    app = create_app()
+    payload = {
+        "baselineRunId": "run-base",
+        "challengerRunIds": ["run-challenger"],
+        "metricKeys": ["benchmark_total_return", "benchmark_excess_total_return", "benchmark_observation_count"],
+    }
+    async with get_test_client(app) as client:
+        response = await client.post("/api/backtests/compare", json=payload)
+
+    assert response.status_code == 200
+    body = response.json()
+    metric_by_key = {metric["metric"]: metric for metric in body["metrics"]}
+    assert metric_by_key["benchmark_total_return"]["values"] == {"run-base": 0.08, "run-challenger": None}
+    assert metric_by_key["benchmark_total_return"]["winnerRunId"] is None
+    assert metric_by_key["benchmark_excess_total_return"]["values"] == {"run-base": 0.02, "run-challenger": None}
+    assert "benchmark attribution is unavailable" in metric_by_key["benchmark_excess_total_return"]["notes"]
+
+
+@pytest.mark.asyncio
+async def test_compare_backtest_runs_keeps_benchmark_reference_metrics_informational(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://test:test@localhost:5432/asset_allocation")
+    run_template = {
+        "status": "completed",
+        "submitted_at": datetime(2026, 3, 8, tzinfo=timezone.utc),
+        "results_ready_at": datetime(2026, 3, 8, 0, 10, tzinfo=timezone.utc),
+        "results_schema_version": 9,
+        "start_date": "2026-03-01",
+        "end_date": "2026-03-08",
+        "bar_size": "5m",
+        "strategy_name": "quality-trend",
+        "strategy_version": 4,
+        "config": {"executionSettings": {"benchmarkSymbol": "SPY", "executionModel": "simple_bps"}},
+    }
+    runs = {
+        "run-base": {"run_id": "run-base", **run_template},
+        "run-challenger": {"run_id": "run-challenger", **run_template},
+    }
+    summaries = {
+        "run-base": {
+            "run_id": "run-base",
+            "benchmarkAttribution": {
+                "benchmarkTotalReturn": 0.08,
+                "excessTotalReturn": 0.02,
+                "observationCount": 10,
+            },
+        },
+        "run-challenger": {
+            "run_id": "run-challenger",
+            "benchmarkAttribution": {
+                "benchmarkTotalReturn": 0.08,
+                "excessTotalReturn": 0.04,
+                "observationCount": 10,
+            },
+        },
+    }
+    monkeypatch.setattr(BacktestRepository, "get_run", lambda self, run_id: runs.get(run_id))
+    monkeypatch.setattr(BacktestRepository, "get_summary", lambda self, run_id: summaries.get(run_id))
+
+    app = create_app()
+    async with get_test_client(app) as client:
+        response = await client.post(
+            "/api/backtests/compare",
+            json={
+                "baselineRunId": "run-base",
+                "challengerRunIds": ["run-challenger"],
+                "metricKeys": [
+                    "benchmark_total_return",
+                    "benchmark_excess_total_return",
+                    "benchmark_observation_count",
+                ],
+            },
+        )
+
+    assert response.status_code == 200
+    metric_by_key = {metric["metric"]: metric for metric in response.json()["metrics"]}
+    assert metric_by_key["benchmark_total_return"]["winnerRunId"] is None
+    assert metric_by_key["benchmark_observation_count"]["winnerRunId"] is None
+    assert metric_by_key["benchmark_excess_total_return"]["winnerRunId"] == "run-challenger"

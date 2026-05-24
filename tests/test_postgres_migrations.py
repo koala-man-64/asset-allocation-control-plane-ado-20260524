@@ -45,6 +45,10 @@ def test_migration_number_duplicates_are_known_legacy_only() -> None:
             "0047_reusable_rebalance_policy_configs.sql",
             "0047_strategy_publication_reconcile.sql",
         ],
+        "0064": [
+            "0064_generated_strategy_provenance.sql",
+            "0064_intraday_watchlist_symbol_removal_events.sql",
+        ],
     }
 
 
@@ -411,6 +415,18 @@ def test_backtest_rebalance_read_surface_v8_migration_adds_residual_weights_and_
     assert "idx_backtest_data_quality_events_run_bar_seq" in text
     assert "idx_backtest_data_quality_events_run_severity" in text
     assert "REFERENCES core.runs(run_id) ON DELETE CASCADE" in text
+
+
+def test_backtest_benchmark_attribution_v9_migration_adds_jsonb_summary_surface() -> None:
+    repo_root = _repo_root()
+    migration = (
+        repo_root / "deploy" / "sql" / "postgres" / "migrations" / "0065_backtest_benchmark_attribution_v9.sql"
+    )
+    text = migration.read_text(encoding="utf-8")
+
+    assert "ADD COLUMN IF NOT EXISTS benchmark_attribution_json JSONB" in text
+    assert "backtest_run_summary_benchmark_attribution_json_check" in text
+    assert "jsonb_typeof(benchmark_attribution_json) = 'object'" in text
 
 
 def test_gold_market_qmom_research_migration_adds_columns_and_refreshes_view() -> None:

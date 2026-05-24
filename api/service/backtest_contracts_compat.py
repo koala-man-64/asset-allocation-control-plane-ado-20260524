@@ -10,6 +10,7 @@ try:  # pragma: no cover - exercised once the published shared package includes 
         BacktestLookupRequest,
         BacktestLookupResponse,
         BacktestAttributionExposureResponse,
+        BacktestBenchmarkAttribution,
         BacktestDataQualityEventListResponse,
         BacktestDataProvenance,
         BacktestExecutionAssumptions,
@@ -36,7 +37,7 @@ try:  # pragma: no cover - exercised once the published shared package includes 
 except Exception:  # pragma: no cover - default path while control-plane depends on unpublished backtest route models.
     from asset_allocation_contracts.backtest import (
         BacktestResultMetadata,
-        BacktestSummary,
+        BacktestSummary as SharedBacktestSummary,
         ClosedPositionListResponse,
         RunListResponse,
         RunRecordResponse,
@@ -77,6 +78,8 @@ except Exception:  # pragma: no cover - default path while control-plane depends
     BacktestPolicyEventType = Literal["rebalance", "strategy_risk", "position_exit", "reentry", "regime"]
     BacktestPolicyDecision = Literal["applied", "skipped", "blocked"]
     BacktestDataQualityEventSeverity = Literal["warning", "error", "fatal"]
+    BacktestBenchmarkAttributionMethod = Literal["simple_total_return"]
+    BacktestBenchmarkAttributionDataQualityStatus = Literal["complete"]
 
     class StrategyReferenceInput(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -126,6 +129,27 @@ except Exception:  # pragma: no cover - default path while control-plane depends
         closedPositionsUrl: str = Field(..., min_length=1)
         policyEventsUrl: str | None = Field(default=None, min_length=1)
         dataQualityEventsUrl: str | None = Field(default=None, min_length=1)
+
+
+    class BacktestBenchmarkAttribution(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        benchmarkSymbol: str = Field(..., min_length=1, max_length=32)
+        attributionMethod: BacktestBenchmarkAttributionMethod = "simple_total_return"
+        dataQualityStatus: BacktestBenchmarkAttributionDataQualityStatus = "complete"
+        strategyTotalReturn: float
+        benchmarkTotalReturn: float
+        excessTotalReturn: float
+        strategyAnnualizedReturn: float | None = None
+        benchmarkAnnualizedReturn: float | None = None
+        excessAnnualizedReturn: float | None = None
+        startTs: datetime
+        endTs: datetime
+        observationCount: int = Field(..., ge=1)
+
+
+    class BacktestSummary(SharedBacktestSummary):
+        benchmarkAttribution: BacktestBenchmarkAttribution | None = None
 
 
     class BacktestPolicyEvent(BaseModel):
@@ -508,6 +532,7 @@ __all__ = [
     "BacktestLookupRequest",
     "BacktestLookupResponse",
     "BacktestAttributionExposureResponse",
+    "BacktestBenchmarkAttribution",
     "BacktestDataQualityEventListResponse",
     "BacktestDataProvenance",
     "BacktestExecutionAssumptions",
