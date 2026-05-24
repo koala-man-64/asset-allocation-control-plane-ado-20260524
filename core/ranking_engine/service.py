@@ -484,9 +484,10 @@ def _load_table_frames(
                 for index, column in enumerate(selected_columns)
             }
             select_parts = [
-                f"{universe_service._quote_identifier(spec.as_of_column)} AS date",
                 f'{universe_service._quote_identifier("symbol")} AS symbol',
             ]
+            if spec.schema != "core":
+                select_parts.insert(0, f"{universe_service._quote_identifier(spec.as_of_column)} AS date")
             select_parts.extend(
                 f"{select_sql} AS {universe_service._quote_identifier(raw_aliases[column])}"
                 for column, (select_sql, _value_kind) in resolved_column_specs.items()
@@ -494,37 +495,56 @@ def _load_table_frames(
             query = f"""
                 SELECT {", ".join(select_parts)}
                 FROM {universe_service._quote_identifier(spec.schema)}.{universe_service._quote_identifier(spec.name)}
+            """
+            params: tuple[object, ...] = ()
+            if spec.schema != "core":
+                query += f"""
                 WHERE {universe_service._quote_identifier(spec.as_of_column)} >= %s
                   AND {universe_service._quote_identifier(spec.as_of_column)} <= %s
-            """
+                """
+                params = (start_date, end_date)
             with conn.cursor() as cur:
-                cur.execute(query, (start_date, end_date))
+                cur.execute(query, params)
                 rows = cur.fetchall()
                 columns_in_result = [desc.name for desc in cur.description]
             frame = pd.DataFrame(rows, columns=columns_in_result)
             if frame.empty:
-                frames[table_name] = pd.DataFrame(columns=["date", "symbol", *[f"{table_name}__{column}" for column in selected_columns]])
+                base_columns = ["symbol"] if spec.schema == "core" else ["date", "symbol"]
+                frames[table_name] = pd.DataFrame(
+                    columns=[*base_columns, *[f"{table_name}__{column}" for column in selected_columns]]
+                )
                 continue
             frame["symbol"] = frame["symbol"].astype("string").str.upper()
-            frame["date"] = pd.to_datetime(frame["date"]).dt.date
+            if "date" in frame.columns:
+                frame["date"] = pd.to_datetime(frame["date"]).dt.date
             for column in selected_columns:
                 normalized = f"{table_name}__{column}"
                 _select_sql, value_kind = resolved_column_specs[column]
                 frame[normalized] = _coerce_loaded_series(frame[raw_aliases[column]], value_kind)
-            frames[table_name] = frame[["date", "symbol", *[f"{table_name}__{column}" for column in selected_columns]]]
+            base_columns = ["symbol"] if spec.schema == "core" else ["date", "symbol"]
+            frames[table_name] = frame[[*base_columns, *[f"{table_name}__{column}" for column in selected_columns]]]
     return frames
 
 
 def _merge_frames(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
     merged: pd.DataFrame | None = None
-    for frame in frames.values():
+    ordered_frames = sorted(frames.values(), key=lambda frame: "date" not in frame.columns)
+    for frame in ordered_frames:
         if merged is None:
             merged = frame.copy()
             continue
-        merged = merged.merge(frame, on=["date", "symbol"], how="outer")
+        if "date" in merged.columns and "date" in frame.columns:
+            merged = merged.merge(frame, on=["date", "symbol"], how="outer")
+        elif "date" in merged.columns:
+            merged = merged.merge(frame, on=["symbol"], how="left")
+        elif "date" in frame.columns:
+            merged = frame.merge(merged, on=["symbol"], how="left")
+        else:
+            merged = merged.merge(frame, on=["symbol"], how="outer")
     if merged is None:
         return pd.DataFrame(columns=["date", "symbol"])
-    merged = merged.drop_duplicates(subset=["date", "symbol"]).reset_index(drop=True)
+    dedupe_columns = ["date", "symbol"] if "date" in merged.columns else ["symbol"]
+    merged = merged.drop_duplicates(subset=dedupe_columns).reset_index(drop=True)
     return merged
 
 

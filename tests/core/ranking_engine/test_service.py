@@ -11,6 +11,7 @@ from core.ranking_engine.service import (
     _compute_rankings_dataframe,
     _evaluate_universe_mask,
     _load_table_frames,
+    _merge_frames,
     _write_rankings_to_platinum,
 )
 from core.ranking_engine.contracts import RankingSchemaConfig
@@ -236,7 +237,6 @@ def test_load_table_frames_uses_declared_schema_and_preserves_universe_field_typ
     cursor = _ResultCursor(
         rows=[
             (
-                date(2026, 3, 7),
                 "AAPL",
                 "US",
                 None,
@@ -246,7 +246,6 @@ def test_load_table_frames_uses_declared_schema_and_preserves_universe_field_typ
             )
         ],
         columns=[
-            "date",
             "symbol",
             "__ranking_value_0",
             "__ranking_value_1",
@@ -320,12 +319,50 @@ def test_load_table_frames_uses_declared_schema_and_preserves_universe_field_typ
 
     assert 'FROM "core"."symbols"' in sql
     assert 'FROM "gold"."symbols"' not in sql
-    assert params == (date(2026, 3, 1), date(2026, 3, 7))
+    assert "WHERE" not in sql
+    assert params == ()
+    assert "date" not in frame.columns
     assert frame.loc[0, "symbols__sector"] == "Technology"
     assert frame.loc[0, "symbols__country"] == "US"
     assert bool(frame.loc[0, "symbols__status"]) is True
     assert pd.isna(frame.loc[0, "symbols__delisting_date"])
     assert frame.loc[0, "symbols__market_cap"] == 3_000_000_000.0
+
+
+def test_merge_frames_applies_core_reference_data_by_symbol() -> None:
+    frames = {
+        "symbols": pd.DataFrame(
+            {
+                "symbol": ["AAPL", "MSFT"],
+                "symbols__country": ["US", "US"],
+                "symbols__sector": ["Technology", "Technology"],
+            }
+        ),
+        "market_data": pd.DataFrame(
+            {
+                "date": [date(2026, 3, 7), date(2026, 3, 7)],
+                "symbol": ["AAPL", "MSFT"],
+                "market_data__close": [190.0, 410.0],
+            }
+        ),
+    }
+
+    merged = _merge_frames(frames)
+
+    assert merged[["date", "symbol", "symbols__country", "symbols__sector"]].to_dict("records") == [
+        {
+            "date": date(2026, 3, 7),
+            "symbol": "AAPL",
+            "symbols__country": "US",
+            "symbols__sector": "Technology",
+        },
+        {
+            "date": date(2026, 3, 7),
+            "symbol": "MSFT",
+            "symbols__country": "US",
+            "symbols__sector": "Technology",
+        },
+    ]
 
 
 def test_load_table_frames_aliases_required_key_columns(monkeypatch) -> None:
